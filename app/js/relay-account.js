@@ -60,13 +60,20 @@ async function reportBlock(o) {
 // at once when the box changes) the relay is told when that differs (POST /v1/name, signed by this PC's device key).
 // A refusal (no name, the 7-day wait after a name change) is shown and tried again after 6 hours.
 const RELAY_NAME_RETRY_MS = 6 * 3600 * 1000;
+// (Fault pass, 2026-12-20) A relay that did not answer, was busy (a 429 that is not the name's own 7-day wait) or had
+// trouble (5xx) is asked again after 30 minutes, not 6 hours: the refusal was not about the name.
+const RELAY_NAME_BUSY_MS = 30 * 60 * 1000;
+function relayNameRetryMs(r) {
+  const what = r && r.body && r.body.error;
+  return (!r || !r.status || r.status >= 500 || (r.status === 429 && what !== 'name_wait')) ? RELAY_NAME_BUSY_MS : RELAY_NAME_RETRY_MS;
+}
 async function relayNameSync(force) {
   if (typeof relayOn !== 'function' || !relayOn() || !relay.session) return { sent: false };
   const step = PantheonReport.nameStep(social.me);
   if (!step.send || (!force && Date.now() < (relayAccount.nameRetryAt || 0))) return { sent: false };
   const r = await relayCall('POST', '/v1/name', { list: step.want }, true);
   if (!r.ok) {
-    relayAccount.nameRetryAt = Date.now() + RELAY_NAME_RETRY_MS;
+    relayAccount.nameRetryAt = Date.now() + relayNameRetryMs(r);
     relayAccount.nameProblem = relayError(r);
     return { sent: false, problem: relayAccount.nameProblem };
   }
@@ -111,7 +118,8 @@ async function relayExport() {
   relayAccount.exporting = true;
   try {
     const r = await relayCall('GET', '/v1/export');
-    if (!r.ok) throw new Error(r.status === 429 ? 'The relay gives one export a day. Try again tomorrow.' : relayError(r));
+    // (Fault pass) The relay's export limit (error 'limit'); another 429 (a busy relay) says so in relayError's words.
+    if (!r.ok) throw new Error(r.status === 429 && r.body && r.body.error === 'limit' ? 'The relay gives one export a day. Try again tomorrow.' : relayError(r));
     const blob = new Blob([JSON.stringify(r.body, null, 2)], { type: 'application/json' });
     return await friendsSaveBlob(blob, PantheonReport.exportName(Date.now()), 'Pantheon relay data', 'application/json', '.json');
   } finally { relayAccount.exporting = false; }

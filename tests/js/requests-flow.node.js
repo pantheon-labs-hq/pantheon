@@ -732,7 +732,10 @@ T('groups: a burst of edits goes as one merged update per member after a quiet m
   return waiting && relay.sent.length - before === 1 && JSON.parse(planOf(ps[1], g.meta.id)).notes === 'edit 4' && !ps[0].ctx.groupsFind(g.meta.id).pending;
 });
 
-(async () => {
+// (2026-12-20, soak) The made-up players and relay are used by tests/soak/make-social-fixture.node.js too: the tests
+// run only when this file is run itself.
+module.exports = { makePeer, relay, befriend, round, deliver, publish, idOf };
+if (require.main === module) (async () => {
   let ok = 0;
   for (const t of tests) {
     let r;

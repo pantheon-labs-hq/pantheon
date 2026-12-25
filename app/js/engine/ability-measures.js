@@ -351,6 +351,19 @@
     }
     return out;
   }
+  // (2026-12-20, ability crits) The ability's damage a cast with its critical hits: its weapon-coded.json row's crit
+  // (PantheonLoadout.abilityCrit, with the switched-on flat critical chance: Covenant in buffs, Arcane Avenger in
+  // arcanes). The "Direct and area damage" part gets withCrits (perCast x factor) and the measure gets crit; the part's
+  // value stays without crits. Without a row, the measure as it was.
+  function withCrits(m, ability, buffs, wcData, arcanes) {
+    const L = global.PantheonLoadout, Ab = global.PantheonAbilities;
+    if (!m || !L || !L.abilityCrit || !Ab || !Ab.weaponCoded) return m;
+    const wc = Ab.weaponCoded(wcData, (ability || {}).name), row = wc && (wc.rows || []).find(r => r.kind === 'weaponDamageAbility' && r.crit);
+    const c = row ? L.abilityCrit(row.crit, buffs, arcanes) : null;
+    if (!c) return m;
+    const hit = (m.parts || []).find(p => p.spoke === 'Ability damage' && p.part === 'Direct and area damage');
+    return Object.assign({}, m, { crit: c, parts: (m.parts || []).map(p => (p === hit && c.canCrit && c.modelled ? Object.assign({}, p, { withCrits: p.perCast * c.factor }) : p)) });
+  }
   // (B3) b.borrowed: { abilityName: borrowedHit(...) }, an ability that strikes with a weapon as built (Slash Dash).
   // (2026-12-20, B5) b.damageBuffs (PantheonLoadout.abilityBuffs' list with on) and b.weaponCoded (wiki.weaponCoded):
   // each ability's damage with the switched-on buffs that reach it (withDamageBuffs); without them, as before.
@@ -360,6 +373,17 @@
     if (!computed || !(Number(computed.perShot) > 0)) return null;
     return { avgHit: Number(computed.perShot) * (Number(computed.avgCrit) || 1), perShot: Number(computed.perShot), critChance: Number(computed.critChance) || 0, critMultiplier: Number(computed.critMultiplier) || 1, from: from || '' };
   }
+  // (2026-12-20, ability crits, the planner score) A measure from withCrits whose hit has withCrits counts it: the
+  // part's value and damage a cast times the crit factor, said on its line. Without a factor, the measure as it was.
+  function critScored(m) {
+    const c = m && m.crit;
+    if (!c || !c.canCrit || !c.modelled || !(c.factor > 0) || c.factor === 1) return m;
+    return Object.assign({}, m, { parts: m.parts.map(p => (p.withCrits != null ? Object.assign({}, p, { value: p.value * c.factor, perCast: p.withCrits,
+      line: p.line + ' (x' + (Math.round(c.factor * 1000) / 1000) + ' with crits)' }) : p)) });
+  }
+  // (2026-12-20, ability crits) b.critArcanes: [{ name, rank, on }] (the Warframe's arcanes that give abilities flat
+  // critical chance, Arcane Avenger, on while counted active). With b.weaponCoded each weapon-damage ability's hit
+  // counts its critical hits (withCrits, critScored), with a switched-on Covenant in b.damageBuffs.
   function forKit(b) {
     const o = b || {}, table = o.table || {}, A = table.abilities || {}, F = (table.frames || {})[o.frame] || {};
     const names = (F.abilities || []).slice();
@@ -379,12 +403,14 @@
       let exalted = null;
       if ((a.exalted || []).length && Ab && Ab.exaltedWeapon) {
         try {
-          const w = Ab.exaltedWeapon(table, null, { name: a.exalted[0] }, { strength: (stats && stats.strength) || 1 });
-          if (w && w.weapon) exalted = { total: (Number(w.weapon.totalDamage) || 0) * (Number(w.weapon.multishot) || 1), perSecond: Number(w.weapon.fireRate) || 1 };
+          // (2026-12-22) Held in sustained fire: a weapon that ramps (the Regulators) at its full ramp.
+          const w = Ab.exaltedWeapon(table, null, { name: a.exalted[0] }, { strength: (stats && stats.strength) || 1, ramp: 'full' });
+          if (w && w.weapon) exalted = { total: (Number(w.weapon.totalDamage) || 0) * (1 + (Number(w.weapon.innateDamage) || 0)) * (Number(w.weapon.rampFactor) || 1) * (Number(w.weapon.multishot) || 1), perSecond: Number(w.weapon.fireRate) || 1 };
         } catch (e) { exalted = null; }
       }
       const m0 = Object.assign(measure(Object.assign({ name: n }, a), stats, { exalted, helminth: !!(o.helminth && o.helminth.ability === n && a.frame !== o.frame), share, castsPerMinute: cpm, entries: o.entries, rates: o.rates, borrowed: o.borrowed }), { helminth: !!(o.helminth && o.helminth.ability === n) });
-      list.push(o.damageBuffs ? withDamageBuffs(m0, Object.assign({ name: n }, a), o.damageBuffs, o.weaponCoded, m0.helminth) : m0);
+      const m1 = o.damageBuffs ? withDamageBuffs(m0, Object.assign({ name: n }, a), o.damageBuffs, o.weaponCoded, m0.helminth) : m0;
+      list.push(o.weaponCoded ? critScored(withCrits(m1, Object.assign({ name: n }, a), o.damageBuffs || [], o.weaponCoded, o.critArcanes || [])) : m1);
     }
     // Per spoke and part: the best ability with a smaller share of the rest (plan 20 section 7: one strong way is
     // enough; a second way still helps).
@@ -430,7 +456,7 @@
     return out;
   }
 
-  const api = { BASELINE, LOOT, HAND, CC_WEIGHTS, ccWeight, damageRows, measure, withDamageBuffs, borrowedHit, forKit, card };
+  const api = { BASELINE, LOOT, HAND, CC_WEIGHTS, ccWeight, damageRows, measure, withDamageBuffs, withCrits, borrowedHit, forKit, card };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAbilityMeasures = api;
 })(typeof window !== 'undefined' ? window : globalThis);

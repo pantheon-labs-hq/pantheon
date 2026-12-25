@@ -141,10 +141,19 @@ const IN_OWN_WINDOW = /\bPantheonWindow\b/.test(navigator.userAgent);
 let settingsFirstAsk = null;
 function settingsAtStart() { const p = settingsFirstAsk; settingsFirstAsk = null; return p; }
 let settingsAskedOnce = false;
+// (2026-12-23, safe settings) The helper's one sentence when settings.json was damaged or missing and had to be mended
+// in this run ('' when not): on the Settings page, in the status strip and once as a desktop notification.
+let settingsNote = '';
+function settingsNoteLine() { return settingsNote ? el('p', { class: 'lo-message', role: 'status' }, settingsNote) : null; }
+function settingsNoteDraw() {
+  const spot = document.getElementById('settingsNote');
+  if (spot) { spot.textContent = settingsNote; spot.hidden = !settingsNote; }
+}
 async function loadSettings() {
   let ask = api('/api/settings');
   if (!settingsAskedOnce) { settingsAskedOnce = true; settingsFirstAsk = ask; ask.catch(() => { settingsFirstAsk = null; }); }
-  try { const answer = await ask; userSettings = answer.settings; windowInfo = answer.window || null; } catch (e) { /* keep defaults */ }
+  try { const answer = await ask; userSettings = answer.settings; windowInfo = answer.window || null; settingsNote = answer.settingsNote || ''; } catch (e) { /* keep defaults */ }
+  settingsNoteDraw();
   // (Plan 54) The desktop waits for the saved settings, so it opens with the windows where they were left.
   settingsLoaded = true;
   applyTheme();
@@ -180,9 +189,12 @@ async function saveSettings(changes) {
     const answer = await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
     userSettings = answer.settings;
     if (answer.window) windowInfo = answer.window;
+    if (typeof answer.settingsNote === 'string') { settingsNote = answer.settingsNote; settingsNoteDraw(); }
   } catch (e) {
     userSettings = previous;
     applyTheme();
+    // (2026-12-23, safe settings) Another program held the settings file: nothing was saved, and the page says so.
+    if (e && e.message === 'HTTP 409') { settingsNote = 'Settings could not be saved just now: another program has the settings file open. Try again in a moment.'; settingsNoteDraw(); }
   }
   drawTextSize();
   if (typeof cephalonMount === 'function') cephalonMount();
@@ -252,7 +264,7 @@ function renderSettings() {
     // (Plan 54) The layout (Desktop or Pages) and the desktop's own settings.
     { id: 'desktop', label: 'Desktop', draw: () => typeof renderDesktopSettings === 'function' ? renderDesktopSettings() : [] },
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
-    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), typeof renderSiteBrowserSettings === 'function' ? renderSiteBrowserSettings() : null, renderDeCheckSettings()] },
+    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), typeof renderModeratorKey === 'function' ? renderModeratorKey() : null, typeof renderSiteBrowserSettings === 'function' ? renderSiteBrowserSettings() : null, renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
     { id: 'ai', label: 'Local AI', draw: () => [renderCephalon()] },
     // (s57, the owner: "Settings gets a new 'Update' tab") Pantheon's own updates (app/js/appupdate.js).
@@ -277,6 +289,7 @@ function renderSettings() {
   return [
     el('h1', {}, 'Settings'),
     el('p', { class: 'lead' }, 'Saved on this PC for this Windows user.'),
+    settingsNoteLine(),
     glance,
     typeof subTabs === 'function' ? subTabs('settings', TABS) : el('div', {}, ...[].concat(...TABS.map(t => t.draw())))
   ];
@@ -378,19 +391,24 @@ function renderCephalon() {
     sel.addEventListener('change', async () => { await saveSettings({ cephalonModel: sel.value }); cephalonUi.status = null; cephalonRedraw(); });
     const t = st.test, running = !!(t && t.running);
     const ask = el('button', { class: 'btn btn-main', type: 'button', onclick: async () => {
-      try { await postJson('/api/cephalon/test', {}); } catch (e) { cephalonUi.note = 'The test could not be started (' + e.message + ').'; }
+      try { await postJson('/api/cephalon/test', {}); } catch (e) { cephalonUi.note = (/HTTP 42[24]/.test(e.message) ? PantheonCephalon.trouble({ ok: false, problem: e.message }, st) : '') || 'The test could not be started (' + e.message + ').'; }
       cephalonLoad();
     } }, running ? 'Waiting for the answer\u2026' : 'Ask a test question');
     if (!a.chosen || running) ask.disabled = true;
+    // (2026-12-23) A cloud model chosen before is not used: said here with the same words as the refusal.
+    if (a.chosenCloud) kids.push(el('p', { class: 'inv-warning', role: 'alert' }, el('b', {}, st.model + ': '), PantheonCephalon.CLOUD));
     kids.push(el('h3', {}, 'The model Pantheon uses'), el('div', { class: 'row-actions' }, sel, ask));
     if (running) kids.push(el('p', { role: 'status' }, 'Asked ' + t.model + '. The first answer can take a minute while the model loads.'));
     else if (t && t.ok) kids.push(el('p', { role: 'status' }, el('b', {}, t.model + ' answered in ' + t.seconds + ' seconds: '), '"' + t.answer + '"'));
     else if (t) kids.push(el('p', { class: 'inv-warning', role: 'alert' }, PantheonCephalon.trouble(t, st)));
   }
+  // (2026-12-23) Ollama's cloud models are listed as not used, each with why.
+  if (a.cloud.length) kids.push(el('p', { class: 'dim' }, el('b', {}, a.cloud.join(', ') + ': '), PantheonCephalon.CLOUD));
+  if (a.unchecked.length) kids.push(el('p', { class: 'dim' }, el('b', {}, a.unchecked.join(', ') + ': '), PantheonCephalon.UNCHECKED_LIST));
   if (a.chosen) kids.push(el('p', { role: 'status' }, el('b', {}, 'Cephalon Metis is on: '), 'its mark (\u25c8) sits in the bottom corner of every page. Press it to ask a question.'));
   kids.push(trail());
   kids.push(plainDetails('settings.cephalon', 'What this does on your PC',
-    el('p', { class: 'dim' }, 'With the switch on, Pantheon\'s helper asks the AI program on this PC (the address 127.0.0.1, port 11434) whether it runs and which models it has, reads your graphics card\'s memory, your PC\'s memory and the free disk space to say which model fits, and sends the test question, or a question you ask, when you press the button. A question you ask goes to that program together with what Pantheon looked up for it (for example your Mastery Rank, or which Warframes you own): to the program on this PC, and nowhere else. It never talks to another address, never downloads the program or a model, and never starts or stops the program.'),
+    el('p', { class: 'dim' }, 'With the switch on, Pantheon\'s helper asks the AI program on this PC (the address 127.0.0.1, port 11434) whether it runs and which models it has, reads your graphics card\'s memory, your PC\'s memory and the free disk space to say which model fits, and sends the test question, or a question you ask, when you press the button. A question you ask goes to that program together with what Pantheon looked up for it (for example your Mastery Rank, or which Warframes you own): to the program on this PC, and nowhere else. It never talks to another address, never downloads the program or a model, and never starts or stops the program. Ollama also offers cloud models, which it runs on its own servers: Pantheon never uses one, and refuses one chosen before, so nothing is sent to them.'),
     el('p', { class: 'dim' }, 'Every question you ask is kept on this PC with its answer, what was looked up for it and your Right or Wrong mark (the conversation trail above), so answers can be looked over and improved. It is a file in Pantheon\'s data folder, sent nowhere; "Delete the trail" removes it.'),
     el('p', { class: 'dim' }, 'With the switch off, none of that happens; a trail already kept stays until you delete it.')));
   return el('section', { class: 'section' }, ...kids.filter(Boolean));
@@ -1236,6 +1254,9 @@ let wiki = null;      // { damage, enemies, sources } snapshot tables shipped wi
 let dropIndex = null; // item name -> where it drops
 let auditIndex = null;     // P2.5: DE's own drop tables (DeDrops), indexed for the reward audit
 let communityDrops = null; // WFCD's copy (Drops), kept to compare with DE's tables
+// (2026-12-22) True when this build's drop tables (Drops) were never downloaded (or their download failed): the drop
+// index is then empty because there is nothing to read, not because nothing drops, and the pages say so.
+let dropsMissing = false;
 let catalogueById = null;  // game-data row by unique name
 let namerModel = null;     // (s57) PantheonNamer's model of DE's naming, learned from the catalogue
 // (2026-12-18, labels) Pantheon's curated names (app/data/labels.json) for the one name resolver, read once at start.
@@ -1404,7 +1425,7 @@ async function loadCatalogueNow(d) {
   catalogue = PantheonGameData.buildCatalogue(files).concat(PantheonDrops.enemyRows(w.enemies));
   catalogue.sort((a, b) => a.name.localeCompare(b.name));
   const hadLazy = !!(lazyLoads.drops || lazyLoads.audit);
-  dropIndex = null; auditIndex = null; communityDrops = null;   // this build's are read when asked (loadDrops, loadAudit)
+  dropIndex = null; auditIndex = null; communityDrops = null; dropsMissing = false;   // this build's are read when asked (loadDrops, loadAudit)
   catalogueById = new Map(catalogue.map(r => [r.id, r]));
   indexStatesMemo = null;
   // (s57) DE's naming, for things the catalogue does not name yet (PantheonNamer): learned when first needed.
@@ -1479,17 +1500,27 @@ function dataNeeds(id) {
 }
 // Whether this build's DE drop tables were downloaded (then auditIndex is read when asked).
 function lazyDeDropsThere() { return !!(dataStatus && dataStatus.files && dataStatus.files.some(x => x.key === 'DeDrops' && x.ok)); }
+// (2026-12-21) A read that never answers fails after LAZY_READ_MS, so a page that waits for it says it couldn't be
+// read, with Try again, instead of waiting for good (a drop table is some 7 MB: a minute is far more than it takes).
+const LAZY_READ_MS = 60000;
+function lazyTimed(p, ms, what) {
+  let t = null;
+  return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' took longer than ' + Math.round(ms / 1000) + ' s')), ms); })]).finally(() => clearTimeout(t));
+}
 async function lazyGameFile(key) {
   if (!(await loadCatalogue())) return undefined;   // no game data yet: asked again when it comes
   const build = catalogueBuild, f = dataStatus && dataStatus.files ? dataStatus.files.find(x => x.key === key && x.ok) : null;
-  return { build, read: () => (f ? api('/api/gamedata/file?build=' + encodeURIComponent(build) + '&key=' + encodeURIComponent(key)) : Promise.resolve(null)) };
+  // there: whether this build has the file downloaded (a read of a build without it gives null)
+  return { build, there: !!f, read: () => (f ? lazyTimed(api('/api/gamedata/file?build=' + encodeURIComponent(build) + '&key=' + encodeURIComponent(key)), LAZY_READ_MS, 'Reading ' + key) : Promise.resolve(null)) };
 }
 async function loadDrops() {
   const g = await lazyGameFile('Drops');
   if (!g) return dropIndex;
-  return lazyLoad('drops', g.build, async () => {
+  // (2026-12-22) Keyed on whether the file is there too: once "Update game data now" fetches it, it is read.
+  return lazyLoad('drops', g.build + (g.there ? '' : '|none'), async () => {
     const drops = await g.read();
     if (catalogueBuild !== g.build) return dropIndex;
+    dropsMissing = !drops;
     dropIndex = PantheonDrops.buildDropIndex(drops);
     communityDrops = drops;
     // (s57) Varzia's relics, when her stock has been read already (kairos.js does it again whenever it is read).
@@ -1726,7 +1757,7 @@ async function refreshAccountsNow() {
   if (signature === accountsSignature) return; // nothing changed: don't redraw (keeps open sections and scroll)
   accountsSignature = signature;
   const meta = currentAccountMeta();
-  if (meta) { try { accountBaseline = await apiKept('/api/account/baseline?key=' + meta.key); } catch (e) { accountBaseline = null; } }
+  if (meta) { try { accountBaseline = await apiKept('/api/account/baseline?key=' + meta.key); } catch (e) { accountBaseline = null; } baselineAgainReset(meta.key); }   // (2026-12-23) a new ask: the tries start again
   else { accountBaseline = null; }
   if (meta && dataStatus && dataStatus.current) {
     // (s59, plan 43) What EE.log saw since the copy (the baseline's eelogSince) is laid over it: rebuilt when it grows.
@@ -1796,8 +1827,16 @@ async function importInventoryFile(file, statusNode) {
     let parsed = true;
     try { JSON.parse(text); } catch (e) { parsed = false; }
     if (!parsed) { statusNode.textContent = 'Not imported: that file is not an inventory (it is not JSON).'; return; }
-    const answer = await fetch('/api/account/import', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
-    const result = await answer.json();
+    // (2026-12-23, the account import race) Busy (AlecaFrame's import was being saved at that moment): nothing was
+    // written; sent again a few times, two seconds apart, and only then told.
+    let result = null;
+    for (let tries = 1; ; tries++) {
+      const answer = await fetch('/api/account/import', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
+      result = await answer.json();
+      if (!(result && result.busy) || tries >= 5) break;
+      statusNode.textContent = 'Importing ' + file.name + '… (another import is being saved; trying again)';
+      await new Promise(done => setTimeout(done, 2000));
+    }
     const problem = result.problem || result.error || '';
     statusNode.textContent = result.ok ? 'Imported.' : importProblemText(problem);
     if (!result.ok && problem && statusNode.textContent.indexOf(problem) < 0) statusNode.title = 'Details: ' + problem;
@@ -2018,13 +2057,62 @@ function purchaseText(r) {
 }
 // (s59, plan 43) The tooltip of a rank that includes affinity the game logged since AlecaFrame's copy.
 function logTip(a) { return a && a.xpFromLog > 0 ? 'Includes ' + a.xpFromLog.toLocaleString(PantheonFormat.locale()) + " affinity the game logged since AlecaFrame's copy (an estimate until its next copy)" : null; }
+// (2026-12-23, the mastered count not known) When the helper could not work out the mastered count (masteredCountNote),
+// only the baseline is asked for again, on a timer: after about 6 s, then after the helper's own longer waits
+// (masteredCountRetryMs: 5 s, 30 s, 2 min after failures one after another), at most BASELINE_AGAIN_MS.length times.
+// A timer that comes while the panel is not shown (another page, another account) asks nothing; the panel drawn again
+// sets it again, with the tries already made. The panel's sentence says when the next ask is, or that Pantheon
+// stopped asking. A new reading of the accounts (an import, a log reading) asks for the baseline anyway and starts again.
+const BASELINE_AGAIN_MS = [6000, 30000, 120000];
+let baselineAgain = { key: '', tries: 0, timer: 0, at: 0, node: null };
+function baselineAgainReset(key) {
+  if (baselineAgain.timer) clearTimeout(baselineAgain.timer);
+  baselineAgain = { key: key || '', tries: 0, timer: 0, at: 0, node: null };
+}
+// The sentence for the panel, and the timer set when one is due. ('' when the count is known.)
+function baselineAgainPlan() {
+  const b = accountBaseline, meta = currentAccountMeta();
+  if (!b || !b.masteredCountNote || !meta) return '';
+  if (baselineAgain.key !== meta.key) baselineAgainReset(meta.key);
+  const a = baselineAgain;
+  if (!a.timer && a.tries < BASELINE_AGAIN_MS.length) {
+    const wait = Math.max(BASELINE_AGAIN_MS[a.tries], (Number(b.masteredCountRetryMs) || 0) + 1000);
+    a.at = Date.now() + wait;
+    a.timer = setTimeout(baselineAgainNow, wait);
+  }
+  if (a.timer) {
+    const s = Math.max(1, Math.round((a.at - Date.now()) / 1000)), sr = s < 10 ? s : Math.round(s / 5) * 5;   // ("about 30 seconds", not 31)
+    return 'Pantheon asks again in about ' + (s < 90 ? PantheonFormat.plural(sr, 'second') : PantheonFormat.plural(Math.round(s / 60), 'minute')) + '.';
+  }
+  return 'Pantheon stopped asking after ' + PantheonFormat.plural(a.tries, 'try', 'tries') + '; it asks again with the next import or reading of the game\'s log, or when Pantheon starts again.';
+}
+async function baselineAgainNow() {
+  const a = baselineAgain;
+  a.timer = 0;
+  const meta = currentAccountMeta();
+  if (!meta || meta.key !== a.key || !a.node || !a.node.isConnected) return;   // the panel is not shown: nothing asked
+  a.tries++;
+  let b = null;
+  try { b = await apiKept('/api/account/baseline?key=' + meta.key); } catch (e) { b = null; }
+  if (baselineAgain !== a) return;   // a reading of the accounts asked since, and started again
+  if (b) accountBaseline = b;
+  if (accountBaseline && !accountBaseline.masteredCountNote) baselineAgainReset(meta.key);
+  if (typeof deskActive === 'function' && deskActive()) deskDataChanged(true);
+  else if (current === 'muninn') show(current);
+}
 function baselinePanel() {
   const b = accountBaseline;
   const card = (t, v, n) => el('section', { class: 'card' }, el('h2', {}, t), el('div', { class: 'value' }, v), el('div', { class: 'note' }, n || ''));
   const cards = [];
   if (b.masteryRank) cards.push(card('Mastery Rank', String(b.masteryRank.value ?? '?'), provNote(b.masteryRank, 'masteryRank')));
   // (2026-12-19, step 1b) The helper counts mastered by Lugh's rule now (helper/Pantheon.Mastery.psm1), not every thing levelled.
-  if (b.masteredCount) cards.push(card('Things mastered', Number(b.masteredCount.value).toLocaleString(PantheonFormat.locale()), provNote(b.masteredCount, 'masteredCount')));
+  // (2026-12-23) A source whose count could not be worked out is left out and named (masteredCountNote), never shown as 0.
+  // (2026-12-23) With the sentence of when it is asked again (baselineAgainPlan); the card is the timer's mark that the panel is shown.
+  const again = b.masteredCountNote ? b.masteredCountNote + ' ' + baselineAgainPlan() : '';
+  let mastered = null;
+  if (b.masteredCount) mastered = card('Things mastered', Number(b.masteredCount.value).toLocaleString(PantheonFormat.locale()), provNote(b.masteredCount, 'masteredCount') + (again ? ' · ' + again : ''));
+  else if (again) mastered = card('Things mastered', 'Not known yet', again);
+  if (mastered) { cards.push(mastered); if (again) baselineAgain.node = mastered; }
   if (b.lifetimeStats && b.lifetimeStats.value) {
     const st = b.lifetimeStats.value;
     const bits = [];
@@ -3190,6 +3278,12 @@ function renderItemDetail(row) {
       panelState({ state: 'error', text: 'Couldn\u2019t draw this item\u2019s page.', detail: e }));
   }
 }
+// (2026-12-22) What a page says in place of drops when this build's drop tables were never downloaded: that, and the
+// button that gets them, never "Doesn't drop" (what: "where it drops", "what it drops").
+function dropTablesMissingPanel(what) {
+  return panelState({ state: 'empty', text: 'The drop tables for this game build aren\u2019t downloaded, so ' + what + ' isn\u2019t known.',
+    retryLabel: 'Update game data now', retry: () => { if (typeof gameDataUpdateNow === 'function') gameDataUpdateNow(); } });
+}
 // A panel that could not be worked out: its place says so, the page goes on.
 function itemPanelProblem(what, e) { return panelState({ state: 'error', text: 'Couldn\u2019t show ' + what + '.', detail: e }); }
 function renderItemDetailNow(row) {
@@ -3231,7 +3325,7 @@ function renderItemDetailNow(row) {
       try {
         const match = enemyMatcher(() => { if (typeof current !== 'undefined' && current === 'mimir' && typeof show === 'function') show('mimir'); });
         const drops = match ? PantheonEnemies.dropsFor(match, row.name) : null;
-        parts.push(el('h3', {}, 'What it drops'), !match ? panelState({ state: 'loading', text: 'Reading the drop tables\u2026' })
+        parts.push(el('h3', {}, 'What it drops'), !match && dropsMissing ? dropTablesMissingPanel('what it drops') : !match ? panelState({ state: 'loading', text: 'Reading the drop tables\u2026' })
           : drops.length ? el('div', { class: 'table-wrap' }, enemyDropTable(drops)) : panelState({ state: 'empty', text: 'The drop tables list nothing for it.' }));
       } catch (e) { parts.push(el('h3', {}, 'What it drops'), itemPanelProblem('what it drops', e)); }
     }
@@ -3312,6 +3406,8 @@ function renderItemDetailNow(row) {
       : vault === 'resurgence' ? PantheonStates.chipText('resurgence', PantheonDrops.vaultOf(dropIndex, row.matchName || row.name).until || true) + ': Varzia sells relics that drop it (Prime Resurgence).' : '';
     parts.push(el('h3', {}, 'Where to get it'), vaultLine ? el('p', { class: 'dim' }, vaultLine) : null, el('div', { class: 'table-wrap' }, table));
     if (sources.length > 40) parts.push(el('p', { class: 'dim' }, '…and ' + (sources.length - 40) + ' more sources.'));
+  } else if (!row.category.startsWith('Enemy') && dropsMissing) {
+    parts.push(el('h3', {}, 'Where to get it'), dropTablesMissingPanel('where it drops'));
   } else if (!row.category.startsWith('Enemy') && !dropIndex && lazyState('drops') === 'failed') {
     parts.push(el('h3', {}, 'Where to get it'), panelState({ state: 'error', text: 'The drop tables couldn\u2019t be read, so where it drops isn\u2019t shown.',
       retry: () => { delete lazyFailed.drops; loadDrops().catch(() => { /* the page says so again */ }); } }));
@@ -3810,6 +3906,8 @@ async function renderReview(container) {
   const items = [];
   const d = dataStatus;
   for (const f of (d && d.files) || []) if (!f.ok) items.push(['Download failed', f.key]);
+  // (2026-12-22) Drop tables never downloaded for this build: said, not left as "every name matches".
+  if (d && d.current && !((d.files || []).some(f => f.key === 'Drops'))) items.push(['Drop tables missing', 'This game build\u2019s drop tables were never downloaded. Press Update game data now.']);
   for (const warn of (w.sources.warnings || [])) items.push(['Wiki table warning', warn]);
   if (w.failed) items.push(['Wiki tables missing', 'The enemy and damage tables could not be loaded from Pantheon\'s app folder.']);
   const unmatched = cat && dropIndex ? PantheonDrops.unmatchedNames(dropIndex, cat) : [];
@@ -4037,9 +4135,13 @@ function renderMimir() {
 }
 // What Mímir shows of the game data's state: the page is drawn again only when this changes, so a search, its
 // results and the item opened stay as they are while it is open.
+// (2026-12-21, the owner: an item's "Where to get it" said "Reading the drop tables..." for good) With the state of
+// the data Mimir reads when asked (the drop tables: read, failed, and the enemy matcher made from them): their arrival
+// asks show('mimir') to draw again, which it did not while the game data's own state stood still.
 function mimirSignature() {
   const d = dataStatus;
-  return JSON.stringify(d ? [d.current && d.current.build, !!d.running, d.progress || null, (d.files || []).map(f => f.key + ':' + f.ok + ':' + f.bytes), d.deDrops || null, (d.kept && d.kept.build) || null] : null);
+  const lazy = [lazyState('drops'), !!dropIndex, dropsMissing, lazyFailed.drops || 0, typeof heimdallMatch !== 'undefined' && !!heimdallMatch];
+  return JSON.stringify(d ? [d.current && d.current.build, !!d.running, d.progress || null, (d.files || []).map(f => f.key + ':' + f.ok + ':' + f.bytes), d.deDrops || null, (d.kept && d.kept.build) || null, lazy] : null);
 }
 
 function show(id) {
@@ -4090,6 +4192,7 @@ function show(id) {
     swapMain(main, renderVideos(), id);
     return;
   }
+  if (id === 'tiles' && typeof renderTiles === 'function') { swapMain(main, renderTiles(), id); return; }   // (plan 56b) Daedalus, the level tiles (tiles.js)
   if (id === 'sites' && typeof renderSitesPage === 'function') { swapMain(main, renderSitesPage(), id); return; }   // (2026-12-19) Iris, the site browser (site-browser.js)
   if (id === 'huginn') {
     // DE's news and patch notes (app/js/huginn.js); it redraws itself when its data arrives.

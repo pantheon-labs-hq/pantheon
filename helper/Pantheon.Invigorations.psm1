@@ -20,6 +20,7 @@
 Set-StrictMode -Version 2.0
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')   # (2026-12-23) Write-PantheonJsonFile (not -Force: whoever loaded it keeps it)
 
 $script:InvUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:InvSuit = '^/Lotus/Powersuits/[A-Za-z0-9]{1,40}/[A-Za-z0-9]{1,60}$'
@@ -106,14 +107,25 @@ function Get-PantheonInvigorationPath {
     return (Join-Path (Join-Path (Join-Path $Settings.DataRoot 'accounts') $Key) 'invigorations.json')
 }
 
+# (2026-12-23, Iris's reading of cb4596c6) A history that could not be read (held by another program past the read's
+# tries, or read in the moment of a move) is never taken for no weeks by a save: the read marks its path, and
+# Save-PantheonInvigorationHistory writes nothing for it until a read of it succeeds (the page's next ask saves again).
+# A damaged file is read from its .prev when that reads.
+$script:InvReadRefused = @{}   # path -> $true while the last read of it was refused
+
 function Read-PantheonInvigorationHistory {
     # weeks: "<week>" -> @{ actual = @(3 ids) | $null; seenAt; predicted = @{ suits; offensive; utility; askedAt; from; peek } | $null }.
     param($Settings, [string]$Key)
     $weeks = [ordered]@{}
     $path = Get-PantheonInvigorationPath -Settings $Settings -Key $Key
-    if (Test-Path -LiteralPath $path) {
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $path } catch { $script:InvReadRefused[$path] = $true; return $weeks }
+    [void]$script:InvReadRefused.Remove($path)
+    $doc = $null
+    if ($null -ne $text) { try { $doc = $text | ConvertFrom-Json } catch { $doc = $null } }
+    if ($null -ne $text -and $null -eq $doc) { try { $pt = Read-PantheonFileSteady -Path ($path + '.prev'); if ($null -ne $pt) { $doc = $pt | ConvertFrom-Json } } catch { $doc = $null } }
+    if ($null -ne $doc) {
         try {
-            $doc = [System.IO.File]::ReadAllText($path, $script:InvUtf8) | ConvertFrom-Json
             $stored = Get-PantheonInvProp $doc 'weeks'
             if ($stored) {
                 foreach ($p in @($stored.PSObject.Properties | Sort-Object { [long]$_.Name } | Select-Object -Last $script:InvKeepWeeks)) {
@@ -148,12 +160,14 @@ function Read-PantheonInvigorationHistory {
 function Save-PantheonInvigorationHistory {
     param($Settings, [string]$Key, $Weeks)
     $path = Get-PantheonInvigorationPath -Settings $Settings -Key $Key
+    if ($script:InvReadRefused.ContainsKey($path)) { return }   # (2026-12-23) weeks from a refused read: nothing written
     $dir = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; weeks = $Weeks }) -Depth 6
-    [System.IO.File]::WriteAllText($path + '.tmp', $json, $script:InvUtf8)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath ($path + '.tmp') -Destination $path -Force
+    # (2026-12-23, Iris's reading of 582072d3) Put in place in one step, the old one copied to .prev first
+    # (Write-PantheonJsonFile, tried again while the file is held or opened just then): Move-Item -Force removed the file
+    # and then moved, so a stop or a reader between the two found no history of the weeks.
+    Write-PantheonJsonFile -Path $path -Json $json
 }
 
 function ConvertTo-PantheonInvigorationAnswer {

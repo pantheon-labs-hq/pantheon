@@ -24,7 +24,15 @@
     if (gpu == null && ram == null) return { fit: 'unknown', why: 'Pantheon could not read this PC\'s memory' };
     return { fit: 'no', why: 'this PC has too little memory for it' };
   }
-  const chatModels = s => ((s && s.models) || []).filter(m => m && m.chat && m.name);
+  // (2026-12-23) Ollama also lists cloud models, which it runs on its own servers: named <model>:cloud or
+  // <model>-cloud, or marked so by the helper (cloud: true, from Ollama's remote_host / remote_model). Never offered,
+  // and one chosen before is refused (the helper refuses it too, before anything is sent).
+  const CLOUD = 'This model runs on Ollama\'s servers, not on your PC, so Pantheon doesn\'t use it.';
+  const UNCHECKED = 'Pantheon could not check that this model runs on your PC, so it did not ask it. Press "Check again", then ask again.';
+  const UNCHECKED_LIST = 'Ollama did not show a model file on this PC for these, so Pantheon doesn\'t use them.';
+  const isCloud = (name, s) => /[:-]cloud$/i.test(String(name || '')) || ((s && s.models) || []).some(m => m && m.name === name && m.cloud);
+  const chatModels = s => ((s && s.models) || []).filter(m => m && m.chat && m.name && !m.cloud && !isCloud(m.name));
+  const cloudModels = s => ((s && s.models) || []).filter(m => m && m.name && (m.cloud || isCloud(m.name)));
 
   // status: the helper's answer ({ setting, installed, running, models, model, pc, test, available }).
   // Returns { state, steps: [{ id, done, title, text }], options: [{ model, sizeGb, words, note, fit, why, have,
@@ -39,6 +47,7 @@
     const good = options.filter(o => o.fit === 'good'), slow = options.filter(o => o.fit === 'slow');
     const recommended = good.length ? good[good.length > 1 ? 1 : 0].model : slow.length ? slow[0].model : '';
     const chosen = names.indexOf(s.model) >= 0 ? s.model : '';
+    const chosenCloud = !!s.model && isCloud(s.model, s);
     const tested = !!(s.test && !s.test.running && s.test.ok && s.test.model === chosen && chosen);
     const state = s.available === false ? 'unavailable' : !s.installed ? 'install' : !s.running ? 'start' : !have.length ? 'model' : !chosen ? 'choose' : !tested ? 'test' : 'ready';
     const order = ['install', 'start', 'model', 'choose', 'test', 'ready'], at = order.indexOf(state);
@@ -50,17 +59,20 @@
         : 'Ollama is installed but does not answer. Start it from the Start menu (search for "Ollama"); a llama icon appears by the clock when it runs. Then press "Check again".' },
       { id: 'model', done: done('model'), title: 'Get a model', text: done('model') ? 'Ollama has ' + have.length + PantheonFormat.word(have.length, ' model that can chat: ', ' models that can chat: ') + names.join(', ') + '.'
         : 'Ollama has no model that can chat yet. Pick one below, open a terminal (Start menu, "Terminal" or "PowerShell"), paste its line and press Enter. The download is several GB and runs inside Ollama, not Pantheon. Then press "Check again".' },
-      { id: 'choose', done: done('choose'), title: 'Choose the model Pantheon uses', text: done('choose') ? 'Pantheon uses ' + chosen + '.' : 'Pick one of the models you have in the list below.' },
+      { id: 'choose', done: done('choose'), title: 'Choose the model Pantheon uses', text: done('choose') ? 'Pantheon uses ' + chosen + '.' : chosenCloud ? s.model + ': ' + CLOUD + ' Pick one of the models you have in the list below.' : 'Pick one of the models you have in the list below.' },
       { id: 'test', done: done('test'), title: 'Ask a test question', text: done('test') ? 'The test question was answered in ' + s.test.seconds + ' seconds.'
         : 'Press "Ask a test question". The first answer can take a minute while the model loads; later ones are quick.' }
     ];
-    return { state, steps, options, recommended, chosen, ready: state === 'ready' };
+    return { state, steps, options, recommended, chosen, ready: state === 'ready', chosenCloud, cloud: cloudModels(s).map(m => m.name),
+      unchecked: ((s && s.models) || []).filter(m => m && m.name && m.unchecked && !m.cloud && !isCloud(m.name)).map(m => m.name) };
   }
 
   // What a failed test means and what to do, in plain words. test: { ok, problem, seconds, model }.
   function trouble(test, status) {
     if (!test || test.running || test.ok) return '';
     const p = String(test.problem || ''), model = test.model || 'the model';
+    if (p === 'cloud' || /HTTP 422/.test(p)) return CLOUD;
+    if (p === 'unchecked' || /HTTP 424/.test(p)) return UNCHECKED;
     if (p === 'no answer') return 'Ollama did not answer. It may have been closed: start it from the Start menu, press "Check again", then ask again.';
     if (p === 'not found') return 'Ollama does not have ' + model + ' any more. Download it again (its line is under "Get a model"), or choose another model.';
     if (p === 'timeout') return model + ' took longer than three minutes. It is probably too big for this PC, or the game is using the graphics card. Close the game or choose a smaller model, then ask again.';
@@ -70,7 +82,7 @@
     return 'The test did not work (' + (p || 'no reason given') + ').' + (pc && pc.gpuGb ? ' If the game is running it shares your graphics card\'s ' + pc.gpuGb + ' GB with the model.' : '') + ' Press "Check again", then ask again.';
   }
 
-  const api = { OPTIONS, fits, advise, trouble };
+  const api = { OPTIONS, CLOUD, UNCHECKED, UNCHECKED_LIST, isCloud, fits, advise, trouble };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonCephalon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

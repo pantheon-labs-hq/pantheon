@@ -128,6 +128,9 @@ function Get-PantheonMasteryRule {
     if ($script:MasteryRuleCache.stamp -ceq $b.stamp -and $null -ne $script:MasteryRuleCache.rule) { return $script:MasteryRuleCache.rule }
     $path = Join-Path $b.dir 'mastery-rule.json'
     $rule = Read-PantheonMasteryRuleFile -Path $path -Stamp $b.stamp
+    # (2026-12-23) Within the wait after a failed run the table is not made: the empty table, and the count made with it
+    # is not known (Get-PantheonMasteryFailures rose).
+    if ($null -eq $rule -and (Test-PantheonMasteryHeld -Table)) { return @{} }
     if ($null -eq $rule) {
         $globals = @{}; $keys = @()
         foreach ($f in $b.files) { $globals['__file_' + $f.BaseName] = [IO.File]::ReadAllText($f.FullName, $script:MasteryUtf8); $keys += $f.BaseName }
@@ -147,9 +150,13 @@ function Get-PantheonMasteryRule {
 })(this);
 '@
         try {
+            if ($script:MasteryTableFailRuns -gt 0) { $script:MasteryTableFailRuns--; throw 'a run made to fail (the checks)' }
             $json = Invoke-PantheonEngine -AppRoot $b.appRoot -Files (Get-PantheonMasteryEngineFiles -AppRoot $b.appRoot) -Globals $globals -Script $step -MaxMegabytes 512
+            Clear-PantheonMasteryWait   # (2026-12-23) a run that works ends the wait
         } catch {
-            Add-PantheonMasteryNote ('the engine could not make the rule table for build ' + $b.build + ' (things are judged by their path until it can): ' + $_.Exception.Message)
+            # (2026-12-23) Not "judged by their path": a count made without the table is not known (the failure rose).
+            Add-PantheonMasteryFailure -Table -Message ('the engine could not make the rule table for build ' + $b.build + ': ' + $_.Exception.Message)
+            Add-PantheonMasteryNote ('the engine could not make the rule table for build ' + $b.build + ' (a count made without it is not known until it can): ' + $_.Exception.Message)
             return @{}
         } finally { $globals = $null }
         $got = (New-PantheonSerializer).DeserializeObject($json)
@@ -169,12 +176,70 @@ function Get-PantheonMasteryRule {
 }
 
 $script:MasteryLooseFailRuns = 0   # (0.1.89) the checks set it: that many engine runs here fail, as an engine that could not judge would
+# (2026-12-23, the mastered count not known) Engine runs that failed, or were not made because one failed just before.
+# A count whose things could not all be judged is $null (not known), never one too few; one made with the empty table
+# while the table's failures rose is not known either and is not kept (Get-PantheonMasteryFailures, Pantheon.Merge). After a
+# failed run, none is made for a wait that grows while the runs keep failing (MasteryWaitSteps: 5 s, 30 s, 2 min, then
+# 10 min each time), so a page asking again and again does not run the engine each time; a run that works ends the
+# wait and starts the steps again.
+$script:MasteryFailures = 0
+$script:MasteryTableFailures = 0   # of them, the rule table's: a count made with the empty table while this rose is not known
+$script:MasteryFailLast = ''
+$script:MasteryFailAt = [long]0
+$script:MasteryWaitUntil = [DateTime]::MinValue
+$script:MasteryWaitSteps = @(5000, 30000, 120000, 600000)   # ms; the last is used for every failure past the others
+$script:MasteryFailStreak = 0   # runs failed one after another (a run that works sets it to 0)
+$script:MasteryTableFailRuns = 0   # (the checks set it: that many engine runs for the rule table fail)
+$script:MasteryLooseHeld = $false   # the last ask for loose rules was held back by the wait (no run made)
+
+function Get-PantheonMasteryFailures {
+    # (2026-12-23) { count; table; last; at; waitMs; streak }: how many engine runs for the rule failed or were held
+    # back since the helper started (table: those for the rule table), the last one's message and when (unix ms), how
+    # long the wait after it still lasts (ms, 0 when none) and how many runs failed one after another. A caller compares
+    # the counts before and after its count.
+    $left = [long][Math]::Max([double]0, [Math]::Ceiling(($script:MasteryWaitUntil - [DateTime]::UtcNow).TotalMilliseconds))
+    return [pscustomobject]@{ count = $script:MasteryFailures; table = $script:MasteryTableFailures; last = $script:MasteryFailLast; at = $script:MasteryFailAt; waitMs = $left; streak = $script:MasteryFailStreak }
+}
+
+function Add-PantheonMasteryFailure {
+    # (2026-12-23) An engine run that failed ($Message), or one held back by the wait after a failure (-Held). -Again:
+    # the count's one ask again, right after its first failed: the same try, so the wait does not grow for it.
+    param([string]$Message, [switch]$Held, [switch]$Table, [switch]$Again)
+    $script:MasteryFailures++
+    if ($Table) { $script:MasteryTableFailures++ }
+    if ($Held) { return }
+    $script:MasteryFailLast = $Message
+    $script:MasteryFailAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if (-not $Again -or $script:MasteryFailStreak -lt 1) { $script:MasteryFailStreak++ }
+    $steps = @($script:MasteryWaitSteps)
+    $ms = $(if ($steps.Count) { [double]$steps[[Math]::Min($script:MasteryFailStreak, $steps.Count) - 1] } else { 0 })
+    $script:MasteryWaitUntil = [DateTime]::UtcNow.AddMilliseconds($ms)
+}
+
+function Clear-PantheonMasteryWait {
+    # (2026-12-23) An engine run for the rule that worked: the wait after a failure ends, and the next failure waits the
+    # first step again. -Reset (the checks): the failed runs made to fail are let go too.
+    param([switch]$Reset)
+    $script:MasteryFailStreak = 0
+    $script:MasteryWaitUntil = [DateTime]::MinValue
+    if ($Reset) { $script:MasteryLooseFailRuns = 0; $script:MasteryTableFailRuns = 0; $script:MasteryWaitSteps = @(5000, 30000, 120000, 600000) }
+}
+
+function Test-PantheonMasteryHeld {
+    # (2026-12-23) Within the wait after a failed engine run: the run is not made, and counted as held.
+    param([switch]$Table)
+    if ([DateTime]::UtcNow -lt $script:MasteryWaitUntil) { Add-PantheonMasteryFailure -Held -Table:$Table; return $true }
+    return $false
+}
 
 function Get-PantheonMasteryLooseRules {
     # The engine's rule for ids the table does not hold: the id the engine's id rule (PantheonCodex.idOf) gives when the
     # table holds that, else the rule for a thing with no catalogue row (perRankOf, topRank). id -> @{ key; per; top }.
-    param($Rule, [string[]]$Ids, [string]$AppRoot)
+    # -Again: (2026-12-23) the one asking again within a count, made even within the wait after a failure.
+    param($Rule, [string[]]$Ids, [string]$AppRoot, [switch]$Again)
     $want = @($Ids | Where-Object { $_ -and -not $script:MasteryLooseCache.ContainsKey($_) } | Select-Object -Unique)
+    $script:MasteryLooseHeld = $false
+    if ($want.Count -and -not $Again -and (Test-PantheonMasteryHeld)) { $want = @(); $script:MasteryLooseHeld = $true }
     if ($want.Count) {
         $step = @'
 (function (g) {
@@ -189,9 +254,13 @@ function Get-PantheonMasteryLooseRules {
         try {
             if ($script:MasteryLooseFailRuns -gt 0) { $script:MasteryLooseFailRuns--; throw 'a run made to fail (the checks)' }
             $json = Invoke-PantheonEngine -AppRoot $AppRoot -Files @(@('codex', 'vocab', 'time', 'format', 'damage', 'kinds', 'progress') | Where-Object { Test-Path -LiteralPath (Join-Path $AppRoot "js\engine\$_.js") -PathType Leaf }) -Globals @{ __ids = (ConvertTo-Json -InputObject @($want) -Compress) } -Script $step -MaxMegabytes 64
+            Clear-PantheonMasteryWait   # (2026-12-23) a run that works ends the wait
             $doc = (New-PantheonSerializer).DeserializeObject($json)
             foreach ($id in $want) { $e = $doc[$id]; if ($e) { $script:MasteryLooseCache[$id] = @{ key = [string]$e['key']; per = [double]$e['per']; top = [int]$e['top'] } } }
-        } catch { Add-PantheonMasteryNote ('the engine could not judge ' + $want.Count + ' things the game data does not list; they are not counted: ' + $_.Exception.Message) }
+        } catch {
+            Add-PantheonMasteryFailure -Again:$Again -Message ('the engine could not judge ' + $want.Count + ' things the game data does not list: ' + $_.Exception.Message)
+            Add-PantheonMasteryNote ('the engine could not judge ' + $want.Count + ' things the game data does not list; a count that needs them is not known until it can: ' + $_.Exception.Message)
+        }
     }
     $out = @{}
     foreach ($id in $Ids) { if ($id -and $script:MasteryLooseCache.ContainsKey($id)) { $out[$id] = $script:MasteryLooseCache[$id] } }
@@ -235,7 +304,10 @@ function Get-PantheonMasteredCount {
     $looseRules = $(if ($loose.Count) { Get-PantheonMasteryLooseRules -Rule $Rule -Ids @($loose) -AppRoot $AppRoot } else { @{} })
     # The ids the engine could not judge are asked once more, together (the count one at a time asked again for each).
     $again = @(foreach ($k in $loose) { if (-not $looseRules.ContainsKey($k)) { $k } })
-    if ($again.Count) { $more = Get-PantheonMasteryLooseRules -Rule $Rule -Ids $again -AppRoot $AppRoot; foreach ($k in @($more.Keys)) { $looseRules[$k] = $more[$k] } }
+    # (2026-12-23) Not when the first ask was held back by the wait after a failure: then no run is made at all.
+    if ($again.Count -and -not $script:MasteryLooseHeld) { $more = Get-PantheonMasteryLooseRules -Rule $Rule -Ids $again -AppRoot $AppRoot -Again; foreach ($k in @($more.Keys)) { $looseRules[$k] = $more[$k] } }
+    # (2026-12-23) A thing the engine still could not judge makes the count not known ($null), never one too few.
+    foreach ($k in $loose) { if (-not $looseRules.ContainsKey($k)) { return $null } }
     $n = 0
     foreach ($k in $best.Keys) {
         if ($hasRule -and $Rule.ContainsKey($k)) { $r = $Rule[$k] }
@@ -264,4 +336,4 @@ function Get-PantheonMasteredCountOneByOne {
     return $n
 }
 
-Export-ModuleMember -Function Get-PantheonMasteryRule, Get-PantheonMasteryRuleStamp, Get-PantheonMasteryRuleFor, Test-PantheonMastered, Get-PantheonMasteredCount, Get-PantheonMasteredCountOneByOne, Get-PantheonMasteryNotes
+Export-ModuleMember -Function Get-PantheonMasteryRule, Get-PantheonMasteryRuleStamp, Get-PantheonMasteryRuleFor, Test-PantheonMastered, Get-PantheonMasteredCount, Get-PantheonMasteredCountOneByOne, Get-PantheonMasteryNotes, Get-PantheonMasteryFailures, Clear-PantheonMasteryWait

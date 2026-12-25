@@ -5,7 +5,8 @@
 # The page's /api/ requests are answered by tests/robust/stub.js, so the network is never used and no Pantheon is
 # started. Each scenario's report lists the uncaught errors, the raw values on screen (undefined, NaN, null, Infinity,
 # [object Object], /Lotus/ paths) and the pages that show nothing.
-# Developer tool and part of the suite; Windows PowerShell 5.1. Reads the repo and writes only under -OutDir.
+# Developer tool and part of the suite; Windows PowerShell 5.1. It also runs in PowerShell 7 on Linux (a cloud
+# container, through tools/test-cloud.sh), where PANTHEON_TEST_BROWSER names the Chromium to use. Reads the repo and writes only under -OutDir.
 #   -Scenario  some of the scenarios (default: all)
 #   -Pages     some page ids (default: every page)
 #   -Json      gives the findings as JSON, not as lines
@@ -19,13 +20,14 @@ $script:BudgetGiven = $BudgetMs
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path ([IO.Path]::GetTempPath()) 'pantheon-robust' }
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
-$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
-    'C:\Program Files\Google\Chrome\Application\chrome.exe') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$onLinux = [bool](Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue)   # not set in PowerShell 5.1
+$browser = @($env:PANTHEON_TEST_BROWSER, 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+    'C:\Program Files\Google\Chrome\Application\chrome.exe') | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (-not $browser) { return 'robust: no Edge or Chrome on this PC' }
 if (-not $Scenario) { $Scenario = @('empty', 'noAccount', 'partial', 'corrupted', 'large', 'unknown', 'helperDown') }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$fileUrl = { param($p) 'file:///' + ($p -replace '\\', '/') }
+$fileUrl = { param($p) 'file:///' + ($p -replace '\\', '/').TrimStart('/') }
 $appUrl = (& $fileUrl (Join-Path $repo 'app')) + '/'
 $html = [IO.File]::ReadAllText((Join-Path $repo 'app\index.html'), $utf8)
 $html = $html.Replace('{{PANTHEON_TOKEN}}', 'robust')
@@ -57,6 +59,7 @@ foreach ($s in $Scenario) {
         '--disable-extensions', '--disable-default-apps', '--disable-component-extensions-with-background-pages',
         '--enable-logging=stderr', '--v=0',
         "--virtual-time-budget=$BudgetMs", "--user-data-dir=`"$(Join-Path $OutDir ('profile-' + $s))`"", '--dump-dom', "`"$url`"")
+    if ($onLinux) { $args2 = @('--no-sandbox', '--no-proxy-server') + $args2 }   # a container runs as root and sends all traffic to a proxy
     $proc = Start-Process -FilePath $browser -ArgumentList $args2 -RedirectStandardOutput $out -RedirectStandardError (Join-Path $OutDir "err-$s.txt") -PassThru -NoNewWindow
     $waitMs = [math]::Max(120000, $BudgetMs * 2)
     $hung = $false
@@ -64,8 +67,8 @@ foreach ($s in $Scenario) {
     # The browser's helper processes can outlive it; a later run on the same profile would hand its page to them and
     # end at once. Its own profile's processes only (each scenario has its own profile) are stopped.
     $prof = Join-Path $OutDir ('profile-' + $s)
-    Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like ('*' + $prof + '*') } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if (-not $onLinux) { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like ('*' + $prof + '*') } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
     $dom = ''
     for ($i = 0; $i -lt 40 -and -not $dom; $i++) {
         try {

@@ -202,7 +202,8 @@ function Get-PantheonSenderFolder {
 function Import-PantheonSocialBundle {
     # A share bundle's text (PNB1): each well-shaped envelope kept in store; returns @{ ok; added; known; bad; from }
     # or @{ ok = $false; error }. The page checks every signature and opens what it can.
-    param($Settings, [string]$Text, [double]$NowMs)
+    # (Moderation) RelayHashes: from the relay's inbox only, id -> the relay's hash; kept beside the envelope (<id>.rh).
+    param($Settings, [string]$Text, [double]$NowMs, [hashtable]$RelayHashes)
     if (-not $Text -or $Text.Length -gt 32MB) { return [ordered]@{ ok = $false; error = 'The file is empty or too large.' } }
     try { $o = (New-PantheonSocialJsonReader).DeserializeObject($Text) } catch { return [ordered]@{ ok = $false; error = 'This is not a Pantheon share file (it is not JSON).' } }
     if (-not ($o -is [System.Collections.Generic.Dictionary[string, object]]) -or [string]$o['p'] -ne 'PNB1' -or -not $o.ContainsKey('envs') -or -not ($o['envs'] -is [object[]])) {
@@ -220,6 +221,7 @@ function Import-PantheonSocialBundle {
         $path = Join-Path (Join-Path $store $folder) $name
         if (Test-Path -LiteralPath $path) { $known++; continue }
         Write-PantheonSocialFile -Path $path -Bytes ($script:SocialUtf8.GetBytes($js.Serialize($one)))
+        if ($RelayHashes -and [string]$RelayHashes[[string]$one['id']] -match '^[0-9a-f]{64}$') { Write-PantheonSocialFile -Path ([IO.Path]::ChangeExtension($path, '.rh')) -Bytes ($script:SocialUtf8.GetBytes([string]$RelayHashes[[string]$one['id']])) }
         $added++
         if (-not $senders.Contains($folder)) { [void]$senders.Add($folder) }
     }
@@ -234,16 +236,18 @@ function Limit-PantheonSocialStore {
     if (-not (Test-Path -LiteralPath $store)) { return }
     $files = @(Get-ChildItem -LiteralPath $store -Recurse -File -Filter '*.pnv' | Sort-Object LastWriteTimeUtc)
     $total = ($files | Measure-Object -Property Length -Sum).Sum
-    foreach ($f in $files) { if ($total -le $script:MaxStoreBytes) { break }; $total -= $f.Length; Remove-Item -LiteralPath $f.FullName -Force }
+    foreach ($f in $files) { if ($total -le $script:MaxStoreBytes) { break }; $total -= $f.Length; Remove-Item -LiteralPath $f.FullName -Force; Remove-PantheonSocialHashFile -Path $f.FullName }
 }
 
 function Get-PantheonSocialStore {
-    # The envelopes kept: @(@{ id (32 hex); sender (16 hex); size; at }), newest first.
+    # The envelopes kept: @(@{ id (32 hex); sender (16 hex); size; at; rh (the relay's hash, when it came from its inbox) }), newest first.
     param($Settings)
     $store = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'store'
     if (-not (Test-Path -LiteralPath $store)) { return @() }
     return @(Get-ChildItem -LiteralPath $store -Recurse -File -Filter '*.pnv' | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object {
-        [ordered]@{ id = $_.BaseName; sender = $_.Directory.Name; size = $_.Length; at = [DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeMilliseconds() } })
+        $rhPath = [IO.Path]::ChangeExtension($_.FullName, '.rh'); $rh = ''
+        if (Test-Path -LiteralPath $rhPath) { try { $rh = [IO.File]::ReadAllText($rhPath).Trim(); if ($rh -notmatch '^[0-9a-f]{64}$') { $rh = '' } } catch { $rh = '' } }
+        [ordered]@{ id = $_.BaseName; sender = $_.Directory.Name; size = $_.Length; at = [DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeMilliseconds(); rh = $rh } })
 }
 
 function Get-PantheonSocialEnvelopePath {
@@ -260,8 +264,15 @@ function Remove-PantheonSocialEnvelopes {
     # Deletes envelopes from the store by id; returns how many went.
     param($Settings, $Ids)
     $n = 0
-    foreach ($id in @($Ids)) { $p = Get-PantheonSocialEnvelopePath -Settings $Settings -Id ([string]$id); if ($p) { Remove-Item -LiteralPath $p -Force; $n++ } }
+    foreach ($id in @($Ids)) { $p = Get-PantheonSocialEnvelopePath -Settings $Settings -Id ([string]$id); if ($p) { Remove-Item -LiteralPath $p -Force; Remove-PantheonSocialHashFile -Path $p; $n++ } }
     return $n
+}
+
+function Remove-PantheonSocialHashFile {
+    # (Moderation) The relay's hash kept beside an envelope goes with it.
+    param([string]$Path)
+    $rh = [IO.Path]::ChangeExtension($Path, '.rh')
+    if (Test-Path -LiteralPath $rh) { Remove-Item -LiteralPath $rh -Force }
 }
 
 function Save-PantheonSocialOut {

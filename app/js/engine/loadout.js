@@ -656,7 +656,7 @@
     'Eclipse': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'the abilities that take weapon damage bonuses (the Universal Weapon Bonuses list)' },
     'Sonar': { reach: t => !!t.area, assumed: true, src: WIKI + 'Sonar', words: 'area abilities hitting a Sonar spot (the page: many area abilities; which ones is not listed)' },
     'Plunder': { reach: t => !t.helminth, assumed: true, src: WIKI + 'Plunder', words: 'Corrosive on ability damage too, not on Helminth abilities; added like an elemental bonus' },
-    'Covenant': { reach: (t, wc) => wc.takes('flatCrit'), count: false, src: WIKI + 'Covenant', words: 'its critical chance reaches the abilities that can take flat critical chance; not counted (their critical numbers are not in the tables)' },
+    'Covenant': { reach: (t, wc) => wc.takes('flatCrit'), count: false, crit: true, src: WIKI + 'Covenant', words: 'its critical chance reaches the abilities that can take flat critical chance; counted in their damage with crits, not in this factor' },
     // (2026-12-20, weapon-coded abilities B6) The kit buffs the Universal Weapon Bonuses page lists as reaching its
     // "Weapon Damage Abilities" (weapon-coded.json: universalDamage, universalElemental), each by its group there:
     // base damage (Elemental Ward's Toxin ward, Metamorphosis, Deathbringer, Shooting Gallery, Absorb, Octavia's Amp,
@@ -672,7 +672,7 @@
     'Parasitic Link': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'a multiplier on the abilities that take weapon damage bonuses' },
     'Nourish': { reach: (t, wc) => wc.takes('universalElemental'), src: UWB, words: 'Viral on the abilities that take elemental weapon bonuses (not Spectral Scream)' },
     'Valence Formation': { reach: (t, wc) => wc.takes('universalElemental'), src: UWB, words: 'its element on the abilities that take elemental weapon bonuses' },
-    'Cathode Grace': { reach: t => t.frame === 'Gyre' && !t.helminth, count: false, src: WIKI + 'Cathode_Grace', words: 'critical chance on Gyre\'s abilities; not counted (their critical numbers are not in the tables)' }
+    'Cathode Grace': { reach: t => t.frame === 'Gyre' && !t.helminth, count: false, src: WIKI + 'Cathode_Grace', words: 'critical chance on Gyre\'s abilities; not counted (the table gives no critical numbers for Gyre\'s abilities)' }
   };
   // buffs: abilityBuffs' list (only those switched on count); target: { name, frame, helminth, area (it hits an
   // area) }; wc: PantheonAbilities.weaponCoded's answer for target.name (or null). -> { factor, used: [{ id, ability,
@@ -693,7 +693,44 @@
     }
     return { factor: (1 + faction) * mult, used, listed };
   }
-  const api = { splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  // ---- (2026-12-20, the owner: "Account for that gap for weapon coded abilities") Ability critical hits ----
+  // crit: a weapon-coded.json row's crit ({ chance, multiplier, canCrit, flatCrit, parts, source }); buffs: abilityBuffs'
+  // list (a switched-on Covenant counts at its point); arcanes: [{ name, rank, on }] (the Warframe's arcanes, on: the
+  // player counts it as active). Flat critical chance adds points to the ability's own (W Universal_Weapon_Bonuses:
+  // "add a flat amount of critical chance, allowing abilities with a base critical chance of 0% to land critical
+  // hits"; Covenant: "Both the headshot crit and the normal crit apply to weapon damage abilities"). Arcane Avenger:
+  // +7.5% at rank 0 to +45% at rank 5 (W Arcane_Avenger), taken as 7.5% a rank (the steps between are inferred).
+  // The average hit is base x (1 + CC x (CD - 1)): above 100% each tier (orange, red) adds one more (CD - 1), and the
+  // average of the tiers is the same line (W Critical_Hit). Critical damage bonuses (Arcane Crepuscular and others the
+  // page lists) are not counted: which of them reach abilities the page does not say. -> null (no row), or
+  // { canCrit, modelled, chance, multiplier, factor, tier, used: [{ ability, amount, src, assumed }], note, src }.
+  const ABILITY_CRIT_ARCANES = { 'Arcane Avenger': { perRank: 0.075, src: WIKI + 'Arcane_Avenger', words: 'while active (it starts on being hit)' } };
+  function abilityCrit(crit, buffs, arcanes) {
+    if (!crit) return null;
+    const src = crit.source || UWB;
+    if (!crit.canCrit) return { canCrit: false, modelled: true, factor: 1, used: [], note: 'cannot land critical hits, even with flat critical chance', src };
+    if (crit.parts || !(crit.multiplier >= 1) || typeof crit.chance !== 'number') return { canCrit: true, modelled: false, factor: 1, used: [], note: crit.parts ? 'its parts crit differently (' + crit.parts.map(p => p.part + ' ' + Math.round(p.chance * 100) + '% at ' + p.multiplier.toFixed(1) + 'x').join(', ') + '); not worked out for the whole ability' : 'its critical numbers are not given', src };
+    const used = [];
+    if (crit.flatCrit) {
+      for (const b of buffs || []) {
+        const r = b && b.on !== false && b.kind === 'critChance' ? ABILITY_DAMAGE_REACH[b.ability] : null;
+        if (!r || !r.crit || used.some(u => u.ability === b.ability)) continue;
+        const amount = buffAt(b, false).amount;
+        if (amount > 0) used.push({ ability: b.ability, amount, src: r.src, assumed: !!b.assumed });
+      }
+      for (const a of arcanes || []) {
+        const r = a && a.on ? ABILITY_CRIT_ARCANES[a.name] : null;
+        if (!r || used.some(u => u.ability === a.name)) continue;
+        const rank = Math.max(0, Math.min(5, Math.round(Number(a.rank) || 0)));
+        used.push({ ability: a.name, amount: Math.round(r.perRank * (rank + 1) * 1000) / 1000, src: r.src, words: r.words, assumed: rank > 0 && rank < 5 });
+      }
+    }
+    const chance = crit.chance + used.reduce((s, u) => s + u.amount, 0), mult = crit.multiplier;
+    const factor = 1 + chance * (mult - 1);
+    return { canCrit: true, modelled: true, chance, multiplier: mult, factor, tier: Math.floor(chance), used, src,
+      note: !crit.flatCrit ? 'flat critical chance does not reach it' : mult === 1 ? 'at a 1.0x critical multiplier a critical hit does no more damage' : '' };
+  }
+  const api = { ABILITY_CRIT_ARCANES: ABILITY_CRIT_ARCANES, abilityCrit: abilityCrit, splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

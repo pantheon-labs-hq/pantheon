@@ -356,6 +356,67 @@ function frameAbilityDamageBox(idx, f, kit, stats, redraw) {
     el('div', {}, 'Ability damage with ' + f.name + '\'s own buffs, counted only while ticked (the same ticks count them on its exalted weapons): ', ...ticks),
     lines.length ? el('ul', { class: 'lo-buff-notes' }, ...lines.map(t => el('li', {}, t))) : null);
 }
+// (2026-12-20, ability crits; the owner: "Account for that gap for weapon coded abilities") The kit's abilities that
+// do weapon damage, each with its damage a cast "with crits" beside it (PantheonAbilityMeasures.withCrits, after the
+// ticked buffs that reach ability damage), or why there is none (it cannot crit, its numbers are not given). The flat
+// critical chance counted: a ticked Covenant (frameForgeAbilityBuffs), and Arcane Avenger from this build's arcanes
+// while ticked as active (frameForge.buffsOn['arcane|Arcane Avenger']). -> the box, or null when no ability has a row.
+function frameAbilityCritBox(idx, f, kit, stats, redraw) {
+  const M = typeof PantheonAbilityMeasures !== 'undefined' ? PantheonAbilityMeasures : null, L = typeof PantheonLoadout !== 'undefined' ? PantheonLoadout : null;
+  if (!M || !M.withCrits || !L || !L.abilityCrit || !wiki.weaponCoded || typeof PantheonAbilities === 'undefined') return null;
+  const hitOf = m => (m && m.parts || []).find(p => p.spoke === 'Ability damage' && p.part === 'Direct and area damage');
+  // (Review 0.1.92, #10) Every number here follows the Numbers and dates setting (the percent and the multiplier used a
+  // full stop under every locale).
+  const n0 = v => PantheonFormat.num(Math.round(v), 0), pct = v => PantheonFormat.pct(v, 1), times = v => PantheonFormat.num(v, 1, 1) + 'x';
+  const buffs = frameForgeAbilityBuffs(idx, f).filter(b => L.ABILITY_DAMAGE_REACH[b.ability]);
+  const arcanes = (frameForge.arcanes || []).map(s => { const a = s && idx.arcaneById && idx.arcaneById.get(s.id); return a && L.ABILITY_CRIT_ARCANES[a.name] ? { name: a.name, rank: Number(s.rank) || 0, on: !!(frameForge.buffsOn || {})['arcane|' + a.name] } : null; }).filter(Boolean);
+  const link = (href, words) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, words);
+  const items = [];
+  for (const k of kit || []) {
+    const ab = k && k.ability;
+    if (!ab || ab.missing) continue;
+    let r = null;
+    try {
+      const m = M.measure(ab, stats, { helminth: !!k.helminth, share: 1 });
+      r = M.withCrits(M.withDamageBuffs ? M.withDamageBuffs(m, ab, buffs, wiki.weaponCoded, !!k.helminth) : m, ab, buffs, wiki.weaponCoded, arcanes);
+    } catch (e) { r = null; }
+    const c = r && r.crit;
+    if (!c) continue;
+    const h = hitOf(r), src = link(c.src, 'The wiki, read 2026-12-20');
+    let text;
+    if (!c.canCrit) text = ab.name + ': ' + c.note + '. ';
+    else if (!c.modelled) text = ab.name + ': critical hits not counted: ' + c.note + '. ';
+    else {
+      // A chance of a whole 100% or 200% makes every hit that tier: "in part" only when the chance is between tiers.
+      const how = pct(c.chance - c.used.reduce((s, u) => s + u.amount, 0)) + ' at ' + times(c.multiplier) + c.used.map(u => ' + ' + u.ability + ' ' + pct(u.amount) + (u.assumed ? ' (assumed)' : '')).join('') +
+        (c.used.length ? ' = ' + pct(c.chance) : '') + (c.tier >= 1 && c.chance > c.tier ? ', tier ' + (c.tier + 1) + ' crits in part' : '');
+      text = ab.name + ': ' + (h && h.withCrits != null ? 'about ' + n0(h.perCast) + ' damage a cast, with crits about ' + n0(h.withCrits) : 'with crits x' + PantheonFormat.num(c.factor, 3)) + ' (' + how + (c.note ? '; ' + c.note : '') + '). ';
+    }
+    items.push(el('li', {}, text, src));
+  }
+  if (!items.length) return null;
+  const ticks = arcanes.map(a => el('label', { class: 'lo-buff' }, el('input', { type: 'checkbox', checked: a.on ? 'checked' : null, 'aria-label': 'Count ' + a.name + ' as active on ability crits',
+    onchange: () => { frameForge.buffsOn = Object.assign({}, frameForge.buffsOn || {}); frameForge.buffsOn['arcane|' + a.name] = !frameForge.buffsOn['arcane|' + a.name]; redraw(); } }),
+    ' ' + a.name + ' ' + L.ABILITY_CRIT_ARCANES[a.name].words + ' ', link(L.ABILITY_CRIT_ARCANES[a.name].src, 'wiki')));
+  return el('div', { class: 'dim bench-note', role: 'group', 'aria-label': 'Ability damage with crits', 'data-ability-crits': '' },
+    el('div', {}, 'Ability damage with crits: each ability\'s own critical chance and multiplier, plus the flat critical chance that reaches it (Covenant while ticked above' + (arcanes.length ? '; this build\'s arcane while ticked as active' : '') + '):'), ...ticks,
+    el('ul', { class: 'lo-buff-notes' }, ...items),
+    el('div', {}, 'Critical damage bonuses (Arcane Crepuscular and others) are not counted on abilities: the wiki doesn\'t say which reach them.'));
+}
+// (2026-12-22, the Peacemaker ramp) An exalted weapon whose ability ramps its damage while firing (w.exalted.rampable,
+// PantheonAbilities.exaltedWeapon): a choice of the first burst or the full ramp (frameForge.exRamp, 'full' by
+// default: sustained fire), the numbers' ramp in words, and what is not counted (the fire rate's ramp). -> null else.
+function frameRampBox(w, redraw) {
+  const x = w && w.exalted;
+  if (!x || !x.rampable) return null;
+  const sel = el('select', { class: 'field field-small', 'aria-label': 'Ramp shown' }, el('option', { value: 'full' }, 'the full ramp (sustained fire)'), el('option', { value: 'first' }, 'the first burst'));
+  sel.value = frameForge.exRamp === 'first' ? 'first' : 'full';
+  sel.addEventListener('change', () => { frameForge.exRamp = sel.value === 'first' ? 'first' : 'full'; redraw(); });
+  const r = x.ramp;
+  return el('div', { class: 'dim bench-note', 'data-ramp': '' }, el('p', {}, 'Damage at ', sel, '. ',
+    r ? 'These numbers are at ' + (r.kind === 'full' ? 'the full ramp (' + r.bursts + ' bursts), x' : 'the first burst, x') + (Math.round(r.factor * 1000) / 1000) + ': ' + r.words + '.' : 'These numbers are before the ramp.'),
+    x.fireRateRamp ? el('p', {}, x.fireRateRamp) : null);
+}
 // (2026-12-19, walkthrough B5) The stance slot of an exalted melee weapon whose stance is built in (Valkyr's Talons):
 // the built-in stance at its rank, on the polarity Forma (or a saved build) gave the slot, else the stance's own. The
 // stance's own polarity used to win over the account's Forma. stance: PantheonCapacity.builtInStance's answer; held:
@@ -840,7 +901,10 @@ function frameForgeDraw() {
         }));
       // (2026-12-20, B5) The kit's damage with its own buffs that reach ability damage, on the bench's main body.
       const dmgBox = fr.name === f.name || opt.kit ? frameAbilityDamageBox(idx, f, kit, a0, () => frameForgeDraw()) : null;
-      statsBox.append(el('div', { class: 'bench-heading' }, opt.heading || 'WARFRAME'), table, rankRow, icons, ...(dmgBox ? [dmgBox] : []),
+      // (2026-12-20, ability crits) Each weapon-damage ability's damage a cast with crits, after the buffs above.
+      let critBox = null;
+      try { critBox = fr.name === f.name || opt.kit ? frameAbilityCritBox(idx, f, kit, a0, () => frameForgeDraw()) : null; } catch (e) { critBox = null; }
+      statsBox.append(el('div', { class: 'bench-heading' }, opt.heading || 'WARFRAME'), table, rankRow, icons, ...(dmgBox ? [dmgBox] : []), ...(critBox ? [critBox] : []),
         el('p', { class: 'dim bench-note' }, (opt.own ? 'Rank ' + opt.own.rank + ' (from your arsenal).' : 'Rank 30.') + ' With this build\'s mods, arcanes, shards and invigorations.' + onNote + ' Point at a number, the rank bonuses or an ability for its card.'));
     } else statsBox.append(el('p', { class: 'dim bench-note' }, 'Pantheon couldn\'t work this Warframe out.'));
     return { box: statsBox, measured };
@@ -897,7 +961,7 @@ function frameForgeDraw() {
       // build's Ability Strength), not the inner number of DE's entry; the planner works on the same record.
       const A = PantheonAbilities, strength = mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.abilityStats ? Number(mainStats.measured.detail.abilityStats.stats.strength) : NaN;
       // (2026-12-19) Also with no entry in DE's export (Temple's Lizzie): the wiki's numbers alone (carriedWeapon).
-      const xr = A.carriedWeapon ? A.carriedWeapon(wiki.abilities, e ? [e] : [], x, { strength: Number.isFinite(strength) && strength > 0 ? strength : 1 }) : null;
+      const xr = A.carriedWeapon ? A.carriedWeapon(wiki.abilities, e ? [e] : [], x, { strength: Number.isFinite(strength) && strength > 0 ? strength : 1, ramp: frameForge.exRamp === 'first' ? 'first' : 'full' }) : null;
       if (xr && xr.weapon.totalDamage > 0) w = xr.weapon;
       const refused = m => !!(A.exaltedRefuses && A.exaltedRefuses(x.name, m));
       list = idx.mods.filter(m => m.type !== 'STANCE' && m.type !== 'AURA' && PantheonWeapon.modFits(m, w) && !refused(m)).map(m => ({ mod: m, rank: ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m) })).filter(c => c.rank != null);
@@ -970,7 +1034,8 @@ function frameForgeDraw() {
         // (s52: with the Warframe's own ability buffs that are ticked under the numbers, as on a loadout's weapon.)
         extraSum: forgeExtraSum(PantheonWeapon.shardSum(frameForge.shards.filter(Boolean), w, { maxEnergy: mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.frameStats && mainStats.measured.detail.frameStats.stats ? mainStats.measured.detail.frameStats.stats.energy : null }).sum, frameForgeBuffsFor(idx, f, w.name), w),
         conditions: { galvanizedStacks: 0, statusTypes: 0, arcaneStacks: 0, comboMultiplier: 1, setPieces: {}, aiming: false, weakPoint: false, triggered: false } };
-      stats = weaponStatsBox(w, wb, st, redraw, [(mine ? 'Rank ' + mine.rank + ' (from your arsenal).' : 'Rank 30.') + (w.exalted && !w.exalted.plain ? ' Its damage is the ability\'s at its top rank (' + (Math.round(w.exalted.base * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' a hit) times ' + f.name + '\'s Ability Strength in this build (' + Math.round(w.exalted.strength * 100) + '%), then these mods.'
+      stats = weaponStatsBox(w, wb, st, redraw, [(mine ? 'Rank ' + mine.rank + ' (from your arsenal).' : 'Rank 30.') + (w.exalted && !w.exalted.plain && w.innateDamage > 0 ? ' Its damage is ' + (Math.round(w.exalted.listed * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' a hit, with ' + w.exalted.ability + '\'s bonus times ' + f.name + '\'s Ability Strength in this build (+' + Math.round(w.innateDamage * 100) + '%) added to these mods\' damage, as the game adds it.'
+        : w.exalted && !w.exalted.plain ? ' Its damage is the ability\'s at its top rank (' + (Math.round(w.exalted.base * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' a hit) times ' + f.name + '\'s Ability Strength in this build (' + Math.round(w.exalted.strength * 100) + '%), then these mods.'
         : ' The weapon\'s own numbers with these mods, as an upgrade screen lists them: ' + f.name + '\'s Ability Strength is not in them.') + ' "All on" also counts ' + f.name + '\'s arcanes and aura that buff it.'
         + (stance ? ' Its stance, ' + stance.name + ', is built in and adds ' + stance.capacity + ' capacity.' : '')]);
       // (2026-12-19, walkthrough B4) The ticks are a row of their own under the numbers and the slots: in the numbers'
@@ -979,6 +1044,9 @@ function frameForgeDraw() {
       // (2026-12-20, weapon-coded abilities C) What the wiki says reaches it, with sources.
       const reach = frameWeaponCodedBox(x.name, x.ability || x.from || '', f.name);
       if (reach) extraTicks = extraTicks ? el('div', {}, reach, extraTicks) : reach;
+      // (2026-12-22) A weapon that ramps while firing (Peacemaker's Regulators): which ramp the numbers are at.
+      const ramp = frameRampBox(w, redraw);
+      if (ramp) extraTicks = extraTicks ? el('div', {}, ramp, extraTicks) : ramp;
       // (2026-12-20, weapon-coded abilities B3) Slash Dash strikes with this Exalted Blade as built.
       const dash = (x.ability || x.from) === 'Exalted Blade' ? frameSlashDashLine(wb, mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.abilityStats && mainStats.measured.detail.abilityStats.stats) : null;
       if (dash) extraTicks = extraTicks ? el('div', {}, dash, extraTicks) : dash;

@@ -73,7 +73,7 @@ namespace Pantheon
 
         public void Reset()
         {
-            Give(sum); Give(cnt); Give(mean); sum = null; cnt = null; mean = null; kept = null;
+            Give(sum); Give(cnt); Give(mean); sum = null; cnt = null; mean = null; spill = null; spillKey = long.MinValue; spillTile = null; CutShort = false; LevelCut = false;
             HasMap = false; OriginX = OriginY = 0; X = Y = Yaw = 0; Fixes = Misses = 0;
             bandX.Clear(); bandY.Clear(); bandPiece.Clear(); pieceNo = 0; BandLength = 0;
         }
@@ -297,17 +297,27 @@ namespace Pantheon
         // ---- the stitched map -------------------------------------------------------------------------------------
         void StartMap()
         {
-            sum = Take(0); cnt = Take(0); mean = Take(float.NaN); kept = null;
+            sum = Take(0); cnt = Take(0); mean = Take(float.NaN); spill = null; spillKey = long.MinValue; spillTile = null; CutShort = false; LevelCut = false;
             OriginX = -Size / 2.0; OriginY = -Size / 2.0; HasMap = true;
         }
 
-        // Moves the map's window so the pose sits in the middle again (what falls out is forgotten).
+        // Moves the map's window so the pose sits in the middle again. (2026-12-23) What falls out goes to the spill (below)
+        // as bytes, so the level's picture and the mission's map keep it; before, it was forgotten and a long level lost its
+        // beginning (13 real maps: 6 held only 25 to 66% of their path). Only the leaving strip is copied.
         void Recentre()
         {
             int lx = (int)Math.Round(X - OriginX), ly = (int)Math.Round(Y - OriginY);
             int margin = Size / 6;
             if (lx > margin && ly > margin && lx < Size - margin && ly < Size - margin) return;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int sx = lx - Size / 2, sy = ly - Size / 2;
+            if (KeepSpill && !CutShort)
+                for (int y = 0; y < Size && !CutShort; y++)
+                {
+                    if (y < sy || y >= sy + Size) { SpillRow(y, 0, Size); continue; }
+                    if (sx > 0) SpillRow(y, 0, Math.Min(sx, Size));
+                    if (sx < 0) SpillRow(y, Math.Max(0, sx + Size), Size);
+                }
             var ns = Take(0); var nc = Take(0); var nm = Take(float.NaN);
             for (int y = 0; y < Size; y++)
             {
@@ -320,6 +330,88 @@ namespace Pantheon
             }
             Give(sum); Give(cnt); Give(mean);
             sum = ns; cnt = nc; mean = nm; OriginX += sx; OriginY += sy;
+            LastRecentreMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        // ---- (2026-12-23) the spill: the map outside the window, as bytes (mean x 4 + 1; 0 unknown) in 256 px tiles of the
+        // level's frame. Where the window knows a pixel, the window wins (a part walked again is merged, not doubled). At most
+        // SpillMaxTiles tiles a page (192 tiles of 64 KB, 12 MB, past the window's 64): past that nothing more is kept and the page
+        // is CutShort (its saved map says whole: false). A page that is left puts its window in too (up to SpillMaxTiles +
+        // WindowTiles, the 9 x 9 tiles a 2048 px window can touch), and the spill is then the left page's map (the mission's picture and the level's picture read it); it goes
+        // with the page (Reset, a new mission) and is never written to disk itself.
+        public bool KeepSpill = true;
+        public int SpillMaxTiles = 192;
+        int WindowTiles { get { int n = (Size + 255) / 256 + 1; return n * n; } }   // 81 at Size 2048: a window off the tile grid
+        public bool CutShort { get; private set; }
+        // (2026-12-23) Version: up by one each time the map or the band changes, so a save writes only the levels that
+        // changed (SavedVersion: the one last written). MissionGate: the mission's lock (TrailMission.Gate), held for each look
+        // and by a save while it copies.
+        public int Version, SavedVersion = -1;
+        internal object MissionGate;
+        public double LastRecentreMs;
+        public int SpillTiles { get { return spill == null ? 0 : spill.Count; } }
+        Dictionary<long, byte[]> spill; long spillKey = long.MinValue; byte[] spillTile;
+        static long TileKey(int lx, int ly) { return ((long)(lx >> 8) << 32) | (uint)(ly >> 8); }
+        static byte Enc(float m) { return (byte)Math.Max(1, Math.Min(255, Math.Round(m * 4) + 1)); }
+        byte SpillAt(int lx, int ly)
+        {
+            if (spill == null) return 0;
+            long k = TileKey(lx, ly);
+            if (k != spillKey) { spillKey = k; if (!spill.TryGetValue(k, out spillTile)) spillTile = null; }
+            return spillTile == null ? (byte)0 : spillTile[((ly & 255) << 8) | (lx & 255)];
+        }
+        void SpillPut(int lx, int ly, byte v, int maxTiles)
+        {
+            if (spill == null) spill = new Dictionary<long, byte[]>();
+            long k = TileKey(lx, ly); byte[] t;
+            if (!spill.TryGetValue(k, out t))
+            {
+                if (spill.Count >= maxTiles) { CutShort = true; return; }
+                t = new byte[65536]; spill.Add(k, t);
+            }
+            if (k == spillKey) spillTile = t;
+            t[((ly & 255) << 8) | (lx & 255)] = v;
+        }
+        void SpillRow(int y, int xa, int xb)
+        {
+            int ox = (int)OriginX, oy = (int)OriginY, row = y * Size;
+            for (int x = xa; x < xb; x++) { float m = mean[row + x]; if (!float.IsNaN(m)) { SpillPut(x + ox, y + oy, Enc(m), SpillMaxTiles); if (CutShort) return; } }
+        }
+        // For the checks (made-up walks, no crops): the pose moved to a place of the level's frame (the window recentred as
+        // in a walk) and a disc of one value laid there as a look would add it.
+        public void LayAt(double x, double y, float value, int radius)
+        {
+            lock (MissionGate ?? this) LayAtLocked(x, y, value, radius);
+        }
+        void LayAtLocked(double x, double y, float value, int radius)
+        {
+            Version++;
+            if (!HasMap) StartMap();
+            X = x; Y = y; Recentre();
+            int cx = (int)Math.Floor(x - OriginX), cy = (int)Math.Floor(y - OriginY);
+            for (int dy = -radius; dy <= radius; dy++) for (int dx = -radius; dx <= radius; dx++)
+            {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                int px = cx + dx, py = cy + dy; if ((uint)px >= (uint)Size || (uint)py >= (uint)Size) continue;
+                int j = py * Size + px; sum[j] += value; cnt[j] += 1; mean[j] = sum[j] / cnt[j];
+            }
+        }
+        // The map's bytes over a box of the level's frame: the window where it knows, else the spill.
+        byte[] Compose(int lx0, int ly0, int w, int h)
+        {
+            var o = new byte[w * h]; int ox = (int)OriginX, oy = (int)OriginY;
+            for (int y = 0; y < h; y++)
+            {
+                int ly = ly0 + y, wy = ly - oy; bool rowIn = HasMap && (uint)wy < (uint)Size;
+                for (int x = 0; x < w; x++)
+                {
+                    int lx = lx0 + x; byte v = 0;
+                    if (rowIn) { int wx = lx - ox; if ((uint)wx < (uint)Size) { float m = mean[wy * Size + wx]; if (!float.IsNaN(m)) v = Enc(m); } }
+                    if (v == 0) v = SpillAt(lx, ly);
+                    o[y * w + x] = v;
+                }
+            }
+            return o;
         }
 
         // (2026-12-18) Memory: the three arrays are 16 MB each at Size 2048, on the large object heap. A page that is left
@@ -344,7 +436,7 @@ namespace Pantheon
             lock (pool) { if (pool.Count < PoolMax) pool.Push(a); }
         }
 
-        byte[] kept; int keptX0, keptY0, keptW, keptH;    // a left page's map: mean x 4 as bytes, in the level's frame
+
 
         // (2026-12-18) The page as it stands, for the tuning set (a hard look kept with the map it was matched against):
         // the pose, the counts, the band, and the known cells of the stitched map (where something was laid) exactly.
@@ -367,36 +459,71 @@ namespace Pantheon
             int n = r.ReadInt32();
             if (has) { sum = Take(0); cnt = Take(0); mean = Take(float.NaN); HasMap = true; }
             for (int k = 0; k < n; k++) { int i = r.ReadInt32(); sum[i] = r.ReadSingle(); cnt[i] = r.ReadSingle(); mean[i] = r.ReadSingle(); }
+            // (2026-12-23) The spill is not in the state: a page that had moved its window may have lost its beginning.
+            CutShort = has && (OriginX != -Size / 2.0 || OriginY != -Size / 2.0);
         }
 
-        // Leaves the page: its arrays go back to the pool; the band and the map under it (30 map px round it) stay.
+        // (2026-12-23) A left page's map dropped (TrailMission.LeftSpillMaxTiles): the band stays, the page is cut short.
+        internal void DropMap() { if (HasMap || spill == null) return; spill = null; spillKey = long.MinValue; spillTile = null; CutShort = true; Version++; }
+
+        // Leaves the page: its arrays go back to the pool; the band stays, and the map (the window's known pixels put into
+        // the spill, which then holds the whole level as bytes; see the spill above).
         public void Release()
         {
             if (!HasMap) return;
-            var pts = BandPoints(); double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
-            for (int i = 0; i + 1 < pts.Length; i += 2) { if (float.IsNaN(pts[i])) continue; x0 = Math.Min(x0, pts[i]); x1 = Math.Max(x1, pts[i]); y0 = Math.Min(y0, pts[i + 1]); y1 = Math.Max(y1, pts[i + 1]); }
-            kept = null;
-            if (x1 >= x0)
-            {
-                int ax = Math.Max(0, (int)Math.Floor(x0 - 30 - OriginX)), ay = Math.Max(0, (int)Math.Floor(y0 - 30 - OriginY));
-                int bx = Math.Min(Size - 1, (int)Math.Ceiling(x1 + 30 - OriginX)), by = Math.Min(Size - 1, (int)Math.Ceiling(y1 + 30 - OriginY));
-                if (bx >= ax && by >= ay)
-                {
-                    keptW = bx - ax + 1; keptH = by - ay + 1; keptX0 = ax + (int)OriginX; keptY0 = ay + (int)OriginY;
-                    kept = new byte[keptW * keptH];
-                    for (int y = 0; y < keptH; y++) for (int x = 0; x < keptW; x++)
-                    {
-                        float m = mean[(y + ay) * Size + x + ax];
-                        kept[y * keptW + x] = float.IsNaN(m) ? (byte)0 : (byte)Math.Max(1, Math.Min(255, Math.Round(m * 4) + 1));
-                    }
-                }
-            }
+            int ox = (int)OriginX, oy = (int)OriginY;
+            for (int y = 0; y < Size; y++) for (int x = 0; x < Size; x++) { float m = mean[y * Size + x]; if (!float.IsNaN(m)) SpillPut(x + ox, y + oy, Enc(m), SpillMaxTiles + WindowTiles); }
             Give(sum); Give(cnt); Give(mean); sum = null; cnt = null; mean = null; HasMap = false;
+        }
+
+        // (2026-12-22, plan 56b: the tile atlas) The level's map for learning its tiles: the band's box plus LevelMargin map
+        // px, as bytes (mean x 4 + 1; 0 unknown), in the level's frame. (2026-12-23) From the window and the spill, so the
+        // whole level, not only the window's 2048 px; at most MaxLevelSide a side (the band's start kept; past that the
+        // picture is LevelCut, and the spill goes on).
+        public int LevelMargin = 120;
+        public int MaxLevelSide = 6144;
+        public bool LevelCut { get; private set; }   // the level's picture was cut to MaxLevelSide (the map itself is whole)
+        public long StartedMs;               // when the page began (Unix ms), to pair it with the level the log names
+        public int LevelNo;                  // the mission's level (a fresh page after a long loss keeps its level's number)
+
+        byte[] LevelBytes(out int x0, out int y0, out int w, out int h)
+        {
+            x0 = y0 = w = h = 0;
+            if (!HasMap && spill == null) return null;
+            var pts = BandPoints(); double bx0 = double.MaxValue, by0 = double.MaxValue, bx1 = double.MinValue, by1 = double.MinValue;
+            for (int i = 0; i + 1 < pts.Length; i += 2) { if (float.IsNaN(pts[i])) continue; bx0 = Math.Min(bx0, pts[i]); bx1 = Math.Max(bx1, pts[i]); by0 = Math.Min(by0, pts[i + 1]); by1 = Math.Max(by1, pts[i + 1]); }
+            if (bx1 < bx0) return null;
+            int ax = (int)Math.Floor(bx0 - LevelMargin), ay = (int)Math.Floor(by0 - LevelMargin);
+            int cx = (int)Math.Ceiling(bx1 + LevelMargin), cy = (int)Math.Ceiling(by1 + LevelMargin);
+            if (cx - ax + 1 > MaxLevelSide || cy - ay + 1 > MaxLevelSide)
+            {
+                LevelCut = true;   // the picture only: the spill goes on (CutShort is the spill's own limit)
+                int sx = (int)Math.Round((double)bandX[0]), sy = (int)Math.Round((double)bandY[0]);
+                if (cx - ax + 1 > MaxLevelSide) { ax = Math.Max(ax, Math.Min(sx - MaxLevelSide / 2, cx - MaxLevelSide + 1)); cx = ax + MaxLevelSide - 1; }
+                if (cy - ay + 1 > MaxLevelSide) { ay = Math.Max(ay, Math.Min(sy - MaxLevelSide / 2, cy - MaxLevelSide + 1)); cy = ay + MaxLevelSide - 1; }
+            }
+            w = cx - ax + 1; h = cy - ay + 1; x0 = ax; y0 = ay;
+            return Compose(ax, ay, w, h);
+        }
+
+        // The level's map for learning (grey: the bytes above), its top left in the level's frame; null when nothing is kept.
+        public Bitmap LevelPicture(out int x0, out int y0)
+        {
+            int w, h; var b = LevelBytes(out x0, out y0, out w, out h); if (b == null) return null;
+            // 8-bit grey (a palette of the 256 greys): a third of 24-bit RGB with the same three bytes, nothing lost.
+            var bmp = new Bitmap(w, h, PixelFormat.Format8bppIndexed);
+            var pal = bmp.Palette; for (int i = 0; i < 256; i++) pal.Entries[i] = Color.FromArgb(i, i, i); bmp.Palette = pal;
+            var d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format8bppIndexed);
+            var px = new byte[d.Stride * h];
+            for (int y = 0; y < h; y++) Buffer.BlockCopy(b, y * w, px, y * d.Stride, w);
+            Marshal.Copy(px, 0, d.Scan0, px.Length); bmp.UnlockBits(d);
+            return bmp;
         }
 
         // Adds the crop's local contrast (every unmasked pixel in the ring) at a pose.
         void Splat(Points p, double px0, double py0, double yawDeg)
         {
+            Version++;
             double a = yawDeg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
             float keep = (float)((KeepCount - 1.0) / KeepCount);
             double r2o = p.R * p.R, r2i = InnerRadius * InnerRadius;
@@ -876,6 +1003,7 @@ namespace Pantheon
 
         public void AddBand(double x, double y, bool newPiece)
         {
+            Version++;
             if (newPiece) pieceNo++;
             int n = bandX.Count;
             if (n > 0 && bandPiece[n - 1] == pieceNo)
@@ -909,16 +1037,12 @@ namespace Pantheon
         // The stitched map's mean high-pass at a point of the level's frame (NaN where nothing is known).
         public float MeanAt(double lx, double ly)
         {
-            if (!HasMap)
+            if (HasMap)
             {
-                if (kept == null) return float.NaN;
-                int kx = (int)Math.Floor(lx) - keptX0, ky = (int)Math.Floor(ly) - keptY0;
-                if ((uint)kx >= (uint)keptW || (uint)ky >= (uint)keptH) return float.NaN;
-                byte b = kept[ky * keptW + kx]; return b == 0 ? float.NaN : (b - 1) / 4f;
+                int x = (int)Math.Floor(lx - OriginX), y = (int)Math.Floor(ly - OriginY);
+                if ((uint)x < (uint)Size && (uint)y < (uint)Size) { float m = mean[y * Size + x]; if (!float.IsNaN(m)) return m; }
             }
-            int x = (int)Math.Floor(lx - OriginX), y = (int)Math.Floor(ly - OriginY);
-            if ((uint)x >= (uint)Size || (uint)y >= (uint)Size) return float.NaN;
-            return mean[y * Size + x];
+            byte b = SpillAt((int)Math.Floor(lx), (int)Math.Floor(ly)); return b == 0 ? float.NaN : (b - 1) / 4f;
         }
 
         // The whole band in the map's frame: x, y pairs, a NaN pair between pieces (for the saved picture, phase 3).
@@ -967,14 +1091,46 @@ namespace Pantheon
         public readonly List<TrailMatcher> Pages = new List<TrailMatcher>();
         public TrailMatcher Current { get { return Pages.Count > 0 ? Pages[Pages.Count - 1] : null; } }
 
-        public TrailMatcher Page(string mission)
+        // (2026-12-23) Gate: held by the reader for each look (TrailTracker) and by a save while it copies the maps, so a save
+        // never reads a map the reader is changing. A save copies under it and encodes its pictures after.
+        public readonly object Gate = new object();
+        // Left pages keep their maps (the spill) for the mission's picture: at most LeftSpillMaxTiles 64 KB tiles (24 MB) for
+        // all of them; past that the oldest left pages lose their maps (their bands stay; they are cut short).
+        public int LeftSpillMaxTiles = 384;
+        // Pages dropped as never got going (Reseed), by their start (ms): a save removes their saved maps, and only theirs
+        // (a reader started again in the same mission has other pages; their files stay).
+        public readonly List<long> Dropped = new List<long>();
+        // The pages (start, ms) whose maps a save of this mission object wrote: only those of them that were dropped are removed.
+        public readonly HashSet<long> Written = new HashSet<long>();
+
+        TrailMatcher NewPage(int levelNo)
         {
-            foreach (var p in Pages) p.Release();
-            if (mission != Mission) { Pages.Clear(); Mission = mission; MovingMs = StillMs = LostMs = 0; Looks = Fixed = 0; Reseeds = 0; }
-            var m = new TrailMatcher();
+            // StartedMs: the page's name in its saved files, so it must stay the same and differ from the others.
+            long at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            foreach (var q in Pages) if (q.StartedMs >= at) at = q.StartedMs + 1;
+            foreach (var d in Dropped) if (d >= at) at = d + 1;   // also past dropped pages (a clock set back must not reuse one's name)
+            var m = new TrailMatcher { LevelNo = levelNo, StartedMs = at, MissionGate = Gate };
             Pages.Add(m);
             hasLast = false;
             return m;
+        }
+
+        void LimitLeft()
+        {
+            int total = 0; foreach (var q in Pages) if (!q.HasMap) total += q.SpillTiles;
+            for (int i = 0; i < Pages.Count && total > LeftSpillMaxTiles; i++)
+                if (!Pages[i].HasMap && Pages[i].SpillTiles > 0) { total -= Pages[i].SpillTiles; Pages[i].DropMap(); }
+        }
+
+        public TrailMatcher Page(string mission)
+        {
+            lock (Gate)
+            {
+                foreach (var p in Pages) p.Release();
+                if (mission != Mission) { Pages.Clear(); Dropped.Clear(); Written.Clear(); Mission = mission; MovingMs = StillMs = LostMs = 0; Looks = Fixed = 0; Reseeds = 0; levelNo = 0; }
+                LimitLeft();
+                return NewPage(++levelNo);
+            }
         }
 
         // (2026-12-18, the owner: "The map trail isn't working.") Lost for long on this map: a fresh map. A mission's
@@ -984,16 +1140,18 @@ namespace Pantheon
         // page follows it, as at a level load.
         public TrailMatcher Reseed(int junkFixes)
         {
-            if (Pages.Count > 0 && Current.Fixes < junkFixes) { Current.Release(); Pages.RemoveAt(Pages.Count - 1); }
-            // Only the page just left keeps its map (the tracker looks for it again for a while); older ones are released.
-            for (int i = 0; i < Pages.Count - 1; i++) Pages[i].Release();
-            var m = new TrailMatcher();
-            Pages.Add(m);
-            hasLast = false;
-            Reseeds++;
-            return m;
+            lock (Gate)
+            {
+                if (Pages.Count > 0 && Current.Fixes < junkFixes) { Dropped.Add(Current.StartedMs); Current.Release(); Pages.RemoveAt(Pages.Count - 1); }
+                // Only the page just left keeps its map (the tracker looks for it again for a while); older ones are released.
+                for (int i = 0; i < Pages.Count - 1; i++) Pages[i].Release();
+                LimitLeft();
+                Reseeds++;
+                return NewPage(Math.Max(1, levelNo));
+            }
         }
         public int Reseeds;
+        int levelNo;   // (plan 56b) the mission's levels so far
 
         public double Length { get { double s = 0; foreach (var p in Pages) s += p.BandLength; return s; } }
 
@@ -1026,7 +1184,39 @@ namespace Pantheon
 
         // ---- the mission's picture (phase 3): each level a panel, side by side: its stitched map as dim outlines, the
         // path over it in white, a green dot where it starts and a red one where it ends. At most maxSide pixels. ----
-        public Bitmap Picture(int maxSide)
+        public Bitmap Picture(int maxSide) { return Draw(maxSide, true, false, null); }
+
+        // (2026-12-21, the owner: "I want a map printout available of the last mission with a toggle for traversal trail")
+        // The same picture as two layers, for the big view: the map alone (smoothed, no path), and the path as points in
+        // that picture's pixels, so the page draws the trail over the map or leaves it off. pathJson: { w, h, line, dot,
+        // panels: [{ x, y, w, h, pieces: [[x, y, x, y, ...], ...], start: [x, y], end: [x, y] }] } (pixels, 1 decimal).
+        // null (and pathJson null) when no level has a path.
+        public Bitmap MapLayer(int maxSide, out string pathJson)
+        {
+            var sb = new System.Text.StringBuilder();
+            var bmp = Draw(maxSide, false, true, sb);
+            pathJson = bmp == null ? null : sb.ToString();
+            return bmp;
+        }
+
+        static string Num(double v) { return Math.Round(v, 1).ToString(System.Globalization.CultureInfo.InvariantCulture); }
+
+        // The map's grey at a point: the nearest map pixel, or (smooth) the four round it weighted by distance, the unknown
+        // ones left out. NaN where nothing is known.
+        static float Sample(TrailMatcher p, double lx, double ly, bool smooth)
+        {
+            if (!smooth) return p.MeanAt(lx, ly);
+            double fx = lx - 0.5, fy = ly - 0.5; int ix = (int)Math.Floor(fx), iy = (int)Math.Floor(fy);
+            double tx = fx - ix, ty = fy - iy, s = 0, wsum = 0;
+            for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++)
+            {
+                float m = p.MeanAt(ix + dx + 0.5, iy + dy + 0.5); if (float.IsNaN(m)) continue;
+                double wgt = (dx == 0 ? 1 - tx : tx) * (dy == 0 ? 1 - ty : ty); s += wgt * m; wsum += wgt;
+            }
+            return wsum > 1e-6 ? (float)(s / wsum) : float.NaN;
+        }
+
+        Bitmap Draw(int maxSide, bool drawPath, bool smooth, System.Text.StringBuilder json)
         {
             var used = new List<TrailMatcher>(); var boxes = new List<double[]>();
             const double margin = 30;
@@ -1053,15 +1243,18 @@ namespace Pantheon
                 var b = boxes[j]; int pw = (int)Math.Ceiling((b[2] - b[0]) * k), ph = (int)Math.Ceiling((b[3] - b[1]) * k), ox = (int)(left * k);
                 for (int y = 0; y < Math.Min(h, ph); y++) for (int x = 0; x < pw && ox + x < w; x++)
                 {
-                    float m = used[j].MeanAt(b[0] + x / k, b[1] + y / k); if (float.IsNaN(m)) continue;
+                    double sx = smooth ? x + 0.5 : x, sy = smooth ? y + 0.5 : y;   // the small picture samples as it always has
+                    float m = Sample(used[j], b[0] + sx / k, b[1] + sy / k, smooth); if (float.IsNaN(m)) continue;
                     int v = (int)Math.Max(30, Math.Min(150, 34 + 3.5 * m));
                     int i = y * d.Stride + (ox + x) * 3; px[i] = (byte)v; px[i + 1] = (byte)v; px[i + 2] = (byte)v;
                 }
                 left += (b[2] - b[0]) + gap;
             }
             Marshal.Copy(px, 0, d.Scan0, px.Length); bmp.UnlockBits(d);
+            float lineW = (float)Math.Max(2, 3 * k), r = (float)Math.Max(3, 4 * k);
+            if (json != null) json.Append("{\"w\":").Append(w).Append(",\"h\":").Append(h).Append(",\"line\":").Append(Num(lineW)).Append(",\"dot\":").Append(Num(r)).Append(",\"k\":").Append(Math.Round(k, 6).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(",\"panels\":[");
             using (var g = Graphics.FromImage(bmp))
-            using (var pen = new Pen(Color.FromArgb(240, 244, 248), (float)Math.Max(2, 3 * k)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var pen = new Pen(Color.FromArgb(240, 244, 248), lineW) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
             using (var start = new SolidBrush(Color.FromArgb(70, 210, 110)))
             using (var end = new SolidBrush(Color.FromArgb(235, 70, 70)))
             {
@@ -1071,6 +1264,15 @@ namespace Pantheon
                 {
                     var b = boxes[j]; var pts = used[j].BandPoints(); var run = new List<PointF>();
                     PointF? first = null, lastP = null;
+                    if (json != null)
+                    {
+                        if (j > 0) json.Append(',');
+                        json.Append("{\"x\":").Append((int)(left * k)).Append(",\"y\":0,\"w\":").Append((int)Math.Ceiling((b[2] - b[0]) * k)).Append(",\"h\":").Append((int)Math.Ceiling((b[3] - b[1]) * k))
+                            // (plan 56b) For the names on hover: a picture point (px, py) of this panel is the level's map point
+                            // mx + (px - x) / k, my + (py - y) / k; page: the level's place in the mission's pages.
+                            .Append(",\"mx\":").Append(Num(b[0])).Append(",\"my\":").Append(Num(b[1])).Append(",\"page\":").Append(Pages.IndexOf(used[j])).Append(",\"pageMs\":").Append(used[j].StartedMs).Append(",\"pieces\":[");
+                    }
+                    bool firstPiece = true;
                     for (int i = 0; i <= pts.Length; i += 2)
                     {
                         bool brk = i >= pts.Length || float.IsNaN(pts[i]);
@@ -1079,15 +1281,29 @@ namespace Pantheon
                             var q = new PointF((float)((left + pts[i] - b[0]) * k), (float)((pts[i + 1] - b[1]) * k));
                             run.Add(q); if (first == null) first = q; lastP = q; continue;
                         }
-                        if (run.Count >= 2) g.DrawLines(pen, run.ToArray());
+                        if (run.Count >= 2)
+                        {
+                            if (drawPath) g.DrawLines(pen, run.ToArray());
+                            if (json != null)
+                            {
+                                json.Append(firstPiece ? "[" : ",[");
+                                for (int q = 0; q < run.Count; q++) json.Append(q == 0 ? "" : ",").Append(Num(run[q].X)).Append(',').Append(Num(run[q].Y));
+                                json.Append(']'); firstPiece = false;
+                            }
+                        }
                         run.Clear();
                     }
-                    float r = (float)Math.Max(3, 4 * k);
-                    if (first != null) g.FillEllipse(start, first.Value.X - r, first.Value.Y - r, 2 * r, 2 * r);
-                    if (lastP != null) g.FillEllipse(end, lastP.Value.X - r, lastP.Value.Y - r, 2 * r, 2 * r);
+                    if (drawPath && first != null) g.FillEllipse(start, first.Value.X - r, first.Value.Y - r, 2 * r, 2 * r);
+                    if (drawPath && lastP != null) g.FillEllipse(end, lastP.Value.X - r, lastP.Value.Y - r, 2 * r, 2 * r);
+                    if (json != null)
+                    {
+                        json.Append("],\"start\":").Append(first == null ? "null" : "[" + Num(first.Value.X) + "," + Num(first.Value.Y) + "]");
+                        json.Append(",\"end\":").Append(lastP == null ? "null" : "[" + Num(lastP.Value.X) + "," + Num(lastP.Value.Y) + "]").Append('}');
+                    }
                     left += (b[2] - b[0]) + gap;
                 }
             }
+            if (json != null) json.Append("]}");
             return bmp;
         }
     }
@@ -1489,6 +1705,10 @@ namespace Pantheon
         // A new level (or the first): a new map page of the mission (another mission drops the earlier ones).
         public void NewLevel(string mission)
         {
+            lock (Trip.Gate) NewLevelLocked(mission);
+        }
+        void NewLevelLocked(string mission)
+        {
             M = Trip.Page(mission); Configure(M);
             pieces.Clear(); piece = null; last = prev = null; missSince = 0; lostPage = null;
         }
@@ -1532,6 +1752,10 @@ namespace Pantheon
         public bool KeepLooks; public TrailLook Kept;
 
         TrailFix Look(TrailMatcher.Points pts, long now)
+        {
+            lock (Trip.Gate) return LookLocked(pts, now);
+        }
+        TrailFix LookLocked(TrailMatcher.Points pts, long now)
         {
             Looks++;
             double pdx = 0, pdy = 0; bool wide = true;

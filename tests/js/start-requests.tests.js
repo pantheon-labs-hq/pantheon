@@ -194,17 +194,27 @@
   T('start requests (C): the boosters take the start\'s settings answer once; any later ask goes to the helper', async () => {
     const code = slice('let settingsFirstAsk = null;', 'let settingsAskedOnce = false;');
     const load = slice('async function loadSettings() {', '\n}');
-    if (!code || !load) return 'settingsAtStart not found in main.js';
+    // (2026-12-23, safe settings) The helper's note on a mended settings.json, taken with it: the start's answer draws it in
+    // the status strip, a later answer without one clears it.
+    const note = slice("let settingsNote = '';", 'spot.hidden = !settingsNote; }\n}');
+    if (!code || !load || !note) return 'settingsAtStart or settingsNoteDraw not found in main.js';
+    const spot = { textContent: '', hidden: true };
     let asks = 0;
-    const S = { api: () => { asks++; return Promise.resolve({ settings: { n: asks } }); }, settingsAskedOnce: false, userSettings: null, windowInfo: null,
+    const S = { api: () => { asks++; return Promise.resolve({ settings: { n: asks }, settingsNote: asks === 1 ? 'mended' : undefined }); },
+      document: { getElementById: id => id === 'settingsNote' ? spot : null }, el: () => null, settingsAskedOnce: false, userSettings: null, windowInfo: null,
       settingsLoaded: false, applyTheme: () => { }, drawTextSize: () => { }, cephalonMount: undefined };
-    const f = run(code.replace('let settingsFirstAsk = null;', '') + '\n' + load, Object.assign(S, { settingsFirstAsk: null }), 'settingsAtStart, loadSettings');
+    const f = run(code.replace('let settingsFirstAsk = null;', '') + '\n' + note + '\n' + load, Object.assign(S, { settingsFirstAsk: null }), 'settingsAtStart, loadSettings');
     const loading = f.loadSettings();
     const first = f.settingsAtStart();
     if (!first || (await first).settings.n !== 1 || asks !== 1) return 'not the start\'s answer';
     await loading;
     if (f.settingsAtStart() !== null) return 'handed twice';
+    if (spot.textContent !== 'mended' || spot.hidden) return 'the start\'s note not drawn';
     await f.loadSettings();
+    if (spot.textContent !== '' || !spot.hidden) return 'a later answer without a note did not clear it';
+    // In the page the note is declared before loadSettings, which first runs at the end of main.js.
+    const at = s => src.indexOf(s);
+    if (!(at("let settingsNote = '';") < at('async function loadSettings() {') && at('async function loadSettings() {') < src.indexOf('\nloadSettings();'))) return 'settingsNote declared after loadSettings first runs';
     return asks === 2 && f.settingsAtStart() === null && /const first = typeof settingsAtStart === 'function' \? settingsAtStart\(\) : null;/.test(read('/js/boosters.js'));
   });
 

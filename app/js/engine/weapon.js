@@ -833,6 +833,12 @@
     // (2026-12-20, weapon-coded abilities B2) An attack the game keeps out of some bonuses: w.unaffected names the sums
     // it does not take, whatever raised them (mods, arcanes, the buffs in extraSum). Glory's alternate fire takes no
     // base damage, multishot or fire rate (wiki Glory; PantheonAbilities.EXALTED_UNAFFECTED).
+    // (2026-12-21, B1) An exalted weapon's innate base damage bonus (Peacemaker's +150% x Strength on the Regulators,
+    // PantheonAbilities.exaltedWeapon's innateDamage) adds to the damage mods, as the game's stats screen shows.
+    if (Number(w.innateDamage) > 0) sum.damage += Number(w.innateDamage);
+    // (2026-12-22) An exalted weapon's ramp while firing (Peacemaker: PantheonAbilities.exaltedWeapon's rampFactor)
+    // multiplies the damage apart from the mods, as the owner's field tests showed.
+    if (Number(w.rampFactor) > 0 && Number(w.rampFactor) !== 1) sum.finalDamage = (1 + sum.finalDamage) * Number(w.rampFactor) - 1;
     for (const k of Array.isArray(w.unaffected) ? w.unaffected : []) if (k in sum) sum[k] = 0;
     // (s57) Condition Overload-style bonus: per status type on the target, applied by this attack's rule (adding beside
     // the damage mods, multiplying, or none; conditionOverloadRule). It was added to the damage mods for every attack.
@@ -2169,7 +2175,10 @@
     return { same: !onlyPicture.length && !onlyBuild.length, onlyPicture, onlyBuild, complete };
   }
 
-  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
+  // (2026-12-23) A weapon's hit with no mods, by the same calculation that scores it (computeWeapon): an exalted weapon's
+  // ability bonus (innateDamage) and ramp (rampFactor) as the score counts them. The planner's words use it.
+  function bareHit(w) { return w ? computeWeapon({ weapon: w, mods: [], conditions: {} }).perShot : 0; }
+  const api = { bareHit, TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonWeapon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

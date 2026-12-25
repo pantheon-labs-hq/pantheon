@@ -1,0 +1,12 @@
+/* The tiles page (plan 56b): one tileset at a time, each tile's shape with its name, role and neighbours. */
+.tiles-page .tile-head { display: flex; align-items: center; gap: 1rem; }
+.tiles-page .tile-msg:empty { display: none; }
+.tiles-page .tile-sets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.tiles-page .tile-sets button.active { font-weight: 600; outline: 2px solid currentColor; }
+.tiles-page .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.8rem; }
+.tiles-page .tile-card { border: 1px solid var(--line, #8884); border-radius: 6px; padding: 0.5rem; text-align: center; }
+.tiles-page .tile-shape { display: block; margin: 0 auto 0.3rem; }
+.tiles-page .tile-shape path { fill: var(--accent-soft, #8882); stroke: currentColor; stroke-width: 1.5; }
+.tiles-page .tile-name { font-weight: 600; }
+.tiles-page .tile-facts, .tiles-page .tile-maybe, .tiles-page .tile-near { font-size: 0.85em; opacity: 0.85; }
+.tiles-page .tile-is-unnamed .tile-name, .tiles-page .tile-is-maybe .tile-name { font-style: italic; }

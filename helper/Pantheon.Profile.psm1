@@ -316,17 +316,19 @@ function Save-PantheonProfileStatsCopy {
     if (-not $Stats -or @($Stats.Keys).Count -eq 0) { return }
     $path = Join-Path $Dir 'profile-stats.jsonl'
     $day = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$NowMs).LocalDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    # (2026-12-23, Iris's reading of 582072d3) The history cannot be made again: read through the moment of a move (a
+    # file held past its tries throws, and nothing is written), and put in place in one step, the old one kept as .prev
+    # (Write-PantheonJsonFile, which writes any text: a part of its own, tried again while the file is held or opened just
+    # then). It was removed and then moved: a stop between the two lost it, a reader found none.
     $lines = New-Object System.Collections.Generic.List[string]
-    if (Test-Path -LiteralPath $path) {
-        foreach ($l in [IO.File]::ReadAllLines($path, $script:ProfileUtf8)) { if ($l -and $l -notmatch ('^\{"day":"' + $day + '"')) { $lines.Add($l) } }
+    $had = Read-PantheonFileSteady -Path $path
+    if ($null -ne $had) {
+        foreach ($l in ($had -split "`r?`n")) { if ($l -and $l -notmatch ('^\{"day":"' + $day + '"')) { $lines.Add($l) } }
     }
     $copy = [ordered]@{ day = $day; at = [long]$NowMs; stats = $Stats }
     $lines.Add((New-PantheonSerializer).Serialize($copy))
     $keep = @($lines | Select-Object -Last $script:ProfileStatsKeep)
-    $part = $path + '.part'
-    [IO.File]::WriteAllText($part, (($keep -join "`n") + "`n"), $script:ProfileUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath $part -Destination $path
+    Write-PantheonJsonFile -Path $path -Json (($keep -join "`n") + "`n")
 }
 
 function Get-PantheonProfileStatsCopies {
@@ -360,7 +362,10 @@ function Save-PantheonProfileRateState {
     $dir = Join-Path $Settings.DataRoot 'cache'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $retries = $(if ($State.ContainsKey('retries') -and $State.retries) { $State.retries } else { @{} })
-    Write-PantheonJsonFile -Path (Join-Path $dir 'profile-rate.json') -Json (([ordered]@{ lastAnyAt = $State.lastAnyAt; backoffUntil = $State.backoffUntil; ids = $State.ids; retries = $retries }) | ConvertTo-Json -Depth 4)
+    # (2026-12-23) A file held open or a drive refusing: said, and the lookup goes on; the times are kept again at the next save.
+    try {
+        Write-PantheonJsonFile -Path (Join-Path $dir 'profile-rate.json') -Json (([ordered]@{ lastAnyAt = $State.lastAnyAt; backoffUntil = $State.backoffUntil; ids = $State.ids; retries = $retries }) | ConvertTo-Json -Depth 4)
+    } catch { Write-Host ('DE profile: the request times could not be kept this time: ' + $_.Exception.Message) }
 }
 
 function Get-PantheonProfileIdHash {
@@ -503,41 +508,53 @@ function Import-PantheonProfile {
     }
     $serializer = New-PantheonSerializer
 
-    # 1) The full pull, exactly as DE sent it (raw/de-profile-<unix ms>.json; the newest 3 are kept).
-    $rawDir = Join-Path $dir 'raw'
-    if (-not (Test-Path -LiteralPath $rawDir)) { New-Item -ItemType Directory -Path $rawDir -Force | Out-Null }
-    [IO.File]::WriteAllText((Join-Path $rawDir ('de-profile-' + $now + '.json')), $fetched.text, $script:ProfileUtf8)
-    @(Get-ChildItem -LiteralPath $rawDir -Filter 'de-profile-*.json' | Where-Object { $_.BaseName -match '^de-profile-\d+$' } |
-        Sort-Object { [long]($_.BaseName.Substring(11)) } -Descending | Select-Object -Skip $script:ProfileRawKeep) | Remove-Item -Force
+    # (2026-12-23, the account import race) The account's files and the list written under the accounts' lock (after the
+    # network call, never over it). Busy: refused with a reason, the reading not lost: the page may ask again.
+    try {
+        Invoke-PantheonAccountLocked -Settings $Settings -Do {
+        # 1) The full pull, exactly as DE sent it (raw/de-profile-<unix ms>.json; the newest 3 are kept).
+        $rawDir = Join-Path $dir 'raw'
+        if (-not (Test-Path -LiteralPath $rawDir)) { New-Item -ItemType Directory -Path $rawDir -Force | Out-Null }
+        [IO.File]::WriteAllText((Join-Path $rawDir ('de-profile-' + $now + '.json')), $fetched.text, $script:ProfileUtf8)
+        @(Get-ChildItem -LiteralPath $rawDir -Filter 'de-profile-*.json' | Where-Object { $_.BaseName -match '^de-profile-\d+$' } |
+            Sort-Object { [long]($_.BaseName.Substring(11)) } -Descending | Select-Object -Skip $script:ProfileRawKeep) | Remove-Item -Force
 
-    # 2) The main profile for quick reference (source-de-profile.json; the merge reads this one).
-    Write-PantheonJsonFile -Path (Join-Path $dir 'source-de-profile.json') -Json ($serializer.Serialize($record))
-    # 3) (Plan 51) One copy a day of the lifetime numbers, for Janus's week, month and year.
-    Save-PantheonProfileStatsCopy -Dir $dir -NowMs $now -Stats $norm.stats
-    # 4) (Data convergence step 4) DE's lists per weapon, enemy, ability and scan, and one copy of them a day.
-    if ($norm.lists) { try { Save-PantheonProfileLists -Dir $dir -NowMs $now -Lists $norm.lists } catch { Write-Host ("DE profile: its lists could not be kept (" + $_.Exception.Message + "); the rest of the reading was.") } }
+        # 2) The main profile for quick reference (source-de-profile.json; the merge reads this one).
+        Write-PantheonJsonFile -Path (Join-Path $dir 'source-de-profile.json') -Json ($serializer.Serialize($record))
+        # 3) (Plan 51) One copy a day of the lifetime numbers, for Janus's week, month and year.
+        Save-PantheonProfileStatsCopy -Dir $dir -NowMs $now -Stats $norm.stats
+        # 4) (Data convergence step 4) DE's lists per weapon, enemy, ability and scan, and one copy of them a day.
+        if ($norm.lists) { try { Save-PantheonProfileLists -Dir $dir -NowMs $now -Lists $norm.lists } catch { Write-Host ("DE profile: its lists could not be kept (" + $_.Exception.Message + "); the rest of the reading was.") } }
 
-    # List the account even with no AlecaFrame snapshot.
-    $accounts = @(Get-PantheonAccounts -Settings $Settings)
-    $hit = @($accounts | Where-Object { $_.key -eq $key })
-    if ($hit.Count -gt 0) {
-        $entry = $hit[0]
-        $entry | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
-        $hasMr = $null -ne $entry.PSObject.Properties['mr']
-        if (($null -ne $norm.masteryRank) -and (-not $hasMr -or $null -eq $entry.mr)) { $entry | Add-Member -NotePropertyName mr -NotePropertyValue $norm.masteryRank -Force }
-        Save-PantheonAccountList -Settings $Settings -Accounts $accounts
-        # (2026-12-19, data convergence step 1e) meta.json says when the profile was last read too, as accounts.json
-        # does: before, only the list was updated and meta.json kept the profileAt of the last inventory import.
-        $metaPath = Join-Path $dir 'meta.json'
-        $metaNow = Read-PantheonJsonFile -Path $metaPath
-        if ($metaNow) {
-            $metaNow | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
-            Write-PantheonJsonFile -Path $metaPath -Json ($metaNow | ConvertTo-Json -Depth 5)
+        # (2026-12-23) An account left half imported (its inventory there, no meta or no list entry) is put right first,
+        # so it is not listed as a profile-only account (Repair-PantheonAccountEntry; nothing deleted).
+        [void](Repair-PantheonAccountEntry -Settings $Settings -Key $key)
+        # List the account even with no AlecaFrame snapshot.
+        $accounts = @(Get-PantheonAccounts -Settings $Settings)
+        $hit = @($accounts | Where-Object { $_.key -eq $key })
+        if ($hit.Count -gt 0) {
+            $entry = $hit[0]
+            $entry | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
+            $hasMr = $null -ne $entry.PSObject.Properties['mr']
+            if (($null -ne $norm.masteryRank) -and (-not $hasMr -or $null -eq $entry.mr)) { $entry | Add-Member -NotePropertyName mr -NotePropertyValue $norm.masteryRank -Force }
+            Save-PantheonAccountList -Settings $Settings -Accounts $accounts
+            # (2026-12-19, data convergence step 1e) meta.json says when the profile was last read too, as accounts.json
+            # does: before, only the list was updated and meta.json kept the profileAt of the last inventory import.
+            $metaPath = Join-Path $dir 'meta.json'
+            $metaNow = Read-PantheonJsonFile -Path $metaPath
+            if ($metaNow) {
+                $metaNow | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
+                Write-PantheonJsonFile -Path $metaPath -Json ($metaNow | ConvertTo-Json -Depth 5)
+            }
+        } else {
+            $name = 'Account (MR ' + $(if ($null -ne $norm.masteryRank) { $norm.masteryRank } else { '?' }) + ')'
+            $meta = [ordered]@{ key = $key; name = $name; source = 'de-profile'; importedAt = $now; profileAt = $now; mr = $norm.masteryRank }
+            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts) + @([pscustomobject]$meta))
         }
-    } else {
-        $name = 'Account (MR ' + $(if ($null -ne $norm.masteryRank) { $norm.masteryRank } else { '?' }) + ')'
-        $meta = [ordered]@{ key = $key; name = $name; source = 'de-profile'; importedAt = $now; profileAt = $now; mr = $norm.masteryRank }
-        Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts) + @([pscustomobject]$meta))
+        }
+    } catch {
+        if (Test-PantheonAccountBusyError $_) { return (New-PantheonProfileResult -Ok $false -Problem 'Another import was being saved; ask again in a moment.' -Key $key -Url $fetched.url -Bytes $bytes -Status 200 -Network $network) }
+        return (New-PantheonProfileResult -Ok $false -Problem ('The profile could not be saved: ' + $_.Exception.Message) -Key $key -Url $fetched.url -Bytes $bytes -Status 200 -Network $network)
     }
 
     return (New-PantheonProfileResult -Ok $true -Problem '' -Key $key -MasteryRank $norm.masteryRank -FetchedAt $now -NextAllowedAt ($now + $minAge) -Url $fetched.url -Bytes $bytes -Status 200 -Network $network)

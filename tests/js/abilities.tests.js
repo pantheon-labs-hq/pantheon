@@ -897,7 +897,7 @@
     { name: 'Regulators', uniqueName: '/Lotus/Powersuits/Cowgirl/SlingerPistols', productCategory: 'SpecialItems', damagePerShot: [25, 12.5, 12.5], totalDamage: 50, criticalChance: 0.25, criticalMultiplier: 3, procChance: 0.1, fireRate: 14.8 },
     { name: 'Garuda Talons', uniqueName: '/Lotus/Powersuits/Garuda/GarudaTalons', productCategory: 'SpecialItems', damagePerShot: [0, 62, 186], totalDamage: 248, criticalChance: 0.2, criticalMultiplier: 2, procChance: 0.3, fireRate: 1 }
   ];
-  T('exalted as a weapon: Exalted Blade is 250 a swing at the top rank and 325 at 130% (37.5 x 1.3 Impact, 227.5 Slash), 100 at rank 0, a melee weapon that keeps DE\'s range and its heavy attack at DE\'s 5 times a swing (1,625); Regulators 50 x (1 + 150% x 130%) = 147.5 as a pistol; the Prime blade is Excalibur Prime\'s', () => {
+  T('exalted as a weapon: Exalted Blade is 250 a swing at the top rank and 325 at 130% (37.5 x 1.3 Impact, 227.5 Slash), 100 at rank 0, a melee weapon that keeps DE\'s range and its heavy attack at DE\'s 5 times a swing (1,625); Regulators 50 x (1 + 150% x 130%) = 147.5 as a pistol (its base 50, the +195% beside the damage mods, B1); the Prime blade is Excalibur Prime\'s', () => {
     const t = real(), eb = B.exaltedWeapon(t, exExport, { name: 'Exalted Blade', id: '/Lotus/Powersuits/Excalibur/DoomSword', slot: 'Melee' }, { strength: 1.3 });
     const eb0 = B.exaltedWeapon(t, exExport, { name: 'Exalted Blade', id: '/Lotus/Powersuits/Excalibur/DoomSword', slot: 'Melee' }, { rank: 0 });
     const reg = B.exaltedWeapon(t, exExport, { name: 'Regulators', id: '/Lotus/Powersuits/Cowgirl/SlingerPistols', slot: 'Secondary' }, { strength: 1.3 });
@@ -909,7 +909,7 @@
       // A gun's other attack: Balefire's charged shot (1,500 Electricity at the top rank) in place of the uncharged one (500).
       close(B.exaltedWeapon(t, [], { name: 'Balefire Charger', slot: 'Secondary' }, {}).weapon.totalDamage, 500) &&
       (c => close(c.weapon.totalDamage, 1500) && close(c.weapon.damagePerShot[5], 1500) && c.weapon.exalted.attack === 'Charged Shot' && c.weapon.exalted.attackIndex === 1 && c.weapon.exalted.attackNames.length === 3 && c.sources.some(s => /Uncharged Shot/.test(s.what) && s.kind === 'judgement'))(B.exaltedWeapon(t, [], { name: 'Balefire Charger', slot: 'Secondary' }, { attack: 1 })) &&
-      close(reg.weapon.totalDamage, 147.5) && reg.weapon.productCategory === 'Pistols' && close(reg.weapon.fireRate, 14.8) && reg.weapon.exalted.frame === 'Mesa' &&
+      close(reg.weapon.totalDamage, 50) && close(reg.weapon.innateDamage, 1.95) && close(window.PantheonWeapon.computeWeapon({ weapon: reg.weapon, mods: [], conditions: {} }).perShot, 147.5) && reg.weapon.productCategory === 'Pistols' && close(reg.weapon.fireRate, 14.8) && reg.weapon.exalted.frame === 'Mesa' &&
       prime && prime.frame === 'Excalibur Prime' && prime.slot === 'Melee' && prime.ability === 'Exalted Blade';
   });
   T('exalted as a weapon: Blade Storm\'s Shadow Clones deal 1,500 that ignores armour (True damage); Garuda\'s Talons are DE\'s entry as it is (a passive: Ability Strength changes nothing); the list holds no Necramech weapon; one neither source knows is null', () => {
@@ -924,6 +924,41 @@
   // (2026-12-20, weapon-coded abilities B2) https://wiki.warframe.com/w/Glory, read 2026-12-20: the alternate fire "Is
   // not affected by: Base Damage (Hornet Strike, Secondary Merciless, Deathbringer's weapon damage bonus)", nor Multishot
   // or Fire Rate; it is affected by elemental mods. Golden numbers: 1,500 Heat at the top rank and 100% Strength.
+  // (2026-12-21, B1) The owner's in-game check: Regulators' stats screen at 100% Strength (Madurai off): no mods, Total
+  // 125; a maxed Hornet Strike, Total 235 = 50 x (1 + 1.5 + 2.2). Peacemaker's base damage bonus adds beside the damage
+  // mods (Pantheon gave 400 = 125 x 3.2).
+  T('exalted Regulators (B1, in game): at 100% Strength 125 a shot with no mods and 235 with a maxed Hornet Strike (+220%), the Peacemaker bonus added beside the damage mods (not 400); at 130%, 147.5 and 257.5', () => {
+    const W = window.PantheonWeapon, t = real();
+    const hs = [{ mod: { name: 'Hornet Strike', uniqueName: '/T/Hornet Strike', levelStats: [{ stats: ['+220% Damage'] }] }, rank: 0 }];
+    const reg = o => B.exaltedWeapon(t, exExport, { name: 'Regulators', id: '/Lotus/Powersuits/Cowgirl/SlingerPistols', slot: 'Secondary' }, o).weapon;
+    const at = (o, mods) => W.computeWeapon({ weapon: reg(o), mods, conditions: {} }).perShot;
+    const v = [at({}, []), at({}, hs), at({ strength: 1.3 }, []), at({ strength: 1.3 }, hs)];
+    return close(v[0], 125) && close(v[1], 235) && close(v[2], 147.5) && close(v[3], 257.5) || v.join(' ');
+  });
+  // (2026-12-22) The Peacemaker ramp on the Regulators as a weapon, the owner's field tests (2026-12-21): the ramp
+  // multiplies apart from the mods, x1.075 at the first burst and x2.5 at full, so full / first = 2.33 with and without
+  // Hornet Strike (242 to 563 with no mods, 375 to 872 with it). Made-up builds; the ratios are what is pinned.
+  T('exalted Regulators ramp: the first burst x1.075 and the full ramp x2.5 of the stats screen\'s number (125 -> 134.375 / 312.5 with no mods; 235 -> 252.625 / 587.5 with Hornet Strike), full / first 2.33 both ways as in the field; the same rule as the Peacemaker card (RULES.Peacemaker.ramp); no ramp asked, none; the fire rate\'s ramp said, not counted; the planner\'s words take its hit with no mods from the same calculation (200 at 200% Strength)', () => {
+    const W = window.PantheonWeapon, t = real();
+    const hs = [{ mod: { name: 'Hornet Strike', uniqueName: '/T/Hornet Strike', levelStats: [{ stats: ['+220% Damage'] }] }, rank: 0 }];
+    const reg = o => B.exaltedWeapon(t, exExport, { name: 'Regulators', id: '/Lotus/Powersuits/Cowgirl/SlingerPistols', slot: 'Secondary' }, o);
+    const at = (o, mods) => W.computeWeapon({ weapon: reg(o).weapon, mods, conditions: {} }).perShot;
+    const none = [at({}, []), at({}, hs)], first = [at({ ramp: 'first' }, []), at({ ramp: 'first' }, hs)], full = [at({ ramp: 'full' }, []), at({ ramp: 'full' }, hs)];
+    const R = B.RULES.Peacemaker, pmAb = Object.assign({ name: 'Peacemaker' }, t.abilities.Peacemaker);
+    const card = burst => { const r = B.withRules(pmAb, 3, { strength: 1 }, { conditions: { burst, mods: 0, elemental: 0 } }); return (r.extra || r.rows || []).concat(r.rows || []).find(x => /^Damage per shot on burst/.test(x.label || '')); };
+    const c1 = card(1), c20 = card(20), fw = reg({ ramp: 'full' });
+    const okN = close(none[0], 125) && close(none[1], 235) && close(first[0], 134.375) && close(first[1], 252.625) && close(full[0], 312.5) && close(full[1], 587.5);
+    const okR = close(full[0] / first[0], 2.5 / 1.075) && close(full[1] / first[1], 2.5 / 1.075) && Math.abs(full[0] / first[0] - 563 / 242) < 0.01 && Math.abs(full[1] / first[1] - 872 / 375) < 0.01;
+    const okRule = typeof R.ramp === 'function' && close(R.ramp(pmAb, 1), 1.075) && close(R.ramp(pmAb, 20), 2.5) && close(R.ramp(pmAb, 40), 2.5) && c1 && c20 && close(c20.value / c1.value, 2.5 / 1.075);
+    const okW = fw.weapon.exalted.rampable && fw.weapon.exalted.ramp.kind === 'full' && close(fw.weapon.rampFactor, 2.5) && fw.sources.some(s => /full ramp \(20 bursts\)/.test(s.what)) &&
+      /fire rate also ramps/.test(fw.weapon.exalted.fireRateRamp) && reg({}).weapon.rampFactor === undefined && reg({}).weapon.exalted.ramp === null &&
+      B.exaltedWeapon(t, exExport, { name: 'Exalted Blade', id: '/Lotus/Powersuits/Excalibur/DoomSword', slot: 'Melee' }, { ramp: 'full' }).weapon.rampFactor === undefined;
+    // (2026-12-23, review 0.1.92 #6) The planner's words take the hit with no mods from the scoring calculation (bareHit):
+    // 125 at 100% Strength, 50 x (1 + 1.5 x 2) = 200 at 200% (the listed 50 was said before), and the ramp chosen.
+    const okBare = close(W.bareHit(reg({}).weapon), none[0]) && close(W.bareHit(reg({ strength: 2 }).weapon), 200) && close(W.bareHit(reg({ ramp: 'full' }).weapon), full[0]) &&
+      close(W.bareHit(reg({ ramp: 'first' }).weapon), first[0]) && W.bareHit(null) === 0;
+    return okN && okR && okRule && okW && okBare || [none, first, full, c1 && c1.value, c20 && c20.value, okN, okR, okRule, okW, okBare].join(' ');
+  });
   T('exalted Glory: the alternate fire (1,500 Heat) takes no Hornet Strike, Barrel Diffusion or Lethal Torrent (nor a base damage buff) but takes Heated Charge: 1,500 x 1.9 = 2,850, 2,859.375 once the game rounds each type to 1/16 of the base (93.75), 1 shot, 1.67 a second; the primary fire takes them all (150 x 3.2 = 480)', () => {
     const W = window.PantheonWeapon, t = real();
     const m = (name, text) => ({ mod: { name, uniqueName: '/T/' + name, levelStats: [{ stats: [text] }] }, rank: 0 });

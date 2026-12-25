@@ -146,7 +146,8 @@ async function requestsSend(card, note, quiet, prove) {
   const env = await requestsSeal('req', R.reqData(social.me.card, note, check), card, now + R.REQ_MS);
   if (!relay.session) await relayOpenSession();
   const r = await relayCall('POST', '/v1/send', { envs: [{ env, req: true }] });
-  if (r.status === 429) throw new Error('You have sent as many friend requests as the relay takes today (3 a day for a new identity, 20 after its first week). Try again tomorrow.');
+  // (Fault pass) The relay's request limit (what: 'req'); another 429 (a busy relay) says so in relayError's words.
+  if (r.status === 429 && r.body && r.body.what === 'req') throw new Error('You have sent as many friend requests as the relay takes today (3 a day for a new identity, 20 after its first week). Try again tomorrow.');
   if (!r.ok) throw new Error(relayError(r));
   const res = (r.body && r.body.results && r.body.results[0]) || {};
   if (res.ok === false) throw new Error(res.error === 'unknown_recipient' ? 'They are not on this relay any more.' : 'The relay did not take the request (' + res.error + ').');
@@ -250,6 +251,7 @@ async function requestsRead() {
     if (!q.ok) { requestsTried.add(m.id); continue; }
     const contact = PantheonContacts.find(social.contacts, q.from);
     if (contact && contact.state === 'blocked') { drop.push(m.id); continue; }
+    if (m.rh) q.rh = m.rh;   // (moderation) the relay's hash of the envelope (helper store), so a report can name it
     const a = R.addIn(r, q, now);
     r = a.r; drop.push(m.id);
     if (a.status === 'new' || a.status === 'again') { changed = true; folderOf[q.from] = m.sender; out.asked.push(q.card.name || 'Someone'); }
@@ -390,7 +392,7 @@ function requestsSection(status) {
         ...requestsWhisperParts(x.id, x.name, null, x.check, x, false),   // (piece 5)
         el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: act(() => requestsAccept(x.id), m => (m.name || 'They') + ' is your friend now.') }, 'Accept'),
         el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: act(() => requestsDecline(x.id), 'Declined. Nothing was sent to them.') }, 'Decline'),
-        typeof reportButton === 'function' ? reportButton({ id: x.id, name: x.name, what: 'request', text: x.note }) : null,   // (2026-12-20) relay-account.js
+        typeof reportButton === 'function' ? reportButton({ id: x.id, name: x.name, what: 'request', text: x.note, hash: x.rh }) : null,   // (2026-12-20) relay-account.js
         el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: async () => { if (await gameConfirm('Block this key? Its requests and mail are refused from now on, also on the relay. They are not told.', 'BLOCK')) await act(() => requestsBlockRequest(x.id), 'Blocked.')(); } }, 'Block'))))
         : el('p', { class: 'dim' }, 'No friend requests. Players who have your friend code can ask; check their code with them before you accept.')),
     r.out.length ? el('section', { class: 'section' }, el('h2', {}, 'Sent by you (' + r.out.length + ')'),

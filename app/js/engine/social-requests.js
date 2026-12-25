@@ -59,6 +59,7 @@
     if (!old && o.in.length >= LIST_MAX) return { r: o, status: 'full' };
     const item = { id: req.from, card: req.card, name: req.card.name || '', note: req.note || '', t: req.t, at: now, env: req.id };
     if (req.check) item.check = { id: req.check.id, commit: req.check.commit, tries: 0 };   // (piece 5)
+    if (/^[0-9a-f]{64}$/.test(req.rh || '')) item.rh = req.rh;   // (moderation) the relay's hash of it, for a report
     o.in = o.in.filter(x => x.id !== req.from).concat([item]);
     return { r: o, status: old ? 'again' : 'new' };
   }

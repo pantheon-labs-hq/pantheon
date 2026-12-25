@@ -36,14 +36,22 @@
 'use strict';
 
 const relay = { state: 'idle', url: '', isDefault: true, session: false, sessionExp: 0, info: null, load: null, poll: null, message: '', busy: false,
-  mail: null, notices: [], lastSync: 0, timer: null, syncing: false,
+  mail: null, notices: [], lastSync: 0, timer: null, syncing: false, standing: null,
   retryAt: 0, retryWait: 0, shareRetryAt: 0, shareRetryWait: 0, shareProblem: '' };   // (stability) waits after failed checks and shares
 
 async function relayHelper(path, value) {
   const answer = await fetch(path, value === undefined ? { headers: { 'X-Pantheon-Token': TOKEN }, cache: 'no-store' }
     : { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-  const r = await answer.json().catch(() => ({}));
+  let r = await answer.json().catch(() => ({}));
   if (!answer.ok) throw new Error(r.error || ('HTTP ' + answer.status));
+  // (Stability, fault pass) A relay call still under way in the helper's background is answered { pending, id }: asked
+  // again, a little later each time, until it is done (the helper ends it after a minute).
+  for (let wait = 150; r && r.pending === true && /^\d+$/.test(String(r.id)); wait = Math.min(1000, wait * 2)) {
+    await new Promise(done => setTimeout(done, wait));
+    const again = await fetch('/api/social/relay/call?id=' + r.id, { headers: { 'X-Pantheon-Token': TOKEN }, cache: 'no-store' });
+    r = await again.json().catch(() => ({}));
+    if (!again.ok) throw new Error(r.error || ('HTTP ' + again.status));
+  }
   return r;
 }
 
@@ -59,24 +67,30 @@ async function relayCall(method, path, value, device) {
   if (r.poll !== null && r.poll !== undefined && r.poll !== '') relay.poll = Number(r.poll);
   return r;
 }
-// The relay's own words for an error, or the helper's.
+// The relay's own words for an error, or the helper's. (Fault pass, 2026-12-20) A 429 or 5xx with no words of its own
+// (a busy relay, or the network in front of it) is said plainly, not as a bare number.
 function relayError(r) {
-  const b = r && r.body;
+  const b = r && r.body, status = r && r.status;
   if (b && b.message) return b.message;
   if (r && r.problem) return r.problem.charAt(0).toUpperCase() + r.problem.slice(1) + '.';
-  return 'The relay answered ' + ((r && r.status) || 'nothing') + '.';
+  if (status === 429) return 'The relay is busy right now. Try again in a few minutes.';
+  if (status >= 500) return 'The relay is having trouble (it answered ' + status + '). Try again in a few minutes.';
+  // A redirect is never followed (the helper sends nothing to an address the player did not set): it is said.
+  if (status >= 300 && status < 400 && status !== 304) return 'The relay sent this elsewhere (it answered ' + status + '): it may have moved. Check its address on the You tab.';
+  return 'The relay answered ' + (status || 'nothing') + '.';
 }
 
 // Reads the helper's state and (when connected before) the relay's info. Never throws.
 async function relayLoad() {
   try {
     const s = await relayHelper('/api/social/relay');
+    if (s.url !== relay.url) relay.standing = null;   // (#11) another relay: its standing is read afresh
     Object.assign(relay, { url: s.url, isDefault: s.isDefault, session: s.session, sessionExp: s.sessionExp });
     relayKeepMail(s.mail);
     let checkMail = false;
     if (social.me && social.me.relay && social.me.relay.on && s.url) {
       const i = await relayHelper('/api/social/relay/info', {});
-      relay.info = i.ok ? PantheonRelay.readInfo(i.info) : null;
+      relay.info = i.ok ? PantheonRelay.readInfo(i.info) : null; relay.infoAt = Date.now();
       if (relay.info && relay.info.ok) { relay.load = relay.info.load; relay.poll = relay.info.pollMinutes; checkMail = !relay.info.moved && relayOn(); }
     }
     relay.state = 'ready';
@@ -90,7 +104,9 @@ function relayOn() { return !!(social.me && social.me.relay && social.me.relay.o
 function relayKeepMail(m) {
   if (!m) return;
   relay.lastSync = Number(m.lastSync) || 0;
+  const before = relay.notices.filter(n => n && n.k === 'mod.notice').length;
   relay.notices = Array.isArray(m.notices) ? m.notices : [];
+  if (relay.notices.filter(n => n && n.k === 'mod.notice').length !== before && relay.session) relayReadStanding().catch(() => null);   // a moderator's notice: read the standing again
 }
 // Opens today's session (signed by this PC's device key). Only once the player has connected.
 async function relayOpenSession() {
@@ -98,6 +114,17 @@ async function relayOpenSession() {
   const sess = await relayCall('POST', '/v1/session', {}, true);
   if (!sess.ok) throw new Error(relayError(sess));
   Object.assign(relay, { session: true, sessionExp: sess.body && sess.body.exp || 0 });
+  relayReadStanding().catch(() => null);
+}
+// (Moderation, 2026-12-22) The identity's standing (GET /v1/me), read with each new session and after a moderator's
+// notice arrives; shown on the You tab.
+// (Review 0.1.92, #11) Only answers that worked come here: one without a standing (a relay that does not report it)
+// clears it, so another relay's "warned" or "limited" is not shown. Disconnecting and a changed address clear it too.
+function relayKeepStanding(body) { relay.standing = body && typeof body.standing === 'string' ? { standing: body.standing, standingUntil: body.standingUntil || null } : null; }
+async function relayReadStanding() {
+  if (!relay.session) return;
+  const me = await relayCall('GET', '/v1/me');
+  if (me.ok) { relayKeepStanding(me.body); relayRedraw(); }
 }
 // (Stability) The helper runs the check in the background: started here, then asked each second until it is done (at
 // most 3 minutes; it stops when the relay is turned off).
@@ -126,6 +153,9 @@ async function relaySync(manual) {
   // it, so what waits in social\out goes out within seconds, not at the next due check (15 minutes while live).
   if (relayOn() && relay.syncing) { relay.again = true; return null; }
   if (!relayOn() || relay.syncing) return null;
+  // (Fault pass, 2026-12-20) While a failed check's wait runs, a check asked for by presence, a help part, a squad post
+  // or a group waits for it too (what they made waits in social\out); "Check now" does not wait.
+  if (!manual && Date.now() < (relay.retryAt || 0)) return null;
   relay.syncing = true;
   try {
     if (!relay.session) await relayOpenSession();
@@ -147,8 +177,10 @@ async function relaySync(manual) {
         if (said && typeof friendView !== 'undefined') friendView.message = said;
       }
     }
-    if (typeof requestsRefuseSync === 'function') { try { await requestsRefuseSync(); } catch (e) { } }   // (piece 2) blocks to the relay
-    if (typeof relayNameSync === 'function') { try { await relayNameSync(false); } catch (e) { } }   // (2026-12-20) relay-account.js: the name listing
+    // (Fault pass, 2026-12-20) Only after a check that worked: a relay that is down or busy is not called again until
+    // the next check is due (the check's own wait grows).
+    if (r.ok && typeof requestsRefuseSync === 'function') { try { await requestsRefuseSync(); } catch (e) { } }   // (piece 2) blocks to the relay
+    if (r.ok && typeof relayNameSync === 'function') { try { await relayNameSync(false); } catch (e) { } }   // (2026-12-20) relay-account.js: the name listing
     const st = await relayHelper('/api/social/relay');
     relayKeepMail(st.mail);
     Object.assign(relay, { session: st.session, sessionExp: st.sessionExp });
@@ -195,8 +227,18 @@ function relayLiveNew(live, seen) {
   const feeds = live.feeds || {}, had = seen.feeds || {};
   return Object.keys(feeds).some(fp => feeds[fp] > (had[fp] || 0));
 }
+// (Fault pass, 2026-12-20) The relay's info is read again each hour while connected (the helper asks the relay at most
+// every 10 minutes), so a relay that moves is seen without a restart: no mail check goes to it, and the mail line says
+// where it went.
+const RELAY_INFO_MS = 60 * 60000;
+function relayMoved() { return !!(relay.info && relay.info.ok && relay.info.moved); }
 async function relayTick() {
   const now = Date.now();
+  if (relay.infoAt && now - relay.infoAt >= RELAY_INFO_MS) {
+    relay.infoAt = now;
+    try { const i = await relayHelper('/api/social/relay/info', {}); if (i.ok) { relay.info = PantheonRelay.readInfo(i.info); relayRedraw(); } } catch (e) { /* the next hour */ }
+  }
+  if (relayMoved()) return null;
   // (Stability) A share that fails waits like a failed check (30 s, growing to 10 minutes) and never stops the mail check.
   if (relayShareDue(now) && now >= relay.shareRetryAt && typeof accountInventory !== 'undefined' && accountInventory) {
     try { await relayShare(false); relay.shareRetryAt = 0; relay.shareRetryWait = 0; relay.shareProblem = ''; }
@@ -224,6 +266,7 @@ function relaySchedule() {
 }
 function relayMailText() {
   const m = relay.mail, parts = [];
+  if (relayMoved()) parts.push('This relay has moved to ' + relay.info.moved + '. Mail waits here until you change the address on the You tab.');
   if (relay.lastSync) parts.push('Mail last checked ' + PantheonFormat.when(relay.lastSync, 'time') + '.');
   if (relay.shareRetryAt > Date.now() && relay.shareProblem) parts.push('Sharing did not finish (' + relay.shareProblem + '); next try ' + PantheonFormat.when(relay.shareRetryAt, 'time') + '.');
   if (relay.retryAt > Date.now()) parts.push('The relay did not answer; next try ' + PantheonFormat.when(relay.retryAt, 'time') + '.');
@@ -246,20 +289,21 @@ function relayMailText() {
 async function relayConnect() {
   if (!social.vault || !social.ring || !social.me.card) throw new Error('Make your Pantheon identity first.');
   const s = await relayHelper('/api/social/relay');
-  relay.url = s.url;
+  relay.url = s.url; relay.standing = null;   // (#11) read again from this relay's /v1/me below
   if (!relay.url) throw new Error('The relay is turned off.');
   const i = await relayHelper('/api/social/relay/info', { force: true });
   if (!i.ok) throw new Error('The relay could not be reached (' + (i.problem || 'no answer') + ').');
   const info = PantheonRelay.readInfo(i.info);
   if (!info.ok) throw new Error('That address is ' + info.error + '.');
   if (info.moved) throw new Error('This relay has moved to ' + info.moved + '. Change the address to it.');
-  relay.info = info;
+  relay.info = info; relay.infoAt = Date.now();
   const card = await relayCall('POST', '/v1/card', { card: social.me.card }, true);
   if (!card.ok && !(card.status === 409 && card.body && card.body.error === 'stale_card')) throw new Error(relayError(card));
   const sess = await relayCall('POST', '/v1/session', {}, true);
   if (!sess.ok) throw new Error(relayError(sess));
   const me = await relayCall('GET', '/v1/me');
   if (!me.ok) throw new Error(relayError(me));
+  relayKeepStanding(me.body);
   social.me = Object.assign({}, social.me, { relay: { on: true, url: relay.url, since: (social.me.relay && social.me.relay.since) || Date.now(), seq: social.me.card.seq } });
   await socialSaveMe();
   Object.assign(relay, { session: true, sessionExp: sess.body && sess.body.exp || 0, message: '' });
@@ -271,7 +315,7 @@ async function relayDisconnect() {
   social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay || {}, { on: false }) });
   await socialSaveMe();
   await relayHelper('/api/social/relay/address', { url: relay.isDefault ? '' : relay.url }).catch(() => null);
-  Object.assign(relay, { session: false, sessionExp: 0 });
+  Object.assign(relay, { session: false, sessionExp: 0, standing: null });
   relaySchedule();   // (piece 2) stops the mail loop
 }
 
@@ -296,8 +340,8 @@ function relayYouSection() {
   else if (!on) {
     const connect = el('button', { class: 'btn btn-main', type: 'button' }, 'Connect');
     connect.onclick = run(connect, relayConnect);
-    parts.push(el('p', {}, 'Connect to send and get friends\' updates through a relay, without passing files. The relay only ever holds sealed envelopes: it cannot read what you share.'),
-      el('p', { class: 'dim' }, 'Connecting sends your friend card (your public keys, the name you claim and your device list) to ' + (where || 'the relay') + '. Nothing is sent before you press Connect.'),
+    parts.push(el('p', {}, 'Connect to send and get friends\' updates through a relay, without passing files. What you share is sealed on this PC: the relay cannot read it. It does see who sends to whom, and when.'),
+      el('p', { class: 'dim' }, 'Connecting sends your friend card (your public keys, the name you claim and your device list) to ' + (where || 'the relay') + '. Players who know your exact in-game name can then find your card; tick "Don\'t list my name" here once you are connected to stop that. Nothing is sent before you press Connect.'),
       el('div', { class: 'row-actions' }, connect));
   } else {
     const reconnect = el('button', { class: 'btn btn-secondary btn-small', type: 'button' }, relay.session ? 'Connect again' : 'Connect');
@@ -310,7 +354,13 @@ function relayYouSection() {
     share.onclick = run(share, () => relayShare(true));
     check.onclick = run(check, () => relaySync(true));
     const notices = relay.notices.map(n => PantheonRelay.noticeText(n)).filter(Boolean).slice(-5).reverse();
+    const standing = relay.standing ? PantheonRelay.standingText(relay.standing) : null;
+    const pages = relay.info && relay.info.ok && relay.info.terms ? el('p', { class: 'dim' }, 'The relay\'s ', el('a', { href: relay.info.terms, target: '_blank', rel: 'noopener noreferrer' }, 'terms of use'),
+      relay.info.privacy ? ' and ' : null,
+      relay.info.privacy ? el('a', { href: relay.info.privacy, target: '_blank', rel: 'noopener noreferrer' }, 'privacy notice') : null,
+      relay.info.termsVersion ? ' (version ' + relay.info.termsVersion + (relay.info.termsDate ? ', ' + relay.info.termsDate : '') + ').' : '.') : null;
     parts.push(el('p', {}, relay.session ? 'Connected to ' + name + ' (' + where + ').' : 'Set up on ' + name + ' (' + where + '). Press Connect to open today\'s session.'),
+      standing ? el('p', { 'data-relay': 'standing' }, standing) : null, pages,
       relayLoadText() ? el('p', { class: 'dim' }, relayLoadText()) : null,
       relayMailText() ? el('p', { class: 'dim' }, relayMailText()) : null,
       notices.length ? el('div', { class: 'relay-notices' }, el('h3', {}, 'From the relay'), el('ul', {}, ...notices.map(t => el('li', {}, t)))) : null,

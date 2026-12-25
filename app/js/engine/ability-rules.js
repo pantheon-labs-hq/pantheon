@@ -1059,14 +1059,25 @@
   };
   // Peacemaker (page): 50 x (1 + 150% x min(bursts, 20) / 20) x (1 + innate bonus x Strength + damage mods) x (1 + elemental
   // mods); the focus ring narrows to atan(sqrt(Range) x tan 15°).
+  // (2026-12-22) The ramp, one rule for the ability card and the Regulators as a weapon (PantheonAbilities.exaltedWeapon's
+  // ramp option): x(1 + the page's "ramp up damage bonus" x min(bursts, 20) / 20), apart from the mods. The owner's field
+  // tests (2026-12-21) settled it: x1.075 at the first burst, x2.5 at full (242 to 563 with no mods, 375 to 872 with a
+  // maxed Hornet Strike: 2.33 both times).
+  const peacemakerRamp = (ability, bursts) => {
+    const s = ((ability && ability.stats) || []).find(x => /ramp up damage bonus/i.test(x.label || ''));
+    const v = s ? A.valueAt(s, 0) : NaN;
+    return Number.isFinite(v) ? 1 + v * pct * Math.min(Math.max(0, Number(bursts) || 0), 20) / 20 : NaN;
+  };
   R.Peacemaker = {
+    ramp: peacemakerRamp, rampBursts: 20, rampWords: 'its damage ramps up over 20 bursts of firing, up to x2.5 (+150%), apart from the mods',
+    fireRateRamp: 'Its fire rate also ramps up while firing (from about 25% to the full rate over 3.5 s, the Peacemaker page); the wiki\'s tables give no numbers for it, so the full rate is shown.',
     conditions: [
       { key: 'burst', label: 'Burst number', unit: '', min: 1, max: 100, step: 1, default: 20 },
       { key: 'mods', label: 'Base-damage mods (Hornet Strike)', unit: '%', min: 0, max: 1000, step: 5, default: 0 },
       { key: 'elemental', label: 'Elemental mods', unit: '%', min: 0, max: 1000, step: 5, default: 0 }
     ],
     rows: ctx => {
-      const c = ctx.cond, ramp = 1 + ctx.base(/ramp up damage bonus/) * pct * Math.min(c.burst, 20) / 20;
+      const c = ctx.cond, ramp = peacemakerRamp(ctx.ability, c.burst);
       const fov = Math.atan(Math.sqrt(Math.max(0, ctx.R)) * Math.tan(ctx.base(/minimum FoV/) * Math.PI / 180)) * 180 / Math.PI;
       return [
         { label: 'Damage per shot on burst ' + c.burst, value: ctx.base(/^base damage$/) * ramp * (1 + ctx.base(/base damage bonus/) * pct * ctx.S + c.mods * pct) * (1 + c.elemental * pct), unit: '', damageTypes: ['Impact', 'Puncture', 'Slash'],

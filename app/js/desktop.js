@@ -675,6 +675,7 @@ function deskWatch() {
   deskToDoDraw();
   try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', deskOpenYear); } catch (e) { }
   try { if (typeof deCheckLine === 'function' && deCheckLine(true) && deCheckState.report) deskNotify('decheck-' + deCheckState.report.at, deCheckLine(true).textContent, 'hermes'); } catch (e) { }
+  try { if (typeof settingsNote === 'string' && settingsNote) deskNotify('settings-note', settingsNote, 'settings'); } catch (e) { }   // (2026-12-23) settings.json mended
   try { if (typeof appUpdateAvailable === 'function' && appUpdateAvailable()) deskNotify('update-' + appUpdate.latest, 'Pantheon ' + appUpdate.latest + ' is available.', 'settings'); } catch (e) { }
 }
 

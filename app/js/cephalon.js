@@ -428,6 +428,7 @@ function cephalonProblemWords(p) {
   if (/stopped/.test(p)) return 'Stopped.';
   if (/HTTP 409/.test(p)) return 'The AI is still busy with the last question. Try again in a moment.';
   if (/HTTP 403/.test(p)) return 'The local AI is switched off in Settings.';
+  if (/HTTP 42[24]/.test(p) && typeof PantheonCephalon !== 'undefined') return PantheonCephalon.trouble({ ok: false, problem: p }, null);
   if (/HTTP 507/.test(p)) return 'Not asked: your graphics card does not have enough free memory for the model right now (the game or another program is using it), and a model that does not fit stops answering. Close something and ask again. To try anyway, ask the same question again within two minutes.';
   if (typeof PantheonCephalon !== 'undefined') { const t = PantheonCephalon.trouble({ ok: false, problem: p, model: userSettings.cephalonModel }, null); if (t) return t; }
   return 'The question could not be answered (' + p + ').';

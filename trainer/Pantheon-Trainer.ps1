@@ -1,6 +1,6 @@
 # Pantheon trainer window (workshop R133). Windows PowerShell 5.1, STA. Start it with Start-Trainer.cmd.
 # Press Start recording, play Warframe (the Simulacrum is ideal), press Stop. While recording, it looks at the Warframe window
-# a few times a second, only while that window is in front, reads the enemy health bar, and saves frames and a log
+# a few times a second (its own picture, also when it is behind other windows), reads the enemy health bar, and saves frames and a log
 # to %LOCALAPPDATA%\Pantheon\trainer\<session>\ (the owner allowed the trainer to save screenshots, 2026-11-21).
 # It tells the player what it still needs (trainer\curriculum.json), what it sees them doing, and their progress.
 # It never clicks, presses keys, hooks or reads the game's memory, and never captures another window.
@@ -84,7 +84,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="5*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="4*"/></Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
-        <Button x:Name="StartStop" Content="Start recording" ToolTip="Starts reading the Warframe window while it is in front; press again to stop and save" FontSize="18" FontWeight="SemiBold" Height="52" Background="#D9A336" Foreground="#14121F" BorderBrush="#F0C060" Cursor="Hand"/>
+        <Button x:Name="StartStop" Content="Start recording" ToolTip="Starts reading the Warframe window, in front or behind other windows; press again to stop and save" FontSize="18" FontWeight="SemiBold" Height="52" Background="#D9A336" Foreground="#14121F" BorderBrush="#F0C060" Cursor="Hand"/>
         <Border x:Name="AfterCard" Style="{StaticResource Card}" Margin="0,14,0,0" BorderBrush="#7FC97F" Visibility="Collapsed">
           <StackPanel>
             <TextBlock Style="{StaticResource Label}" Text="THE RECORDING YOU JUST MADE"/>
@@ -498,7 +498,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     <DockPanel Margin="22,12,22,18">
       <StackPanel DockPanel.Dock="Top">
         <TextBlock Text="LABELLED SNAPSHOTS" FontSize="20" FontWeight="SemiBold" Foreground="#D9A336"/>
-        <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,0" Text="One whole screenshot of a menu, taken on purpose and labelled as it is taken. Say what the picture will show, press Watch for the key, open that screen in Warframe and press the key. While watching, the trainer asks Windows whether that key is down; it takes the picture only when Warframe is the window in front, and sends nothing to the game. Then check the fields: correct what was read, drag on the picture to mark anything missed."/>
+        <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,0" Text="One whole screenshot of a menu, taken on purpose and labelled as it is taken. Say what the picture will show, press Watch for the key, open that screen in Warframe and press the key. While watching, the trainer asks Windows whether that key is down; the key counts only while Warframe is the window in front, the picture is of the game's own window, and nothing is sent to the game. Then check the fields: correct what was read, drag on the picture to mark anything missed."/>
         <Border Style="{StaticResource Card}" Margin="0,10,0,0">
           <StackPanel>
             <TextBlock Style="{StaticResource Label}" Text="NEXT PICTURE NEEDED"/>
@@ -727,7 +727,7 @@ $window.Dispatcher.add_UnhandledException({
     try { [System.IO.File]::AppendAllText((Join-Path $root 'errors.log'), ('{0}  {1}{2}{3}{2}' -f (Get-Date -Format s), $msg, [Environment]::NewLine, $e.Exception.ToString())) } catch { }
     [void][Windows.MessageBox]::Show(('Something went wrong, but your answers so far are saved:' + [Environment]::NewLine + $msg + [Environment]::NewLine + [Environment]::NewLine + 'Details are in errors.log in the trainer folder.'), 'Pantheon trainer', 'OK', 'Warning')
 })
-$ui.Footer.Text = 'Looks only at the Warframe window, only while it is in front. Never clicks, presses keys or reads the game''s memory; while recording it only checks whether E, Q, Esc or a mouse button is down (to start a burst). Saves to ' + $root + ' and sends nothing anywhere.'
+$ui.Footer.Text = 'Looks only at the Warframe window (its own picture, also when it is behind other windows; never the screen). Never clicks, presses keys or reads the game''s memory; while recording, and only while the game is in front, it only checks whether E, Q, Esc or a mouse button is down (to start a burst). Saves to ' + $root + ' and sends nothing anywhere.'
 # A notice when the trainer's files change while it is open (an update): the open window still runs the old version.
 $script:codeFiles = @{}
 foreach ($f in @((Join-Path $PSScriptRoot 'Pantheon-Trainer.ps1'), (Join-Path $PSScriptRoot 'Pantheon.Trainer.psm1'), (Join-Path (Split-Path $PSScriptRoot -Parent) 'helper\PantheonVision.cs'))) { if (Test-Path -LiteralPath $f) { $script:codeFiles[$f] = (Get-Item -LiteralPath $f).LastWriteTimeUtc } }
@@ -2551,8 +2551,8 @@ $ui.Tabs.add_SelectionChanged({ param($sender, $e) if ($e.OriginalSource -eq $ui
 # ---------- Snapshots (docs/planning/16-labelled-snapshots.md) ----------
 # One whole screenshot of a menu, labelled as it is taken (menu, layout, picks, display settings), then audited at
 # once: the reader's fields are corrected and missed ones are marked by dragging on the picture. The key is read by
-# asking Windows whether it is down (Vision.KeyDown) while "Watch for the key" is on; a picture is taken only when
-# Warframe is the window in front. Nothing is sent to the game.
+# asking Windows whether it is down (Vision.KeyDown) while "Watch for the key" is on, and counts only while Warframe is
+# the window in front; the picture is the game window's own (PrintWindow). Nothing is sent to the game.
 if (-not ('PantheonTrainer.SnapField' -as [type])) {
     Add-Type -ReferencedAssemblies WindowsBase, PresentationCore, PresentationFramework, System.Xaml -TypeDefinition @'
 namespace PantheonTrainer {
@@ -2947,13 +2947,13 @@ $ui.SnapPicture.add_MouseLeftButtonUp({
     } else { Add-SnapField $x0 $y0 $w $h }
 })
 function Invoke-SnapCapture([System.Drawing.Bitmap]$Bitmap = $null) {
-    # Takes one snapshot with the label shown: of the Warframe window if it is in front (never another window), or of
+    # Takes one snapshot with the label shown: of the Warframe window's own picture (never another window), or of
     # the picture given (developer check).
     $screen = [string]$ui.SnapScreen.SelectedItem; $layout = [string]$ui.SnapLayout.SelectedItem
     if (-not $screen -or -not $layout) { $ui.SnapStatus.Foreground = $gold; $ui.SnapStatus.Text = 'Pick a menu and a layout first.'; return }
     if (-not $Bitmap) {
-        $wf = [Pantheon.Vision]::WarframeInFront()
-        if ($wf -eq [IntPtr]::Zero) { $ui.SnapStatus.Foreground = $gold; $ui.SnapStatus.Text = 'Key seen at {0:HH:mm:ss}, but Warframe is not the window in front: nothing taken.' -f (Get-Date); return }
+        $wf = [Pantheon.Vision]::WarframeWindow()
+        if ($wf -eq [IntPtr]::Zero) { $ui.SnapStatus.Foreground = $gold; $ui.SnapStatus.Text = 'Key seen at {0:HH:mm:ss}, but the Warframe window was not found (closed or minimised): nothing taken.' -f (Get-Date); return }
         $Bitmap = [Pantheon.Vision]::CaptureWindow($wf)
         if (-not $Bitmap) { $ui.SnapStatus.Foreground = $gold; $ui.SnapStatus.Text = 'The Warframe window could not be copied: nothing taken.'; return }
         try { [System.Media.SystemSounds]::Asterisk.Play() } catch { }
@@ -2976,7 +2976,8 @@ $snapTimer.add_Tick({
     try {
         $k = @($script:snapPlan.keys | Where-Object { $_.name -eq [string]$ui.SnapKey.SelectedItem }) | Select-Object -First 1
         if (-not $k) { return }
-        $down = [Pantheon.Vision]::KeyDown([int]$k.code)
+        # (2026-12-23) The key counts only while the game is in front: a key is seen in every program.
+        $down = [Pantheon.Vision]::GameInFront() -and [Pantheon.Vision]::KeyDown([int]$k.code)
         # One picture per press: the key has to come up before the next.
         if ($down -and -not $script:snapKeyWas) { $script:snapKeyWas = $true; Invoke-SnapCapture }
         $script:snapKeyWas = $down
@@ -3240,7 +3241,7 @@ $timer.add_Tick({
     try {
         $timeUp = Update-Timed
         if ($ctl.Error) { $ui.State.Text = 'Problem: ' + $ctl.Error }
-        elseif ($ctl.Status -eq 'away') { $ui.State.Text = 'Recording: waiting for Warframe'; $ui.Now.Text = 'Warframe is not the window in front. Switch to the game; nothing is read meanwhile.' }
+        elseif ($ctl.Status -eq 'away') { $ui.State.Text = 'Recording: waiting for Warframe'; $ui.Now.Text = 'No Warframe window (closed or minimised); nothing is read meanwhile.' }
         elseif ($ctl.Status -eq 'notready') { $ui.State.Text = 'Recording: Warframe window not ready' }
         elseif ($ctl.Status -in 'recording', 'burst') {
             $b = if ($s.Contains('Burst')) { $s.Burst } else { $null }

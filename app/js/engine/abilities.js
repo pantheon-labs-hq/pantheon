@@ -803,14 +803,20 @@
     }
     const ab = exaltedAbility(table, name), rows = exaltedRows(wikiW, { strength: S }, ab, opt.rank);
     const ai = Math.max(0, Math.min(rows.length - 1, Math.round(Number(opt.attack) || 0))), main = rows[ai], src = wikiW.attacks[ai];
-    const k = main.total > 0 ? main.withStrength / main.total : 1;
+    // (2026-12-21, B1) Peacemaker's base damage bonus ('bonus') adds beside the damage mods, not on the base: the owner's
+    // in-game check (Regulators at 100% Strength, Madurai off): no mods, Total 125; a maxed Hornet Strike, Total 235 =
+    // 50 x (1 + 1.5 + 2.2), not 50 x 2.5 x 3.2 = 400 (as the Peacemaker page's formula). So the weapon keeps its listed
+    // base and carries the bonus x Strength as innateDamage, which PantheonWeapon adds to its damage mods.
+    const additive = !!(main.follows && main.follows.kind === 'bonus' && main.listed > 0);
+    const innateDamage = additive ? main.withStrength / main.listed - 1 : 0;
+    const k = additive ? main.listed / main.total : main.total > 0 ? main.withStrength / main.total : 1;
     const dmg = EX_TYPES.map(t => ((Number(main.damage[t]) || 0) + (t === 'True' ? Number(main.damage.Finisher) || 0 : 0)) * k);
     const total = dmg.reduce((a, b) => a + b, 0);
     const pick = (v, fallback) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fallback);
     const word = (/\b(Prime|Umbra)\b/.exec(name) || [])[1];
     const top = main.follows ? main.follows.values.length - 1 : null;
     const weapon = Object.assign({}, e || {}, { name, uniqueName: id, productCategory: category,
-      damagePerShot: dmg, totalDamage: total,
+      damagePerShot: dmg, totalDamage: total, innateDamage: additive ? innateDamage : undefined,
       criticalChance: pick(src.critChance, e ? e.criticalChance : 0), criticalMultiplier: pick(src.critMultiplier, e ? e.criticalMultiplier : 1),
       procChance: pick(src.statusChance, e ? e.procChance : 0), fireRate: pick(src.fireRate, e ? e.fireRate : 1), multishot: pick(src.multishot, (e && e.multishot) || 1),
       exalted: { frame: ab ? ab.frame + (word ? ' ' + word : '') : '', ability: ab ? ab.name : null, rank: top == null ? null : Math.max(0, Math.min(top, opt.rank == null ? top : Math.round(Number(opt.rank) || 0))),
@@ -820,12 +826,28 @@
     const deTotal = e ? Number(e.totalDamage) || 0 : 0;
     const keptOut = (EXALTED_UNAFFECTED[String(name).replace(/ Prime$/, '')] || {})[main.name];
     if (keptOut) { weapon.unaffected = keptOut.stats.slice(); weapon.exalted.unaffected = keptOut.words; }
+    // (2026-12-22) A weapon whose ability ramps its damage while firing (Peacemaker's Regulators: RULES.Peacemaker.ramp,
+    // the same rule as the ability card): opt.ramp 'first' (the first burst) or 'full' (the full ramp) multiplies the
+    // damage apart from the mods (weapon.rampFactor, read by PantheonWeapon); none, the stats screen's number.
+    const rule = ab ? RULES[ab.name] : null, rampable = !!(rule && typeof rule.ramp === 'function' && ai === 0);
+    let rampSource = null;
+    if (rampable) {
+      weapon.exalted.rampable = true; weapon.exalted.fireRateRamp = rule.fireRateRamp || '';
+      const kind = opt.ramp === 'first' || opt.ramp === 'full' ? opt.ramp : null;
+      const bursts = kind === 'full' ? rule.rampBursts : 1, factor = kind ? rule.ramp(ab, bursts) : NaN;
+      if (kind && Number.isFinite(factor) && factor > 0) {
+        weapon.rampFactor = factor;
+        weapon.exalted.ramp = { kind, bursts, factor, words: rule.rampWords };
+        rampSource = { kind: 'rule', what: (kind === 'full' ? 'at the full ramp (' + bursts + ' bursts)' : 'at the first burst') + ': x' + (Math.round(factor * 1000) / 1000) + ', ' + rule.rampWords, page: ab.page || ab.name };
+      } else weapon.exalted.ramp = null;
+    }
     if (category === 'Melee' && deTotal > 0) for (const f of ['slamAttack', 'slamRadialDamage', 'slideAttack', 'heavyAttackDamage', 'heavySlamAttack', 'heavySlamRadialDamage']) if (Number(e[f]) > 0) weapon[f] = Number(e[f]) * total / deTotal;
-    const how = !main.follows ? 'its listed damage times Ability Strength' : main.follows.kind === 'bonus' ? 'its base damage times (1 + the ability\'s damage bonus times Ability Strength)'
+    const how = !main.follows ? 'its listed damage times Ability Strength' : main.follows.kind === 'bonus' ? 'its base damage, with the ability\'s damage bonus times Ability Strength added to the damage mods (base x (1 + bonus x Strength + mods): the in-game stats screen, 2026-12-21)'
       : main.follows.kind === 'multiply' ? 'its base damage times the ability\'s damage multiplier, times Ability Strength' : 'the ability\'s damage at its rank, times Ability Strength';
     const sources = [{ kind: 'wiki', what: name + '\'s ' + main.name + ': ' + (+main.total.toFixed(2)) + ' damage at the ability\'s ' + (opt.rank == null ? 'top rank' : 'rank ' + weapon.exalted.rank), page: 'Module:Weapons/data' },
       { kind: 'rule', what: 'damage with Ability Strength: ' + how, page: ab ? ab.page || ab.name : name }];
     if (keptOut) sources.push({ kind: 'wiki', what: name + '\'s ' + main.name + ' ' + keptOut.words, page: keptOut.page });
+    if (rampSource) sources.push(rampSource);
     if (rows.length > 1) sources.push({ kind: 'judgement', what: 'only ' + name + '\'s ' + main.name + ' is counted (' + (rows.length - 1) + ' other attack' + (rows.length === 2 ? '' : 's') + ' not: ' + rows.filter((r, i) => i !== ai).map(r => r.name).join(', ') + ')' });
     return { weapon, rows, sources };
   }

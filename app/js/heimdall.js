@@ -143,6 +143,20 @@ function heimdallKeyed(node, key) { node.heimdallKey = String(key); return node;
 // and the chance of at least one. Companions and mounts are counted apart. Bosses come from the boss list by name.
 function heimdallPct(p) { return p >= 99.5 && p < 100 ? '>99%' : p >= 10 ? p.toFixed(0) + '%' : p >= 1 ? p.toFixed(1) + '%' : p >= 0.1 ? p.toFixed(2) + '%' : p.toFixed(3) + '%'; }
 // (2026-12-12) Kuva siphons in a Kuva Survival: started, finished, destroyed, running now.
+// (2026-12-23) An Archimedea chain's mission: "Mission 2 of 3: Mirror Defense, Elite. Deviation: Eroding Senses. Risks:
+// ...", the mode and the names from PantheonArchimedea. Elite or Normal only when the helper's reader could tell; else
+// nothing is said of it.
+function heimdallArchimedeaLine(a) {
+  const ar = a && a.archimedea;
+  if (!ar || !ar.n) return null;
+  const P = typeof PantheonArchimedea !== 'undefined' ? PantheonArchimedea : null;
+  const mode = P && a.missionType ? P.modeName(ar.kind, a.missionType).name : '';
+  const level = ar.elite === true ? 'Elite' : ar.elite === false ? 'Normal' : '';
+  const name = c => (P ? P.condition(c).name : c);
+  return 'Mission ' + ar.n + ' of ' + (ar.of || 3) + (mode || level ? ': ' + [mode, level].filter(Boolean).join(', ') : '') +
+    (ar.deviation ? '. Deviation: ' + name(ar.deviation) : '') + ((ar.risks || []).length ? '. Risks: ' + ar.risks.map(name).join(', ') : '');
+}
+
 function heimdallSiphons(s, health) {
   // health (live only): the running siphons' health read from the objective panel, oldest first.
   const run = Math.max(0, s.started - s.done - s.lost);
@@ -576,6 +590,7 @@ function heimdallActivityCards(a, now, live) {
       pn.conduitTime ? timed(onScreen) : onScreen(now),
       a.focus ?'Focus from orbs: ' + Number(a.focus).toLocaleString() : null,
       a.faction || a.enemyLevels ? (a.faction ? a.faction + ' enemies' : 'Enemies') + (a.enemyLevels ? ', level ' + a.enemyLevels.min + (a.enemyLevels.max !== a.enemyLevels.min ? '–' + a.enemyLevels.max : '') : '') : null,
+      heimdallArchimedeaLine(a),
       a.syndicate ? 'A ' + a.syndicate.name + ' mission' + (a.syndicate.bonus ? ': ' + Number(a.syndicate.bonus).toLocaleString() + ' standing on success' : '') + (a.syndicate.rank ? ' (asks for rank ' + a.syndicate.rank + ')' : '') : null,
       a.standing ? 'Standing so far: ' + Number(a.standing).toLocaleString() + (a.standingAt ? ' (at ' + heimdallClock(a.standingAt) + ')' : '') : null,
       a.gruzzlings ? a.gruzzlings + (a.gruzzlings === 1 ? ' Gruzzling' : ' Gruzzlings') : null,
@@ -774,12 +789,20 @@ function renderHeimdall() {
     box.addEventListener('change', async () => { await saveSettings({ liveTrailBand: box.checked ? 'on' : 'off' }); });
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Show the ground covered this mission')), el('p', { class: 'dim' }, 'A faint white band under the line over all the ground you covered in the mission.'));
   };
+  // (2026-12-22) Vendor prices read from the confirm panel: off unless turned on (on only when the setting says on).
+  const vendorPrices = () => {
+    const box = el('input', { type: 'checkbox', role: 'switch' });
+    box.checked = userSettings.liveVendorPrices === 'on';
+    box.addEventListener('change', async () => { await saveSettings({ liveVendorPrices: box.checked ? 'on' : 'off' }); });
+    return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Read vendor prices from the screen')), el('p', { class: 'dim' }, 'At a vendor whose prices change (rotating wares, weekly prices), the price shows only on a ware\'s confirm panel. With this on, while a vendor screen is up, Pantheon looks at the middle of the game\'s window a few times a second (its own picture, also when the game is behind other windows) and reads each confirm panel that comes up once: the ware and its cost in each currency (never what you own). The confirm panel is part of buying: Pantheon never asks you to open one. The picture is read and thrown away at once. The prices show in Ebisu, Shops. Pantheon only reads the screen: it never clicks, and never asks you to open a panel.'));
+  };
   parts.push(el('h2', {}, 'Beside the log'),
-    sw('liveOverlay', 'Alerts over the game', 'Short notes over the game when a teammate goes down, something you defend gets low, or a teammate finds reactant faster; rings at the left edge with the chance of a boss and of Black Rain (their alerts slide out of them); a health ring on each Kuva siphon; life support\'s time left. Clicks go through them. Shown in borderless or windowed mode, not in exclusive full screen.'),
+    sw('liveOverlay', 'Alerts over the game', 'Short notes over the game when a teammate goes down, something you defend gets low, or a teammate finds reactant faster; rings at the left edge with the chance of a boss and of Black Rain (their alerts slide out of them); a health ring on each Kuva siphon; life support\'s time left. Clicks go through them. They stay over the game\'s window also while you are in another program, and hide while the game is minimised. Shown in borderless or windowed mode, not in exclusive full screen.'),
     sw('liveTrail', 'Movement trail on the map', 'While you play a mission with the map shown (the overlay or the corner map), a line over it shows where you went in the last 10 seconds. Pantheon finds your place by looking at the map a few times a second; the pictures are read and thrown away at once, and the trail is kept only while this is on. Needs "Alerts over the game" and "Read the game\'s screen" on too.'),
     trailColour(),
     trailBand(),
-    sw('liveScreen', 'Read the game\'s screen', 'While Warframe is in front, Pantheon looks at a boss\'s health bar, the mission panel\'s numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.'));
+    vendorPrices(),
+    sw('liveScreen', 'Read the game\'s screen', 'While Warframe runs, in front or behind other windows (its own window only, never the screen), Pantheon looks at a boss\'s health bar, the mission panel\'s numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.'));
   return parts;
 }
 

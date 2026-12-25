@@ -35,4 +35,16 @@
     return /did not answer/.test(t('no answer')) && /does not have qwen2\.5:7b/.test(t('not found')) && /longer than three minutes/.test(t('timeout')) && /answered with nothing/.test(t('empty'))
       && /too little free memory/.test(t('status 500')) && /8 GB/.test(t('something else')) && C.trouble({ ok: true }, on({})) === '' && C.trouble({ running: true }, on({})) === '' && C.trouble(null) === '';
   });
+  T('local AI (2026-12-23): Ollama\'s cloud models are never offered: one named :cloud or -cloud, or marked cloud by the helper, is left out of the models to choose; one chosen before is not chosen and is named with the plain sentence; a refusal (cloud, or not checked) reads the same', () => {
+    const models = [chat('qwen2.5:7b'), chat('made-up:120b-cloud'), Object.assign(chat('made-up:cloud'), { chat: false, cloud: true }), Object.assign(chat('quiet:7b'), { chat: false, cloud: true })];
+    const saved = C.advise(on({ models, model: 'quiet:7b' })), byName = C.advise(on({ models, model: 'made-up:120b-cloud' })), fine = C.advise(on({ models, model: 'qwen2.5:7b' }));
+    const step = a => a.steps.filter(s => s.id === 'choose')[0].text;
+    return saved.state === 'choose' && saved.chosen === '' && saved.chosenCloud === true && step(saved).indexOf('quiet:7b: ' + C.CLOUD) === 0
+      && byName.chosen === '' && byName.chosenCloud === true && fine.chosen === 'qwen2.5:7b' && fine.chosenCloud === false
+      && saved.cloud.join() === 'made-up:120b-cloud,made-up:cloud,quiet:7b' && saved.unchecked.length === 0
+      && C.advise(on({ models: [chat('qwen2.5:7b'), Object.assign(chat('stub:1b'), { chat: false, unchecked: true })] })).unchecked.join() === 'stub:1b'
+      && C.CLOUD === 'This model runs on Ollama\'s servers, not on your PC, so Pantheon doesn\'t use it.'
+      && C.trouble({ ok: false, problem: 'cloud', model: 'quiet:7b' }, null) === C.CLOUD && C.trouble({ ok: false, problem: 'HTTP 422' }, null) === C.CLOUD
+      && C.trouble({ ok: false, problem: 'HTTP 424' }, null) === C.UNCHECKED && C.isCloud('a:CLOUD') && !C.isCloud('cloudy:7b') && !C.isCloud('qwen2.5:7b');
+  });
 })(window.PantheonTest);

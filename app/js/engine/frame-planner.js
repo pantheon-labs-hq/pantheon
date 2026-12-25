@@ -204,9 +204,12 @@
     // c.weaponCoded (wiki.weaponCoded): the switched-on ability buffs that reach ability damage (Roar ...) count in the
     // ability damage measure; kept apart by which are on and how much.
     const dmgKey = Array.isArray(c.damageBuffs) ? c.damageBuffs.filter(x => x && x.on !== false).map(x => (x.id || x.ability) + ':' + x.amount + ':' + (x.point || '')).join(',') : '';
-    const kit = kept(c, 'kit', [statKey, up.runsOn, up.ratio, (up.needs || []).map(x => x.name + ':' + x.how + ':' + x.duration + ':' + x.cost).join(','), squad ? 1 : 0, JSON.stringify(R), dmgKey].join('|'),
+    // (2026-12-20, ability crits) c.critArcanes ([{ name, rank, on }], Arcane Avenger counted active): weapon-damage
+    // abilities' hits count their critical hits (PantheonAbilityMeasures.forKit); kept apart by which are on.
+    const critKey = Array.isArray(c.critArcanes) ? c.critArcanes.filter(x => x && x.on).map(x => x.name + ':' + x.rank).join(',') : '';
+    const kit = kept(c, 'kit', [statKey, up.runsOn, up.ratio, (up.needs || []).map(x => x.name + ':' + x.how + ':' + x.duration + ':' + x.cost).join(','), squad ? 1 : 0, JSON.stringify(R), dmgKey, critKey, c.weaponCoded ? 1 : 0].join('|'),
       () => AM().forKit({ table: c.table, frame: c.frame, abilityStats: ab.stats, byKey: ab.byKey, helminth: b.helminth, uptime: up, entries: c.entries, squad, rates: R,
-        damageBuffs: dmgKey ? c.damageBuffs : null, weaponCoded: c.weaponCoded || null }));
+        damageBuffs: dmgKey ? c.damageBuffs : null, weaponCoded: c.weaponCoded || null, critArcanes: critKey ? c.critArcanes : null }));
     for (const s of SPOKES.slice(1)) measures[s] = { parts: {} };
     for (const [label, s] of Object.entries(kit.spokes || {})) {
       const key = SPOKE_OF[label];

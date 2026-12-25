@@ -64,9 +64,24 @@
       ok: true, name: String(o.name || 'Pantheon relay').slice(0, 60), relay: String(o.relay || ''), api: 1, host: o.host.toLowerCase(),
       speaks: Array.isArray(o.speaks) ? o.speaks.map(String) : [], load: Number(o.load) || 0, pollMinutes: Number.isFinite(o.pollMinutes) ? o.pollMinutes : 5,
       logKey: typeof o.logKey === 'string' ? o.logKey : null, moved: moved || null, public: o.public === true,
-      admins: Array.isArray(o.admins) ? o.admins.map(String) : [], contact: typeof o.contact === 'string' ? o.contact : '', terms: typeof o.terms === 'string' ? o.terms : null,
+      admins: Array.isArray(o.admins) ? o.admins.map(String) : [], contact: typeof o.contact === 'string' ? o.contact : '',
+      // (Moderation, 2026-12-22) The relay's terms and privacy pages, once published: https addresses only.
+      terms: pageUrl(o.terms), privacy: pageUrl(o.privacy), termsVersion: Number.isSafeInteger(o.termsVersion) && o.termsVersion > 0 ? o.termsVersion : null,
+      termsDate: typeof o.termsDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.termsDate) ? o.termsDate : null,
       limits: o.limits && typeof o.limits === 'object' ? o.limits : {}
     };
+  }
+
+  const pageUrl = v => { if (typeof v !== 'string') return null; try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password ? u.href : null; } catch (e) { return null; } };
+
+  // (Moderation, 2026-12-22) The identity's standing on the relay (GET /v1/me: standing, standingUntil), in words.
+  function standingText(me) {
+    const s = me && me.standing, until = Number(me && me.standingUntil) > 0 ? global.PantheonFormat.when(Number(me.standingUntil)) : '';
+    if (s === 'good') return 'Your standing on the relay: good.';
+    if (s === 'warned') return 'Your standing on the relay: warned' + (until ? ' until ' + until : '') + '. Nothing is limited; the moderator\'s notice is under "From the relay".';
+    if (s === 'limited') return 'Your standing on the relay: limited' + (until ? ' until ' + until : '') + '. Your friend requests wait in the "Filtered" list of the players you send them to.';
+    if (s === 'banned') return 'Your standing on the relay: banned' + (until ? ' until ' + until : ' for good') + '. This identity cannot send, share or be found by name.';
+    return null;
   }
 
   // ---- the transparency log ----
@@ -197,7 +212,7 @@
     catch (e) { throw new Error('The keys from the other PC do not open: the link was not this one.'); }
     return JSON.parse(new TextDecoder().decode(plain));
   }
-  const api = { SKEW_MS, DEFAULT_URL, DEVICE_SIGNED, cleanUrl, hostOf, authBytes, deviceHeader, adminHeader, needsDevice, readInfo, entryHash, headBytes, checkHead, extend, ownEntry, pollDelayMs, noticeText,
+  const api = { SKEW_MS, DEFAULT_URL, DEVICE_SIGNED, cleanUrl, hostOf, authBytes, deviceHeader, adminHeader, needsDevice, readInfo, entryHash, headBytes, checkHead, extend, ownEntry, pollDelayMs, noticeText, standingText,
     LINK_MS, linkOffer, readLink, linkBoxId, linkCode, linkKey, linkSeal, linkOpen };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonRelay = api;

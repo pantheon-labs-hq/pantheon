@@ -1,6 +1,8 @@
 // Pantheon screen reading for the trainer and live mode (workshop R133), compiled at run time (Add-Type).
-// Owner's rules: capture the Warframe window only, while it is the window in front; no clicks, keys, hooks or
-// reading the game's memory. This file only finds the window, copies its pixels from the screen, and looks
+// Owner's rules: capture the Warframe window only (2026-12-23: in front or behind other windows, its own picture by
+// PrintWindow, never the screen, so never another program); no clicks, keys, hooks or reading the game's memory. Keys
+// are only asked about (GetAsyncKeyState), and only while the game is in front. This file only finds the window, has
+// it draw its own picture, and looks
 // for the enemy's health bar in those pixels; and (Chime) hears what the PC plays, as any recorder may. It never
 // sends anything anywhere.
 using System;
@@ -118,7 +120,8 @@ namespace Pantheon
     // Smart recording (owner, 2026-11-21): frames are captured all the time into a short buffer; a key press the owner
     // chose (E, Q, Esc, mouse buttons) starts a burst: the last BufferMs of frames and the next BurstMs at a higher rate
     // are saved, skipping near-duplicates. Keys are read by asking Windows whether they are down (GetAsyncKeyState):
-    // nothing is installed or hooked and nothing touches the game; only these keys, only while Warframe is in front, and
+    // nothing is installed or hooked and nothing touches the game; only these keys, only while Warframe is in front
+    // (frames also while it is behind other windows: its own picture, PrintWindow, 2026-12-23), and
     // only "a burst started, by which key" is kept. Its own thread; the trainer takes the newest frame to read it.
     public class SmartCapture : IDisposable
     {
@@ -165,11 +168,16 @@ namespace Pantheon
             while (!stop)
             {
                 long now = Now();
-                IntPtr w = Vision.WarframeInFront();
+                IntPtr w = Vision.WarframeWindow();
                 if (w == IntPtr.Zero) { Status = "away"; for (int i = 0; i < down.Length; i++) down[i] = false; System.Threading.Thread.Sleep(150); continue; }
                 string trig = null;
+                // (2026-12-23) Frames go on with the game behind other windows, but keys count only while the game is in
+                // front: GetAsyncKeyState sees every key pressed in any program, so with the game behind it would react
+                // to what the player types elsewhere.
+                bool front = Vision.GameInFront();
                 for (int i = 0; i < KeyCodes.Length; i++)
                 {
+                    if (!front) { GetAsyncKeyState(KeyCodes[i]); down[i] = false; continue; }   // the "pressed since" bit read away, unused
                     short st = GetAsyncKeyState(KeyCodes[i]);
                     bool d = (st & 0x8000) != 0, since = (st & 1) != 0;   // down now, or pressed since the last look
                     if ((d && !down[i]) || (since && !d)) { if (trig == null) trig = KeyNames[i]; }
@@ -299,18 +307,6 @@ namespace Pantheon
             return game;
         }
 
-        // The Warframe window if it is the window in front, else IntPtr.Zero (so nothing else is ever captured).
-        public static IntPtr WarframeInFront()
-        {
-            IntPtr w = GetForegroundWindow();
-            if (w == IntPtr.Zero) return IntPtr.Zero;
-            uint pid;
-            GetWindowThreadProcessId(w, out pid);
-            var name = new System.Text.StringBuilder(256);
-            GetClassName(w, name, name.Capacity);
-            return FrontIsGame(w, pid, name.ToString()) ? w : IntPtr.Zero;
-        }
-
         // (s59) The window's picture area on the screen (for the overlay's toasts); empty when it cannot be had.
         public static Rectangle ClientArea(IntPtr window)
         {
@@ -321,18 +317,316 @@ namespace Pantheon
             return new Rectangle(p.X, p.Y, r.Right, r.Bottom);
         }
 
-        // A copy of the window's inside (no title bar), taken from the screen.
-        public static Bitmap CaptureWindow(IntPtr window)
+        // (2026-12-23, the owner: "users tab out from warframe a lot and they want their companion app to keep
+        // working") The game's own window is read, also when other windows are over it: found by its process and
+        // window class, never by which window is in front, and pictured with PrintWindow (PW_CLIENTONLY |
+        // PW_RENDERFULLCONTENT), which draws the game's window itself and nothing over it. The screen is never copied:
+        // with another program over the game that would read that program. No window, a hidden or minimised one, a
+        // hung one, a capture already running, or a black picture: no picture (null), counted in Skipped, and the look
+        // is skipped, never taken for "nothing there".
+        delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc f, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hWnd, IntPtr dc, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        const uint PW_CLIENTONLY = 1, PW_RENDERFULLCONTENT = 2;
+        static readonly IntPtr PerMonitorAwareV2 = new IntPtr(-4);
+        public static string GameClassPrefix = "WarframePublicEvolutionGfx";
+        // For the checks: a made-up window taken for the game's (it still goes through every check and PrintWindow).
+        public static IntPtr TestWindow = IntPtr.Zero;
+        static readonly object gameLock = new object();
+        static IntPtr gameWindow = IntPtr.Zero;
+        static long gameSearchedAt;
+        public static int GameSearchMs = 2000;    // how often a missing game window is searched for
+        public static int GameSearches;           // how often the windows were listed (for the checks)
+        public static int BusyWaitMs = 100;       // how long a capture waits for another one to end before it skips
+        static readonly object captureLock = new object();
+        public static int Captured, Skipped, SkippedNoWindow, SkippedMinimised, SkippedHung, SkippedBusy, SkippedFailed, SkippedBlack;
+        public static string LastSkip = "";
+
+        static bool IsGameWindow(IntPtr w)
         {
-            RECT r;
-            if (window == IntPtr.Zero || !GetClientRect(window, out r) || r.Right <= 0 || r.Bottom <= 0) return null;
-            POINT p = new POINT();
-            ClientToScreen(window, ref p);
-            Bitmap bmp = new Bitmap(r.Right, r.Bottom, PixelFormat.Format24bppRgb);
-            using (Graphics g = Graphics.FromImage(bmp)) g.CopyFromScreen(p.X, p.Y, 0, 0, new Size(r.Right, r.Bottom));
-            return bmp;
+            if (w == IntPtr.Zero || !IsWindow(w)) return false;
+            if (TestWindow != IntPtr.Zero) return w == TestWindow;
+            var name = new System.Text.StringBuilder(256);
+            GetClassName(w, name, name.Capacity);
+            if (!name.ToString().StartsWith(GameClassPrefix, StringComparison.Ordinal)) return false;
+            uint pid; GetWindowThreadProcessId(w, out pid);
+            return FrontIsGame(w, pid, name.ToString());   // the process's name, kept for this window as before
         }
 
+        // The game's window when it exists, is visible and is not minimised, else IntPtr.Zero. The handle is kept and
+        // checked again at each call (cheap: its class and process are asked, the name from the kept answer); when it is
+        // gone the windows are listed again, at most every GameSearchMs.
+        public static IntPtr WarframeWindow()
+        {
+            IntPtr w;
+            lock (gameLock)
+            {
+                if (TestWindow != IntPtr.Zero) gameWindow = TestWindow;
+                if (!IsGameWindow(gameWindow))
+                {
+                    gameWindow = IntPtr.Zero;
+                    long now = Stopwatch.GetTimestamp();
+                    if (gameSearchedAt != 0 && (now - gameSearchedAt) * 1000 / Stopwatch.Frequency < GameSearchMs) return IntPtr.Zero;
+                    gameSearchedAt = now; GameSearches++;
+                    IntPtr found = IntPtr.Zero;
+                    EnumWindows((h, l) => { if (IsWindowVisible(h) && IsGameWindow(h)) { found = h; return false; } return true; }, IntPtr.Zero);
+                    gameWindow = found;
+                }
+                w = gameWindow;
+            }
+            // No game window: the kept picture surface (CaptureWindow) is let go until the game is back.
+            if (w == IntPtr.Zero && surfaceDc != IntPtr.Zero && System.Threading.Monitor.TryEnter(captureLock))
+                try { FreeSurface(); } finally { System.Threading.Monitor.Exit(captureLock); }
+            if (w == IntPtr.Zero || !IsWindowVisible(w) || IsIconic(w)) return IntPtr.Zero;
+            return w;
+        }
+
+        // Whether the game's window is the one in front. Only for reading keys (GetAsyncKeyState sees every key the
+        // player presses, in any program): keys count only while the game is in front. Frames do not need it.
+        public static bool GameInFront()
+        {
+            IntPtr w = WarframeWindow();
+            return w != IntPtr.Zero && GetForegroundWindow() == w;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct BITMAPINFOHEADER { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant; }
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER bi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool PatBlt(IntPtr dc, int x, int y, int w, int h, int rop);
+        static IntPtr surfaceDc = IntPtr.Zero, surfaceBmp = IntPtr.Zero, surfaceOld = IntPtr.Zero, surfaceBits = IntPtr.Zero;
+        static int surfaceW, surfaceH;
+        static void MakeSurface(int w, int h)
+        {
+            var bi = new BITMAPINFOHEADER { biSize = Marshal.SizeOf(typeof(BITMAPINFOHEADER)), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+            IntPtr dc = CreateCompatibleDC(IntPtr.Zero), bits;
+            if (dc == IntPtr.Zero) return;
+            IntPtr bmp = CreateDIBSection(dc, ref bi, 0, out bits, IntPtr.Zero, 0);
+            if (bmp == IntPtr.Zero || bits == IntPtr.Zero) { DeleteDC(dc); return; }
+            surfaceOld = SelectObject(dc, bmp); surfaceDc = dc; surfaceBmp = bmp; surfaceBits = bits; surfaceW = w; surfaceH = h;
+        }
+        static void FreeSurface()
+        {
+            if (surfaceDc != IntPtr.Zero) { SelectObject(surfaceDc, surfaceOld); DeleteDC(surfaceDc); }
+            if (surfaceBmp != IntPtr.Zero) DeleteObject(surfaceBmp);
+            surfaceDc = surfaceBmp = surfaceOld = surfaceBits = IntPtr.Zero; surfaceW = surfaceH = 0; surfaceOf = IntPtr.Zero;
+        }
+        // Lets the kept surface go (the game closed, or the helper stops).
+        public static void ReleaseSurface() { lock (captureLock) FreeSurface(); }
+
+        static Bitmap Skip(string why, ref int count) { System.Threading.Interlocked.Increment(ref count); System.Threading.Interlocked.Increment(ref Skipped); LastSkip = why; return null; }
+
+        // A picture of the game window's inside (no title bar), drawn by the window itself (PrintWindow), or null.
+        // part: the part wanted, in the window's own pixels. (2026-12-23, Forseti's review 16, the owner's rule "no full
+        // pictures") An empty part is no part: nothing is copied or signed for it, anywhere. Only CaptureWindow(window),
+        // asked for on purpose, takes the whole inside (WholeWindow).
+        public static readonly Rectangle WholeWindow = new Rectangle(0, 0, int.MaxValue, int.MaxValue);
+        public static Bitmap CaptureWindow(IntPtr window) { return CaptureWindow(window, WholeWindow); }
+        public static Bitmap CaptureWindow(IntPtr window, Rectangle part)
+        {
+            var got = CaptureParts(window, new[] { part });
+            return got == null ? null : got[0];
+        }
+
+        // (2026-12-23) Several parts of one picture of the game window (one PrintWindow for all: the vendor reader looks
+        // at the left panel and the middle column at once). WholeWindow: the whole inside; an empty part gives null. null when there is no
+        // picture (counted as for CaptureWindow); an entry is null when its part lies outside the window.
+        public static Bitmap[] CaptureParts(IntPtr window, Rectangle[] parts)
+        {
+            if (parts == null || parts.Length == 0) return null;
+            if (!EnterCapture(window)) return null;
+            IntPtr was = IntPtr.Zero;
+            var outs = new Bitmap[parts.Length];
+            try
+            {
+                try { was = SetThreadDpiAwarenessContext(PerMonitorAwareV2); } catch (EntryPointNotFoundException) { }
+                if (!Render(window)) return null;
+                for (int k = 0; k < parts.Length; k++) outs[k] = CopyOut(parts[k]);
+                System.Threading.Interlocked.Increment(ref Captured);
+                return outs;
+            }
+            catch { foreach (var o in outs) if (o != null) o.Dispose(); Skip("failed", ref SkippedFailed); return null; }
+            finally
+            {
+                if (was != IntPtr.Zero) try { SetThreadDpiAwarenessContext(was); } catch (EntryPointNotFoundException) { }
+                System.Threading.Monitor.Exit(captureLock);
+            }
+        }
+
+        // (2026-12-23, the vendor reader's cost at an ultrawide size) A look without copying: the window is pictured
+        // once, and each part's signature (n x n cells of mean brightness, every second pixel of every second row, as
+        // PantheonVendor.cs Signature) is taken straight from the kept surface; nothing is copied out. CopyFromLook
+        // then copies a part of that same picture, only when it is to be read. null: no picture (counted as above).
+        public static byte[][] LookParts(IntPtr window, Rectangle[] parts, int n)
+        {
+            if (parts == null || parts.Length == 0 || n < 2) return null;
+            if (!EnterCapture(window)) return null;
+            IntPtr was = IntPtr.Zero;
+            try
+            {
+                try { was = SetThreadDpiAwarenessContext(PerMonitorAwareV2); } catch (EntryPointNotFoundException) { }
+                if (!Render(window)) return null;
+                var sigs = new byte[parts.Length][];
+                for (int k = 0; k < parts.Length; k++) sigs[k] = SurfaceSignature(parts[k], n);
+                System.Threading.Interlocked.Increment(ref Captured);
+                return sigs;
+            }
+            catch { Skip("failed", ref SkippedFailed); return null; }
+            finally
+            {
+                if (was != IntPtr.Zero) try { SetThreadDpiAwarenessContext(was); } catch (EntryPointNotFoundException) { }
+                System.Threading.Monitor.Exit(captureLock);
+            }
+        }
+
+        // A part of the picture the last look of this window took (LookParts or CaptureParts), or null when the
+        // surface holds another window's picture or none.
+        public static Bitmap CopyFromLook(IntPtr window, Rectangle part)
+        {
+            if (!System.Threading.Monitor.TryEnter(captureLock, BusyWaitMs)) return null;
+            try { return window != IntPtr.Zero && window == surfaceOf && surfaceDc != IntPtr.Zero ? CopyOut(part) : null; }
+            catch { return null; }
+            finally { System.Threading.Monitor.Exit(captureLock); }
+        }
+
+        static IntPtr surfaceOf = IntPtr.Zero;   // the window whose picture the surface holds (Zero: none)
+
+        // The checks before a picture; on true the caller holds captureLock.
+        static bool EnterCapture(IntPtr window)
+        {
+            if (window == IntPtr.Zero || !IsWindow(window)) { Skip("no window", ref SkippedNoWindow); return false; }
+            if (!IsWindowVisible(window) || IsIconic(window)) { Skip("minimised", ref SkippedMinimised); return false; }
+            // A hung or loading game must not hang the helper: asked before each call, and never two captures at once.
+            if (IsHungAppWindow(window)) { Skip("hung", ref SkippedHung); return false; }
+            if (!System.Threading.Monitor.TryEnter(captureLock, BusyWaitMs)) { Skip("busy", ref SkippedBusy); return false; }   // another reader's capture: waited for a little
+            return true;
+        }
+
+        // (2026-12-23, the lead) How long the game window took to draw itself (Render: PrintWindow and its surface), the
+        // longest for each caller with its time of day: "vendor" and "trail" (their own threads name themselves with
+        // SetCaller), "main" for every other. A new longest over LongestNoteMs is also left as a note for the helper's log
+        // (TakeLongestNotes). Times only, never a picture.
+        [ThreadStatic] static string caller;
+        public static void SetCaller(string name) { caller = name; }
+        public static string Caller { get { return caller ?? "main"; } }
+        public static int LongestNoteMs = 250;
+        public class RenderTime { public string Caller; public int Ms; public string At; public int Count; }
+        static readonly object longestLock = new object();
+        static readonly Dictionary<string, RenderTime> longest = new Dictionary<string, RenderTime>();
+        static readonly Queue<string> longestNotes = new Queue<string>();
+        public static void NoteRender(string who, int ms)
+        {
+            lock (longestLock)
+            {
+                RenderTime t;
+                if (!longest.TryGetValue(who, out t)) { t = new RenderTime { Caller = who, Ms = -1 }; longest[who] = t; }
+                t.Count++;
+                if (ms <= t.Ms) return;
+                t.Ms = ms; t.At = DateTime.Now.ToString("HH:mm:ss");
+                if (ms > LongestNoteMs && longestNotes.Count < 50) longestNotes.Enqueue(string.Format("Game window picture: a new longest for {0}, {1} ms at {2}", who, ms, t.At));
+            }
+        }
+        public static RenderTime[] LongestRenders()
+        {
+            lock (longestLock) { return longest.Values.OrderBy(t => t.Caller).Select(t => new RenderTime { Caller = t.Caller, Ms = t.Ms, At = t.At, Count = t.Count }).ToArray(); }
+        }
+        public static string[] TakeLongestNotes()
+        {
+            lock (longestLock) { var a = longestNotes.ToArray(); longestNotes.Clear(); return a; }
+        }
+
+        // The window draws itself into the kept surface (under captureLock), timed. false: skipped and counted.
+        static bool Render(IntPtr window)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            try { return RenderOnce(window); }
+            finally { NoteRender(Caller, (int)((Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency)); }
+        }
+
+        static bool RenderOnce(IntPtr window)
+        {
+            surfaceOf = IntPtr.Zero;
+            RECT r;
+            if (!GetClientRect(window, out r) || r.Right <= 0 || r.Bottom <= 0) { Skip("no inside", ref SkippedNoWindow); return false; }
+            int W = r.Right, H = r.Bottom;
+            // One surface kept for its size (a new 4 MB picture at each look cost twice the time); only the parts asked
+            // for are copied out.
+            if (surfaceDc == IntPtr.Zero || surfaceW != W || surfaceH != H) { FreeSurface(); MakeSurface(W, H); }
+            if (surfaceDc == IntPtr.Zero) { Skip("failed", ref SkippedFailed); return false; }
+            // Cleared first: a window that draws nothing leaves the surface all zero (skipped as "black"), never the last
+            // look's picture.
+            PatBlt(surfaceDc, 0, 0, W, H, 0x00000042);
+            if (!PrintWindow(window, surfaceDc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)) { Skip("failed", ref SkippedFailed); return false; }
+            if (SurfaceBlank(W, H)) { Skip("black", ref SkippedBlack); return false; }
+            surfaceOf = window;
+            return true;
+        }
+
+        static Rectangle Clip(Rectangle part) { return part.IsEmpty ? Rectangle.Empty : Rectangle.Intersect(part, new Rectangle(0, 0, surfaceW, surfaceH)); }
+
+        static Bitmap CopyOut(Rectangle part)
+        {
+            Rectangle p = Clip(part);
+            if (p.Width < 1 || p.Height < 1) return null;
+            int W = surfaceW;
+            var result = new Bitmap(p.Width, p.Height, PixelFormat.Format24bppRgb);
+            var d = result.LockBits(new Rectangle(0, 0, p.Width, p.Height), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                var src = new byte[p.Width * 4]; var dst = new byte[d.Stride];
+                for (int y = 0; y < p.Height; y++)
+                {
+                    Marshal.Copy(surfaceBits + ((p.Y + y) * W + p.X) * 4, src, 0, src.Length);
+                    for (int x = 0, s = 0, o = 0; x < p.Width; x++, s += 4, o += 3) { dst[o] = src[s]; dst[o + 1] = src[s + 1]; dst[o + 2] = src[s + 2]; }
+                    Marshal.Copy(dst, 0, d.Scan0 + y * d.Stride, d.Stride);
+                }
+            }
+            finally { result.UnlockBits(d); }
+            return result;
+        }
+
+        static byte[] SurfaceSignature(Rectangle part, int n)
+        {
+            Rectangle p = Clip(part);
+            int w = p.Width, h = p.Height, W = surfaceW;
+            if (w < n || h < n) return null;
+            var sum = new long[n * n]; var cnt = new int[n * n]; var row = new byte[w * 4];
+            for (int y = 0; y < h; y += 2)
+            {
+                Marshal.Copy(surfaceBits + ((p.Y + y) * W + p.X) * 4, row, 0, row.Length);
+                int cy = y * n / h;
+                for (int x = 0; x < w; x += 2)
+                {
+                    int i = x * 4, cell = cy * n + x * n / w;
+                    sum[cell] += (row[i] * 29 + row[i + 1] * 150 + row[i + 2] * 77) >> 8; cnt[cell]++;
+                }
+            }
+            var s = new byte[n * n];
+            for (int i = 0; i < s.Length; i++) s[i] = cnt[i] > 0 ? (byte)(sum[i] / cnt[i]) : (byte)0;
+            return s;
+        }
+
+        // (2026-12-23, the lead: a dark scene must not count as no picture) The surface is cleared to all zero before the
+        // window draws; a window that drew nothing leaves every pixel exactly 0,0,0. Every pixel is looked at until one is
+        // not (a picture with anything on it stops at once; only a blank one is scanned whole, a few ms), so a dark scene
+        // (the Void, a dim cave, a fade) with anything on it, even one thin HUD line, is never taken for no picture.
+        static bool SurfaceBlank(int W, int H)
+        {
+            var row = new int[W];
+            for (int y = 0; y < H; y++)
+            {
+                Marshal.Copy(surfaceBits + y * W * 4, row, 0, W);
+                for (int x = 0; x < W; x++) if ((row[x] & 0x00FFFFFF) != 0) return false;
+            }
+            return true;
+        }
         // Saving a full-size PNG takes ~0.2 s, so the trainer window hands it to a background thread. The bitmap
         // belongs to the save from then on (it is disposed when written).
         static int pendingSaves;

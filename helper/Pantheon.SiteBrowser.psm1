@@ -45,6 +45,9 @@
 Set-StrictMode -Version 2.0
 # (Not -Force: a forced import here would take the window module away from whoever loaded it before, the helper or a test.)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Window.psm1')   # Get-PantheonWindowFiles, Get-PantheonWebViewRuntime
+# (2026-12-23, site-browser safe read; not -Force, as above) Read-PantheonFileSteady, Write-PantheonJsonFile,
+# Move-PantheonFileIntoPlace for site-browser.json
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')
 
 $script:SbUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:SbMax = 30
@@ -1251,9 +1254,15 @@ function Stop-PantheonSiteBrowser {
     # priority, and a pipeline stopped while its windows still ran scripts showed Windows Forms' "Unhandled exception" box).
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $Browser.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
-    try { if (-not $Browser.Handle.IsCompleted) { $Browser.Shell.Stop() } } catch { }
-    try { $Browser.Shell.Dispose(); $Browser.Runspace.Dispose() } catch { }
+    # (2026-12-21) Stopped with a time limit, as the overlay's (Stop-PantheonOverlay): Stop() waits for ever on a thread
+    # that does not answer (a pop-out stuck outside its message loop held a soak run until it was ended). A shell not
+    # stopped in 5 s is left to end with the process, not disposed (that waits too), and the log says so.
+    $stopped = $false   # no shell (nothing to stop) or one already ended counts as stopped; read in try, as before (StrictMode)
+    try { $stopped = (-not $Browser.Shell) -or [bool]$Browser.Handle.IsCompleted } catch { }
+    if (-not $stopped) { try { $stopped = $Browser.Shell.BeginStop($null, $null).AsyncWaitHandle.WaitOne(5000) } catch { } }
     if ($Browser.Box['ThreadErrors']) { Write-Host ("The site browser: {0} error(s) on its thread were caught, the last: {1}" -f $Browser.Box['ThreadErrors'], $Browser.Box['ThreadError']) }
+    if (-not $stopped) { try { $Browser.Box.Error = 'it did not stop in time' } catch { }; Write-Host 'The site browser: its thread did not stop in time; it ends with Pantheon.'; return }
+    try { $Browser.Shell.Dispose(); $Browser.Runspace.Dispose() } catch { }
 }
 
 function Test-PantheonSiteBrowserOpen {
@@ -1299,21 +1308,17 @@ $script:IrisMaxTabs = 20
 function Get-PantheonSiteBrowserMode {
     # Where Iris shows the sites: 'inside' (Iris's own window in Pantheon, the default) or 'window' (a window of its
     # own), from <config>\site-browser.json.
+    # (2026-12-23, site-browser safe read) As Read-PantheonSiteBrowserConfig reads it.
     param($Settings)
-    $path = Join-Path $Settings.ConfigRoot 'site-browser.json'
-    if (-not (Test-Path -LiteralPath $path)) { return 'inside' }
-    try {
-        $saved = [System.IO.File]::ReadAllText($path, $script:SbUtf8) | ConvertFrom-Json
-        if ($saved.PSObject.Properties['mode'] -and @('inside', 'window') -contains [string]$saved.mode) { return [string]$saved.mode }
-    } catch { }
-    return 'inside'
+    return [string](Read-PantheonSiteBrowserConfig -Settings $Settings).mode
 }
 
 function Set-PantheonSiteBrowserMode {
-    # Keeps the choice; returns $false (nothing written) for anything but 'inside' or 'window'.
+    # Keeps the choice; returns $false (nothing written) for anything but 'inside' or 'window'. Throws
+    # $script:SbConfigHeldText while another program holds site-browser.json (nothing written).
     param($Settings, $Mode)
     if ($Mode -isnot [string] -or @('inside', 'window') -cnotcontains $Mode) { return $false }
-    $kept = Read-PantheonSiteBrowserConfig -Settings $Settings
+    $kept = Read-PantheonSiteBrowserConfig -Settings $Settings -ForSave
     $kept.mode = $Mode
     Save-PantheonSiteBrowserConfig -Settings $Settings -Config $kept
     return $true
@@ -1600,6 +1605,7 @@ function Get-PantheonSiteBrowserStatus {
         inside    = [bool]($iris -and $plan.ok)   # Iris's view can show inside Pantheon's own window
         backAt    = [long]$memo.backAt
         adblock   = [bool](Get-PantheonSiteFilterConfig -Settings $State.Settings).on
+        configNote = (Get-PantheonSiteBrowserConfigNote -Settings $State.Settings)   # (2026-12-23) site-browser.json mended in this run
     }
 }
 
@@ -1632,6 +1638,8 @@ $script:SbFilterDayMs = 86400000
 $script:SbFilterRetryMs = 3600000      # a failed download is tried again an hour later at the earliest
 $script:SbFilterMaxBytes = 12MB
 $script:SbFilterJob = $null
+$script:SbAllowRetryAt = 0L      # (2026-12-23) the guard's allow list not saved (site-browser.json held): tried again from then
+$script:SbAllowRetryMs = 5000
 $script:SbFilterState = @{ built = $false; builtAt = [long]0; problem = ''; loaded = @(); lastUpdateAt = [long]0; force = $false; savedAllow = -1; used = $false; listsKey = '' }
 
 # The built-in list: well-known ad, tracker and analytics hosts, written for Pantheon (not copied from a list), for the
@@ -1779,15 +1787,113 @@ $script:SbBuiltInFilters = @'
 ##.advertisement
 '@
 
-function Read-PantheonSiteBrowserConfig {
-    # <config>\site-browser.json as a table: mode, and adblock { on, lists { id: bool }, allow [hosts] }. A missing or
-    # broken file reads as the defaults.
+# ---- (2026-12-23, site-browser safe read) site-browser.json holds the player's own choices: where Iris opens, the
+# ad-blocking switch, the lists switched off and up to 200 sites where ads are allowed. Every change is read-change-save,
+# and any read that failed (a file held by another program, cut short, damaged) used to read as the defaults: the next
+# change then wrote the defaults with that one change, and the rest was gone without a word. Now:
+#  - no file: the defaults (nothing was chosen yet);
+#  - a file that cannot be read as JSON (cut short, zeros, not an object): kept aside under a dated name
+#    (site-browser.broken-<stamp>.json), its .prev put back when that reads, else the defaults; the page says so in one
+#    sentence for this run (Get-PantheonSiteBrowserConfigNote);
+#  - a file another program holds: tried again for a moment (Read-PantheonFileSteady), then the last good reading of this
+#    run is given (else the defaults, the stricter side: see below), and a save is refused in plain words ($script:SbConfigHeldText):
+#    a failed read is never the base of a save. A refused save of the guard's allow list leaves the guard as it is in
+#    memory, and is tried again later (Update-PantheonSiteFilterWatch).
+# Written by Write-PantheonJsonFile: in one step, the file it replaces kept as .prev.
+$script:SbConfigLast = @{}   # path -> the last good reading of this run (a table as Read-PantheonSiteBrowserConfig gives)
+$script:SbConfigNote = @{}
+# (2026-12-23, Iris's reading of cb4596c6) Held with no good reading yet in this run: the stricter side (blocking on, no
+# allowed sites, the defaults), never the older .prev, which may be looser; the guard filled from it is marked
+# ($script:SbGuardStrict) and read again at the next watch, and what it held is never saved over the file.
+$script:SbConfigStrict = @{}   # path -> $true while the last reading of it was the strict stand-in
+$script:SbGuardStrict = $false   # path -> the sentence for the page when that file had to be mended in this run
+$script:SbConfigHeldText = 'The site browser''s settings could not be saved just now: another program has its settings file open. Try again in a moment.'
+
+function Get-PantheonSiteBrowserConfigNote {
+    # The sentence for the page when site-browser.json had to be mended in this run ('' when not).
     param($Settings)
-    $out = [ordered]@{ mode = 'inside'; adblock = [ordered]@{ on = $true; lists = [ordered]@{}; allow = @() } }
     $path = Join-Path $Settings.ConfigRoot 'site-browser.json'
-    if (-not (Test-Path -LiteralPath $path)) { return $out }
+    return [string]$(if ($script:SbConfigNote.ContainsKey($path)) { $script:SbConfigNote[$path] } else { '' })
+}
+
+function Read-PantheonSiteBrowserConfigText {
+    # One file: @{ state = 'none' | 'good' | 'bad' | 'busy'; saved }.
+    param([string]$Path)
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $Path }
+    catch {
+        # (one catch clause, the kind asked inside) refused past the tries (held; a folder in its place): busy, never bad
+        $ex = $_.Exception.GetBaseException()
+        if ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException]) { return @{ state = 'busy'; saved = $null } }
+        return @{ state = 'bad'; saved = $null }
+    }
+    if ($null -eq $text) { return @{ state = 'none'; saved = $null } }
+    $saved = $null
+    try { $saved = $text | ConvertFrom-Json } catch { return @{ state = 'bad'; saved = $null } }
+    if (-not ($saved -is [System.Management.Automation.PSCustomObject])) { return @{ state = 'bad'; saved = $null } }
+    return @{ state = 'good'; saved = $saved }
+}
+
+function Read-PantheonSiteBrowserConfig {
+    # <config>\site-browser.json as a table: mode, and adblock { on, lists { id: bool }, allow [hosts] } (see above for
+    # a file that is not there, cannot be read, or is held). -ForSave: throws $script:SbConfigHeldText when what it would
+    # give is not the file's own (held), so no save is made on it.
+    param($Settings, [switch]$ForSave)
+    $path = Join-Path $Settings.ConfigRoot 'site-browser.json'; $prev = $path + '.prev'
+    $main = Read-PantheonSiteBrowserConfigText -Path $path
+    $keep = { param($t) $script:SbConfigLast[$path] = ($t | ConvertTo-Json -Depth 5 -Compress); [void]$script:SbConfigStrict.Remove($path); return (& $give) }
+    $give = { return (ConvertTo-PantheonSiteBrowserConfig -Saved ($script:SbConfigLast[$path] | ConvertFrom-Json)) }   # a copy each time: a change made to it before a save that fails is not kept
+    if ($main.state -eq 'good') { return (& $keep (ConvertTo-PantheonSiteBrowserConfig -Saved $main.saved)) }
+    if ($main.state -eq 'none') { [void]$script:SbConfigStrict.Remove($path); return (ConvertTo-PantheonSiteBrowserConfig -Saved $null) }
+    $held = {
+        if ($ForSave) { throw $script:SbConfigHeldText }
+        if ($script:SbConfigLast.ContainsKey($path)) { return (& $give) }
+        $script:SbConfigStrict[$path] = $true
+        return (ConvertTo-PantheonSiteBrowserConfig -Saved $null)
+    }
+    if ($main.state -eq 'busy') { return (& $held) }
+    # Damaged: copied aside, then the .prev put in its place in one step when it reads (else the damaged file removed):
+    # the file is never left missing while a good .prev is there.
+    $p = Read-PantheonSiteBrowserConfigText -Path $prev
+    if ($p.state -eq 'busy') { return (& $held) }
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+    $dir = Split-Path -Parent $path
+    $aside = "site-browser.broken-$stamp.json"; $n = 1
+    while ([System.IO.File]::Exists((Join-Path $dir $aside))) { $n++; $aside = "site-browser.broken-$stamp-$n.json" }
     try {
-        $saved = [System.IO.File]::ReadAllText($path, $script:SbUtf8) | ConvertFrom-Json
+        [System.IO.File]::Copy($path, (Join-Path $dir $aside), $false)
+        if ($p.state -eq 'good') {
+            $part = $path + '.' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.part'
+            try {
+                [System.IO.File]::Copy($prev, $part, $true)
+                for ($i = 1; ; $i++) {
+                    # (the .prev kept as it is: Write-PantheonJsonFile would put the damaged file there) tried again for a
+                    # moment while the file is held or opened just then; one catch clause, the kind asked inside
+                    try { Move-PantheonFileIntoPlace -Part $part -Path $path; break }
+                    catch { $ex = $_.Exception.GetBaseException(); if ($i -ge 10 -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }; Start-Sleep -Milliseconds 20 }
+                }
+            }
+            finally { if ([System.IO.File]::Exists($part)) { try { [System.IO.File]::Delete($part) } catch { } } }
+            $script:SbConfigNote[$path] = "The site browser's settings file could not be read, so Pantheon went back to the copy saved before your last change (the unreadable file is kept as $aside in Pantheon's settings folder)."
+            return (& $keep (ConvertTo-PantheonSiteBrowserConfig -Saved $p.saved))
+        }
+        [System.IO.File]::Delete($path)
+        $script:SbConfigNote[$path] = "The site browser's settings file could not be read and there was no good copy before it, so the site browser is using its default settings (the unreadable file is kept as $aside in Pantheon's settings folder)."
+        return (& $keep (ConvertTo-PantheonSiteBrowserConfig -Saved $null))
+    } catch {
+        # Nothing could be put right (the folder or a file in use): left as it is, and taken as held.
+        if ($_.Exception.Message -ceq $script:SbConfigHeldText) { throw }
+        return (& $held)
+    }
+}
+
+function ConvertTo-PantheonSiteBrowserConfig {
+    # A saved site-browser.json (as ConvertFrom-Json gives it; $null: none) as the table Read-PantheonSiteBrowserConfig gives.
+    param($Saved)
+    $out = [ordered]@{ mode = 'inside'; adblock = [ordered]@{ on = $true; lists = [ordered]@{}; allow = @() } }
+    if ($null -eq $Saved) { return $out }
+    $saved = $Saved
+    try {
         if ($saved.PSObject.Properties['mode'] -and @('inside', 'window') -contains [string]$saved.mode) { $out.mode = [string]$saved.mode }
         $ab = $(if ($saved.PSObject.Properties['adblock']) { $saved.adblock } else { $null })
         if ($ab -and $ab -isnot [string] -and $ab -isnot [ValueType]) {
@@ -1803,11 +1909,17 @@ function Read-PantheonSiteBrowserConfig {
 
 function Save-PantheonSiteBrowserConfig {
     # Written whole (a temporary file, then put in place), so a crash leaves the old file or the new one.
+    # (2026-12-23, site-browser safe read) By Write-PantheonJsonFile: in one step, the old file kept as .prev. A file
+    # another program holds past its waits throws $script:SbConfigHeldText (nothing written).
     param($Settings, $Config)
     $path = Join-Path $Settings.ConfigRoot 'site-browser.json'
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, ($Config | ConvertTo-Json -Depth 5), $script:SbUtf8)
-    if (Test-Path -LiteralPath $path) { [System.IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [System.IO.File]::Move($tmp, $path) }
+    try { Write-PantheonJsonFile -Path $path -Json ($Config | ConvertTo-Json -Depth 5) }
+    catch {
+        $ex = $_.Exception.GetBaseException()
+        if ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException]) { throw $script:SbConfigHeldText }
+        throw
+    }
+    $script:SbConfigLast[$path] = ($Config | ConvertTo-Json -Depth 5 -Compress)
 }
 
 function Get-PantheonSiteCleanHost {
@@ -1835,7 +1947,9 @@ function Set-PantheonSiteFilterConfig {
     param($Settings, $Changes)
     if ($null -eq $Changes -or $Changes -is [string] -or $Changes -is [ValueType] -or $Changes -is [array]) { return @{ ok = $false; error = 'Send an object' } }
     $get = { param([string]$n) $p = $Changes.PSObject.Properties[$n]; if ($p) { , $p.Value } else { $null } }
-    $all = Read-PantheonSiteBrowserConfig -Settings $Settings
+    # (2026-12-23, site-browser safe read) held: refused in plain words, nothing written, the guard as it is
+    $all = $null
+    try { $all = Read-PantheonSiteBrowserConfig -Settings $Settings -ForSave } catch { if ($_.Exception.Message -ceq $script:SbConfigHeldText) { return @{ ok = $false; held = $true; error = $script:SbConfigHeldText } }; throw }
     $on = & $get 'on'
     if ($null -ne $on) { if ($on -isnot [bool]) { return @{ ok = $false; error = 'on is true or false' } }; $all.adblock.on = $on }
     $lists = & $get 'lists'
@@ -1854,13 +1968,17 @@ function Set-PantheonSiteFilterConfig {
         if ($hosts.Count -gt 200) { return @{ ok = $false; error = 'Up to 200 sites' } }
         $all.adblock.allow = $hosts
     }
-    Save-PantheonSiteBrowserConfig -Settings $Settings -Config $all
+    # (Iris's reading of cb4596c6) the guard filled from the strict stand-in: sites allowed in it since are kept with the file's
+    $guardNow = Get-PantheonSiteGuard
+    if ($script:SbGuardStrict -and $guardNow -and $null -eq $allow) { $all.adblock.allow = @(@($all.adblock.allow) + @($guardNow.AllowedSites) | Select-Object -Unique) }
+    try { Save-PantheonSiteBrowserConfig -Settings $Settings -Config $all } catch { if ($_.Exception.Message -ceq $script:SbConfigHeldText) { return @{ ok = $false; held = $true; error = $script:SbConfigHeldText } }; throw }
     $guard = Get-PantheonSiteGuard
     if ($guard) {
         $cfg = Get-PantheonSiteFilterConfig -Settings $Settings
         $guard.On = [bool]$cfg.on
         $guard.SetAllowed([string[]]@($cfg.allow))
         $script:SbFilterState.savedAllow = $guard.AllowVersion
+        $script:SbGuardStrict = $false
     }
     return @{ ok = $true; error = '' }
 }
@@ -1935,6 +2053,7 @@ function Initialize-PantheonSiteFilters {
     $cfg = Get-PantheonSiteFilterConfig -Settings $Settings
     $g.On = [bool]$cfg.on
     $g.SetAllowed([string[]]@($cfg.allow))
+    $script:SbGuardStrict = $script:SbConfigStrict.ContainsKey((Join-Path $Settings.ConfigRoot 'site-browser.json'))
     $g.SetSites((Get-PantheonSiteFilterHosts -Sites $Sites))
     if ($script:SbFilterState.savedAllow -lt 0) { $script:SbFilterState.savedAllow = $g.AllowVersion }
     if (-not $g.Filter) { $g.Filter = [Pantheon.AdFilter]::Build(@($script:SbBuiltInFilters)) }
@@ -2150,9 +2269,29 @@ function Update-PantheonSiteFilterWatch {
         return
     }
     $g = Get-PantheonSiteGuard
-    if ($g -and $st.savedAllow -ge 0 -and $g.AllowVersion -ne $st.savedAllow) {
-        $st.savedAllow = $g.AllowVersion
-        try { $all = Read-PantheonSiteBrowserConfig -Settings $State.Settings; $all.adblock.allow = @($g.AllowedSites); Save-PantheonSiteBrowserConfig -Settings $State.Settings -Config $all } catch { }
+    # (2026-12-23, site-browser safe read) Saved on the file's own reading only; refused (held), the guard goes on as it
+    # is in memory and the save is tried again after SbAllowRetryMs.
+    # (Iris's reading of cb4596c6) the guard filled from the strict stand-in: read again; once the file reads, its
+    # switch and its sites (with any allowed since) go to the guard, and only then may its allow list be saved.
+    if ($g -and $script:SbGuardStrict) {
+        try {
+            $again = Get-PantheonSiteFilterConfig -Settings $State.Settings
+            if (-not $script:SbConfigStrict.ContainsKey((Join-Path $State.Settings.ConfigRoot 'site-browser.json'))) {
+                $g.On = [bool]$again.on
+                $g.SetAllowed([string[]]@(@($again.allow) + @($g.AllowedSites) | Select-Object -Unique))
+                $script:SbGuardStrict = $false
+            }
+        } catch { }
+    }
+    $nowAllow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($g -and -not $script:SbGuardStrict -and $st.savedAllow -ge 0 -and $g.AllowVersion -ne $st.savedAllow -and $nowAllow -ge [long]$script:SbAllowRetryAt) {
+        $version = $g.AllowVersion
+        try {
+            $all = Read-PantheonSiteBrowserConfig -Settings $State.Settings -ForSave
+            $all.adblock.allow = @($g.AllowedSites)
+            Save-PantheonSiteBrowserConfig -Settings $State.Settings -Config $all
+            $st.savedAllow = $version; $script:SbAllowRetryAt = 0L
+        } catch { $script:SbAllowRetryAt = $nowAllow + $script:SbAllowRetryMs }
     }
     if (-not $st.used) { return }
     $cfg = Get-PantheonSiteFilterConfig -Settings $State.Settings
@@ -2196,6 +2335,7 @@ function Get-PantheonSiteFilterStatus {
     $skipped = [ordered]@{}
     if ($f) { foreach ($k in @($f.SkippedWhy.Keys | Sort-Object)) { $skipped[$k] = [int]$f.SkippedWhy[$k] } }
     return [ordered]@{
+        configNote = (Get-PantheonSiteBrowserConfigNote -Settings $State.Settings)   # (2026-12-23) site-browser.json mended in this run
         on = [bool]$cfg.on; allow = @($cfg.allow); lists = $lists; updating = [bool]$script:SbFilterJob; problem = [string]$st.problem
         lastUpdateAt = [long]$st.lastUpdateAt; builtAt = [long]$st.builtAt; ready = [bool]$f; source = (Get-PantheonSiteFilterSource -Settings $State.Settings)
         rules = [ordered]@{ network = [int]$(if ($f) { $f.Network } else { 0 }); exceptions = [int]$(if ($f) { $f.Exceptions } else { 0 }); hiding = [int]$(if ($f) { $f.Cosmetic } else { 0 })
@@ -2236,7 +2376,7 @@ Export-ModuleMember -Function Test-PantheonSiteSharedSuffix, Get-PantheonSiteHan
     Clear-PantheonSiteBrowserData, Update-PantheonSiteBrowserState, Get-PantheonSiteBrowserStatus, Get-PantheonSiteViewCore, Join-PantheonSiteViewCore,
     Get-PantheonSiteBrowserMode, Set-PantheonSiteBrowserMode, Get-PantheonIrisUrls, ConvertTo-PantheonIrisAsk, Get-PantheonIrisBounds,
     Get-PantheonSiteTestSwitch, Initialize-PantheonOffscreenFormType, Get-PantheonIrisBox, Set-PantheonIrisConfig, Get-PantheonSiteBrowserMemo, Invoke-PantheonSiteBrowserPopOut, Invoke-PantheonSiteBrowserBringBack,
-    Read-PantheonSiteBrowserConfig, Save-PantheonSiteBrowserConfig, Get-PantheonSiteCleanHost, Get-PantheonSiteFilterConfig, Set-PantheonSiteFilterConfig, Initialize-PantheonSiteFilterType,
+    Read-PantheonSiteBrowserConfig, Save-PantheonSiteBrowserConfig, Get-PantheonSiteBrowserConfigNote, Get-PantheonSiteCleanHost, Get-PantheonSiteFilterConfig, Set-PantheonSiteFilterConfig, Initialize-PantheonSiteFilterType,
     Get-PantheonSiteGuard, Get-PantheonSiteFilterHosts, Set-PantheonSiteGuardSites, Initialize-PantheonSiteFilters, Get-PantheonSiteFilterDir, Test-PantheonSiteFilterText,
     Read-PantheonSiteFilterMeta, Save-PantheonSiteFilterMeta, Save-PantheonSiteFilterText, Get-PantheonSiteFilterSource, Invoke-PantheonSiteFilterFetch, Read-PantheonSiteFilterTexts,
     Update-PantheonSiteFilterLists, New-PantheonSiteFilterSet, Start-PantheonSiteFilterJob, Write-PantheonSiteFilterLog, Update-PantheonSiteFilterWatch, Request-PantheonSiteFilterUpdate,

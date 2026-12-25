@@ -935,7 +935,14 @@ function Convert-PantheonAccountToEvents {
     })
 }
 
-Export-ModuleMember -Function Get-PantheonEventKinds, Get-PantheonEventLockId, Get-PantheonEventsDir, Get-PantheonEventMonth, New-PantheonEventId, New-PantheonAccountEvent,
+function Get-PantheonEventCacheCounts {
+    # (2026-12-23) What Read-PantheonAccountEvents keeps (EvCache): its accounts and their events, counted (no event
+    # walked), for the development builds' memory line.
+    $n = [long]0; foreach ($v in @($script:EvCache.Values)) { if ($v -and $null -ne $v['events']) { $n += @($v['events']).Count } }
+    return [ordered]@{ accounts = $script:EvCache.Count; events = $n }
+}
+
+Export-ModuleMember -Function Get-PantheonEventCacheCounts, Get-PantheonEventKinds, Get-PantheonEventLockId, Get-PantheonEventsDir, Get-PantheonEventMonth, New-PantheonEventId, New-PantheonAccountEvent,
     Read-PantheonAccountEvents, Add-PantheonAccountEvents, Get-PantheonEventsStamp, Get-PantheonInventoryFacts, Get-PantheonProfileFacts,
     Compare-PantheonFacts, Get-PantheonEventView, Sync-PantheonAccountEvents, Convert-PantheonAccountToEvents, Get-PantheonEventNotes,
     ConvertTo-PantheonEventLong, Get-PantheonMissionEvent, Get-PantheonEventSourceStamp, Get-PantheonEventDateMs, Get-PantheonEventField, Test-PantheonEventHas, Get-PantheonEventPlain

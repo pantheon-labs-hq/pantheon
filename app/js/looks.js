@@ -114,9 +114,8 @@ function looksFriendTab(data, who) {
     const kids = [];
     for (const c of pick.r.configs) {
       if (c.empty) continue;
-      const d = el('details', { class: 'looks-config' }, el('summary', {}, pick.equipped ? 'The appearance config it wears' : 'Appearance config ' + (LOOKS_LETTERS[c.index] || String(c.index + 1))), ...looksConfig(c, { owned: mine, kind: pick.kind }));
-      if (!kids.length) d.open = true;
-      kids.push(d);
+      kids.push(looksFold([pick.equipped ? 'The appearance config it wears' : 'Appearance config ' + (LOOKS_LETTERS[c.index] || String(c.index + 1))],
+        () => looksConfig(c, { owned: mine, kind: pick.kind }), !kids.length));
     }
     slot.replaceChildren(...kids);
   };
@@ -135,6 +134,17 @@ function looksFriendTab(data, who) {
 // slot names one of each (`cus` and `mod`), and not every appearance config is worn by a loadout. The panel lists them
 // all, each with the loadouts that wear it, and opens the one the loadout that is on wears, else the first saved one.
 // A second argument (a caller's mod config) is not used: the mod config says nothing about the look. Always a section.
+// (2026-12-21, perf) One config as a fold: its summary now, its body (parts grid, colour table, picture row) built the
+// first time it is opened. Six configs of 27 parts drew 2,183 nodes, five of them folded and never looked at.
+function looksFold(summary, build, open) {
+  const d = el('details', { class: 'looks-config' }, el('summary', {}, ...summary));
+  let built = false;
+  const fill = () => { if (built) return; built = true; d.append(...build()); };
+  if (open) { d.open = true; fill(); }
+  else d.addEventListener('toggle', function opened() { if (!d.open) return; d.removeEventListener('toggle', opened); fill(); });
+  return d;
+}
+
 function looksSection(own) {
   const box = el('div', { 'data-looks': '' });
   const section = el('section', { class: 'section looks' }, el('h2', {}, 'Look'), looksPasteBox(), box);
@@ -193,11 +203,9 @@ function looksDraw(box, own) {
     if (c.empty) continue;
     const title = 'Appearance config ' + letter(c.index) + (c.name ? ' (' + c.name + ')' : '');
     const by = L.wornText(worn.by[c.index]);
-    const body = looksConfig(c, { kind: looksKindOf(own.group), share: { kind: typeof PantheonLookCode !== 'undefined' ? PantheonLookCode.kindOf(own.group) : 'O', item: own.type, config: item.Configs[c.index] },
+    const body = () => looksConfig(c, { kind: looksKindOf(own.group), share: { kind: typeof PantheonLookCode !== 'undefined' ? PantheonLookCode.kindOf(own.group) : 'O', item: own.type, config: item.Configs[c.index] },
       picture: { item: own.type, config: c.index, what: title } });
-    const d = el('details', { class: 'looks-config' }, el('summary', {}, title, by ? el('span', { class: 'dim looks-worn' }, ' \u00b7 ' + by + (worn.active === c.index ? ' (on now)' : '')) : null), ...body);
-    if (c.index === open) d.open = true;
-    kids.push(d);
+    kids.push(looksFold([title, by ? el('span', { class: 'dim looks-worn' }, ' \u00b7 ' + by + (worn.active === c.index ? ' (on now)' : '')) : null], body, c.index === open));
   }
   const blank = r.configs.length - r.saved;
   if (blank) kids.push(el('p', { class: 'dim' }, blank + (blank === 1 ? ' other appearance config is' : ' other appearance configs are') + ' all defaults.'));
@@ -235,8 +243,8 @@ function looksShareRow(share) {
   return el('div', { class: 'row-actions' }, btn, note);
 }
 
-// (Looks, step 5) A config's picture: taken of the game window on the Arsenal (the player brings the game to the front
-// during a countdown: Pantheon never does), cropped to the middle, its background cut out on this PC when the setting is
+// (Looks, step 5) A config's picture: taken of the game window on the Arsenal (the game's own window, in front or not (2026-12-23); the
+// countdown gives time to set the Arsenal: Pantheon never brings the game forward), cropped to the middle, its background cut out on this PC when the setting is
 // on. Kept on this PC per account, item and config (Pantheon.Cutout.psm1). pic: { item, config, what }.
 const LOOKS_COUNTDOWN = 3;
 // (2026-12-20, perf) Each draw asked the helper for a picture of every saved config, folded or not, every time (6
@@ -270,7 +278,7 @@ function looksPictureRow(pic) {
     if (busy) return;
     busy = true; take.disabled = true;
     for (let n = LOOKS_COUNTDOWN; n > 0; n--) {
-      note.textContent = ' Bring Warframe to the front, on the Arsenal showing this look: ' + n + '\u2026';
+      note.textContent = ' Have Warframe on the Arsenal showing this look (it can stay behind this window): ' + n + '\u2026';
       await new Promise(done => setTimeout(done, 1000));
     }
     note.textContent = ' Taking the picture\u2026';

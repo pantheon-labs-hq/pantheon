@@ -502,4 +502,103 @@
       window.relayHelper = realHelper; Object.assign(RELAY_SYNC_ASK, savedAsk);
       if (hadSocial) window.social = realSocial; else delete window.social;
     }
-  }));})(window.PantheonTest);
+  }));
+  // (Fault pass, 2026-12-20) A relay that is busy or broken in front (a 429 or 5xx with no words of its own) is said in
+  // plain words; the relay's own words and the helper's come first, as before.
+  T('social relay fault pass: a 429 or 5xx with no words of its own is said plainly; the relay\'s own words and the helper\'s are kept', () =>
+    /busy right now/.test(relayError({ status: 429, body: null })) && /having trouble \(it answered 502\)/.test(relayError({ status: 502, body: null }))
+    && relayError({ status: 429, body: { error: 'limit', message: 'Over the limit for send. Try again tomorrow.' } }) === 'Over the limit for send. Try again tomorrow.'
+    && relayError({ status: 0, problem: 'the relay did not answer in time' }) === 'The relay did not answer in time.'
+    && /may have moved/.test(relayError({ status: 308, body: null }))
+    && relayError({ status: 404, body: null }) === 'The relay answered 404.' && relayError(null) === 'The relay answered nothing.');
+  // (Fault pass) A call still under way in the helper is answered { pending, id }: the page asks again until it is done.
+  T('social relay fault pass: a relay call answered { pending, id } is asked for again until it is done, then read as any answer', () => onePage(async () => {
+    const realFetch = window.fetch, hadToken = Object.prototype.hasOwnProperty.call(window, 'TOKEN'), realToken = window.TOKEN;
+    const asked = []; let left = 2;
+    window.TOKEN = 'test';
+    window.fetch = async (path, init) => {
+      asked.push(((init && init.method) || 'GET') + ' ' + path);
+      const body = path === '/api/social/relay' ? { pending: true, id: '7' } : left-- > 0 ? { pending: true, id: '7' } : { ok: true, status: 200, body: { fp: 'ab' }, load: null, poll: null };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      const r = await relayHelper('/api/social/relay', { method: 'GET', path: '/v1/me', body: '', session: true });
+      return r.ok && r.body.fp === 'ab' && asked.join('|') === 'POST /api/social/relay|GET /api/social/relay/call?id=7|GET /api/social/relay/call?id=7|GET /api/social/relay/call?id=7';
+    } finally { window.fetch = realFetch; if (hadToken) window.TOKEN = realToken; else delete window.TOKEN; }
+  }));
+  // (Fault pass) After a mail check that failed, the blocks and the name listing are not sent: the relay is not called
+  // again until the next check is due. After one that worked they are.
+  T('social relay fault pass: after a failed mail check the blocks, the name listing and checks asked for by a publish wait for the next check ("Check now" does not); after one that works they go', () => onePage(async () => {
+    const realHelper = window.relayHelper, realOwners = window.relayFeedOwners, realRefuse = window.requestsRefuseSync, realName = window.relayNameSync, realActive = window.PantheonActive;
+    const hadSocial = Object.prototype.hasOwnProperty.call(window, 'social'), realSocial = window.social, saved = Object.assign({}, relay);
+    let mode = 'down', extra = 0;
+    window.PantheonActive = { every: () => ({ stop() {} }), state: () => 'active' };
+    window.relayFeedOwners = async () => [];
+    window.requestsRefuseSync = async () => { extra++; return { sent: false }; };
+    window.relayNameSync = async () => { extra++; return { sent: false }; };
+    window.relayHelper = async path => {
+      if (path === '/api/social/relay/sync') return mode === 'up' ? { state: 'done', ok: true, sent: 0, added: 0, problem: '' } : { state: 'done', ok: false, problem: 'the relay answered 503' };
+      if (path === '/api/social/relay') return { url: URL, session: true, sessionExp: Date.now() + 3600000, mail: { lastSync: 0, notices: [] } };
+      return {};
+    };
+    try {
+      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      Object.assign(relay, { session: true, retryAt: 0, retryWait: 0, live: null, timer: { stop() {} }, syncing: false });
+      let syncs = 0; const counted = window.relayHelper;
+      window.relayHelper = async (path, v) => { if (path === '/api/social/relay/sync') syncs++; return counted(path, v); };
+      await relaySync(false);
+      const held = extra === 0 && relay.retryWait === 30000 && syncs === 1;
+      // During the wait, a check asked for by a publish waits too; "Check now" does not.
+      mode = 'up'; await relaySync(false);
+      const waited = syncs === 1 && extra === 0;
+      await relaySync(true);
+      return held && waited && syncs === 2 && extra === 2 && relay.retryWait === 0;
+    } finally {
+      window.relayHelper = realHelper; window.relayFeedOwners = realOwners;
+      if (realActive === undefined) delete window.PantheonActive; else window.PantheonActive = realActive;
+      if (realRefuse === undefined) delete window.requestsRefuseSync; else window.requestsRefuseSync = realRefuse;
+      if (realName === undefined) delete window.relayNameSync; else window.relayNameSync = realName;
+      if (hadSocial) window.social = realSocial; else delete window.social;
+      Object.keys(relay).forEach(k => { if (!(k in saved)) delete relay[k]; });
+      Object.assign(relay, saved);
+    }
+  }));
+  // (Fault pass) A relay that moves while connected: the hourly read of its info sees it, no mail check goes to it, and
+  // the mail line says where it went.
+  T('social relay fault pass: a relay that moved is seen at the hourly read of its info; no mail check goes to it and the mail line says where', () => onePage(async () => {
+    const realHelper = window.relayHelper, realActive = window.PantheonActive, hadSocial = Object.prototype.hasOwnProperty.call(window, 'social'), realSocial = window.social, saved = Object.assign({}, relay);
+    const asked = [];
+    window.PantheonActive = { every: () => ({ stop() {} }), state: () => 'active' };
+    window.relayHelper = async path => {
+      asked.push(path);
+      if (path === '/api/social/relay/info') return { ok: true, url: URL, info: { name: 'R', api: 1, host: 'relay.pantheon-labs-hq.com', load: 0.1, poll: 5, moved: 'https://relay-new.example' } };
+      if (path === '/api/social/relay/live') return { state: 'off' };
+      return { state: 'done', ok: true };
+    };
+    try {
+      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      Object.assign(relay, { session: true, poll: 1, load: 0.1, lastSync: 0, retryAt: 0, retryWait: 0, live: null, liveSeen: null, timer: { stop() {} }, syncing: false, info: { ok: true, load: 0.1, pollMinutes: 1 }, infoAt: Date.now() - 61 * 60000 });
+      await relayTick();
+      return asked.includes('/api/social/relay/info') && !asked.includes('/api/social/relay/sync') && /moved to https:\/\/relay-new\.example/.test(relayMailText());
+    } finally {
+      window.relayHelper = realHelper;
+      if (realActive === undefined) delete window.PantheonActive; else window.PantheonActive = realActive;
+      if (hadSocial) window.social = realSocial; else delete window.social;
+      Object.keys(relay).forEach(k => { if (!(k in saved)) delete relay[k]; });
+      Object.assign(relay, saved);
+    }
+  }));
+
+  T('relay info: the terms and privacy pages (https only), their version and date; the standing in words', () => {
+    const base = { api: 1, host: 'relay.test' };
+    const on = R.readInfo(Object.assign({ terms: 'https://relay.test/terms', privacy: 'https://relay.test/privacy', termsVersion: 1, termsDate: '2027-01-05' }, base));
+    const off = R.readInfo(Object.assign({ terms: null, privacy: 'http://relay.test/privacy', termsVersion: 0, termsDate: 'soon' }, base));
+    const js = R.readInfo(Object.assign({ terms: 'javascript:alert(1)' }, base));
+    const until = Date.UTC(2027, 0, 12);
+    return on.terms === 'https://relay.test/terms' && on.privacy === 'https://relay.test/privacy' && on.termsVersion === 1 && on.termsDate === '2027-01-05'
+      && off.terms === null && off.privacy === null && off.termsVersion === null && off.termsDate === null && js.terms === null
+      && R.standingText({ standing: 'good' }) === 'Your standing on the relay: good.'
+      && /limited until .*Filtered/.test(R.standingText({ standing: 'limited', standingUntil: until })) && /banned for good/.test(R.standingText({ standing: 'banned' }))
+      && /warned until/.test(R.standingText({ standing: 'warned', standingUntil: until })) && R.standingText({}) === null;
+  });
+})(window.PantheonTest);

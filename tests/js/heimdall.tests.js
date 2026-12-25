@@ -198,4 +198,14 @@
     return heimdallSigOf(at(true, 1000, 'a')) === heimdallSigOf(at(true, 2000, 'a')) && heimdallSigOf(at(true, 1000, 'a')) !== heimdallSigOf(at(true, 1000, 'b')) &&
       heimdallSigOf(at(false, 1000, 'a')) !== heimdallSigOf(at(false, 2000, 'a')) && heimdallSigOf(null) === 'null';
   });
+  // (2026-12-23) An Archimedea chain's mission on the Objective card: its place, mode, Elite when the helper could tell,
+  // deviation and risks by the game's names. Made-up activities.
+  T('Heimdall (2026-12-23): "Mission 2 of 3: Mirror Defense, Elite. Deviation: Eroding Senses. Risks: ..."; nothing of Elite when it is not known; no line outside a chain', () => {
+    const two = heimdallArchimedeaLine({ missionType: 'MT_DEFENSE', archimedea: { kind: 'CT_LAB', n: 2, of: 3, elite: true, deviation: 'HostileSecurity', risks: ['AntiMaterialWeapons', 'EMPBlackHole'] } });
+    const one = heimdallArchimedeaLine({ missionType: 'MT_ARTIFACT', archimedea: { kind: 'CT_LAB', n: 1, of: 3, elite: null, deviation: 'StickyFingers', risks: [] } });
+    const hex = heimdallArchimedeaLine({ missionType: 'MT_DEFENSE', archimedea: { kind: 'CT_HEX', n: 3, of: 3, elite: false, deviation: null, risks: ['MadeUpRisk'] } });
+    return two === 'Mission 2 of 3: Mirror Defense, Elite. Deviation: Eroding Senses. Risks: Commanding Culverins, Alluring Arcocanids' &&
+      one === 'Mission 1 of 3: Disruption. Deviation: Engorged Gruzzlings' && hex === 'Mission 3 of 3: Defense, Normal. Risks: Made Up Risk' &&
+      heimdallArchimedeaLine({ missionType: 'MT_DEFENSE' }) === null || [two, one, hex].join(' | ');
+  });
 })(window.PantheonTest);

@@ -94,6 +94,7 @@ function renderSitesPage() {
       el('p', { class: 'dim' }, 'A browser of its own for the sites on your list, in its own window: tabs, Back, Forward, Home, and copy and paste as usual. Links to any other site open in your normal browser. Sign-ins are kept between starts.'),
       !st.available ? el('p', { class: 'warn' }, st.why) : null,
       st.problem ? el('p', { class: 'warn' }, st.problem) : null,
+      st.configNote ? el('p', { class: 'warn', role: 'status' }, st.configNote) : null,   // (2026-12-23) site-browser.json mended
       el('div', { class: 'row-actions' },
         el('button', { type: 'button', class: 'btn btn-main', onclick: () => siteOpen() }, st.open ? 'Bring the site browser to the front' : 'Open the site browser'),
         el('button', { type: 'button', class: 'btn', onclick: () => show('settings') }, 'Change the list')),
@@ -368,6 +369,7 @@ function siteSettingsDraw(box) {
     modeBox,
     el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Address'), el('th', {}, '')), ...rows)),
     el('div', { class: 'row-actions' }, name, url, el('button', { type: 'button', class: 'btn btn-main', onclick: add, disabled: list.length >= 30 ? 'disabled' : null }, 'Add')),
+    ...(st && st.configNote ? [el('p', { class: 'warn', role: 'status' }, st.configNote)] : []),   // (2026-12-23) site-browser.json mended (replaceChildren would write a null)
     el('p', { class: 'dim', 'data-site-note': '1', role: 'status' }, siteUi.note || ''),
     el('div', { class: 'row-actions' },
       irisInside() ? el('button', { type: 'button', class: 'btn', onclick: () => show('sites') }, 'Open Iris') : el('button', { type: 'button', class: 'btn', onclick: () => siteOpen() }, 'Open the site browser'),
@@ -433,6 +435,7 @@ function adSettingsDraw(box) {
     el('p', { class: 'dim' }, 'Since Pantheon started: ' + PantheonFormat.num(c.blocked || 0) + ' of ' + PantheonFormat.num(c.requests || 0) + ' requests blocked on ' + PantheonFormat.num(c.pages || 0) + ' pages' + (c.usPerRequest ? ', ' + c.usPerRequest + ' microseconds a request to check.' : '.')),
     allow.length ? el('div', {}, el('p', {}, 'Sites where you allow ads:'), el('ul', {}, ...allow)) : null,
     st.problem ? el('p', { class: 'warn' }, st.problem) : null,
+    st.configNote ? el('p', { class: 'warn', role: 'status' }, st.configNote) : null,   // (2026-12-23) site-browser.json mended
     el('p', { class: 'dim', role: 'status' }, adUi.note || '')].filter(Boolean));
 }
 

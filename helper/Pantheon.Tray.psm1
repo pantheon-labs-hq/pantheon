@@ -150,9 +150,15 @@ function Stop-PantheonTray {
     # priority, and a pipeline stopped while its windows still ran scripts showed Windows Forms' "Unhandled exception" box).
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $Tray.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
-    try { if (-not $Tray.Handle.IsCompleted) { $Tray.Shell.Stop() } } catch { }
-    try { $Tray.Shell.Dispose(); $Tray.Runspace.Dispose() } catch { }
+    # (2026-12-21) Stopped with a time limit, as the overlay's (Stop-PantheonOverlay): Stop() waits for ever on a thread
+    # that does not answer (a pop-out stuck outside its message loop held a soak run until it was ended). A shell not
+    # stopped in 5 s is left to end with the process, not disposed (that waits too), and the log says so.
+    $stopped = $false   # no shell (nothing to stop) or one already ended counts as stopped; read in try, as before (StrictMode)
+    try { $stopped = (-not $Tray.Shell) -or [bool]$Tray.Handle.IsCompleted } catch { }
+    if (-not $stopped) { try { $stopped = $Tray.Shell.BeginStop($null, $null).AsyncWaitHandle.WaitOne(5000) } catch { } }
     if ($Tray.Box['ThreadErrors']) { Write-Host ("The tray icon: {0} error(s) on its thread were caught, the last: {1}" -f $Tray.Box['ThreadErrors'], $Tray.Box['ThreadError']) }
+    if (-not $stopped) { try { $Tray.Box.Error = 'it did not stop in time' } catch { }; Write-Host 'The tray icon: its thread did not stop in time; it ends with Pantheon.'; return }
+    try { $Tray.Shell.Dispose(); $Tray.Runspace.Dispose() } catch { }
 }
 
 Export-ModuleMember -Function Start-PantheonTray, Stop-PantheonTray, Initialize-PantheonHelperWindow

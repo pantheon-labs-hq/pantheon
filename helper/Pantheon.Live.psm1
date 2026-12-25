@@ -571,12 +571,68 @@ function Use-PantheonLiveClientInfo {
     }
 }
 
+# (2026-12-23, the owner's Elite Deep Archimedea) Archimedea chains as the log tells them. The chain's missions after
+# the first are named as the game names the first ("Mission name: Deep Archimedea (Deimos)").
+$script:LiveConquestNames = @{ CT_LAB = 'Deep Archimedea (Deimos)'; CT_HEX = ('Temporal Archimedea (H' + [char]0xF6 + 'llvania)') }
+# A risk variable's class, as the log names it when the mission loads ("Game [Info]: /Lotus/Types/Gameplay/EntratiLab/
+# LabConquest/MissionConditions/BlackHoleEMPConditionAura"), to its code in conquestData. Only pairs seen in one log
+# (2026-12-22, an Elite Temporal and an Elite Deep chain, host): the class loaded at each later mission was the code its
+# CD_HARD lists and CD_NORMAL does not (Quicksand, BalloonFest, EMPBlackHole), or one both list (JadeSpring,
+# AntiMaterialWeapons). (2026-12-23) The owner's next Elite Deep chain, mission 3: DeflectorsConditionAura (Deflectors,
+# CD_HARD only) and ExplosiveCrawlersConditionItem (both lists). A class not here says nothing.
+$script:LiveConquestRiskClasses = @{
+    AntimaterialWeaponsConditionItem = 'AntiMaterialWeapons'; BlackHoleEMPConditionAura = 'EMPBlackHole'
+    QuicksandConditionItem = 'Quicksand'; JadeSpringAura = 'JadeSpring'; BalloonFestConditionAura = 'BalloonFest'
+    DeflectorsConditionAura = 'Deflectors'; ExplosiveCrawlersConditionItem = 'ExplosiveCrawlers'
+}
+# The chain in a "Host loading {...}" line: its conquestData (JSON in a string) as { type; tier; missions: [{ type;
+# faction; deviation; normal: risks; hard: risks }] }, or $null when it cannot be read.
+function Read-PantheonLiveConquestChain {
+    param([string]$Json)
+    try {
+        $o = ('{' + $Json + '}') | ConvertFrom-Json
+        $cd = ([string]$o.conquestData) | ConvertFrom-Json
+        $ms = @(@($cd.Missions) | ForEach-Object {
+            $n = @($_.difficulties | Where-Object { $_.type -eq 'CD_NORMAL' })[0]; $h = @($_.difficulties | Where-Object { $_.type -eq 'CD_HARD' })[0]
+            @{ type = [string]$_.missionType; faction = [string]$_.faction; deviation = $(if ($h) { [string]$h.deviation } elseif ($n) { [string]$n.deviation } else { '' })
+               normal = @($(if ($n) { @($n.risks) })); hard = @($(if ($h) { @($h.risks) })) } })
+        $tier = $(if ($o.PSObject.Properties['labTier']) { $o.labTier } elseif ($o.PSObject.Properties['hexTier']) { $o.hexTier } else { $null })
+        return @{ type = [string]$cd.Type; tier = $tier; missions = $ms }
+    } catch { return $null }
+}
+# An Archimedea mission's place in its chain ("Host - Setting Netvar CurrentMissionCount: 1" is the second) and, where
+# the log shows it, whether the chain is Elite: a risk only its Elite (CD_HARD) list has was loaded with the mission, or
+# (Temporal only) its enemies' levels are those the game's screen gives Elite (475 - 500) or not (350 - 375), as
+# app/js/engine/archimedea.js has them. Else it is not said: the first mission loads no risk classes, and a Deep
+# Archimedea's normal levels are not known.
+function Set-PantheonLiveArchimedea {
+    param($A, [string]$Kind, [int]$N)
+    if (-not $A.Contains('archimedea') -or -not $A['archimedea']) { $A['archimedea'] = @{ kind = $Kind; n = $N; of = 3; elite = $null; deviation = $null; risks = @() } }
+    $ar = $A['archimedea']; $ar.n = $N
+    $cq = $(if ($A.Contains('conquest')) { $A['conquest'] } else { $null })
+    $ms = $(if ($cq -and $cq.chain) { @($cq.chain.missions) } else { @() })
+    if ($ms.Count) { $ar.of = $ms.Count }
+    $mi = $(if ($N -ge 1 -and $N -le $ms.Count) { $ms[$N - 1] } else { $null })
+    if ($mi) {
+        $ar.deviation = $mi.deviation
+        $hardOnly = @($mi.hard | Where-Object { $mi.normal -notcontains $_ })
+        $seen = @($cq.loaded | ForEach-Object { $(if ($script:LiveConquestRiskClasses.ContainsKey([string]$_)) { $script:LiveConquestRiskClasses[[string]$_] }) } | Where-Object { $_ })
+        if (@($hardOnly | Where-Object { $seen -contains $_ }).Count) { $ar.elite = $true; $ar.risks = @($mi.hard) }
+    }
+    if ($null -eq $ar.elite -and $Kind -eq 'CT_HEX' -and $A.Contains('enemyLevels') -and $A.enemyLevels) {
+        if ([int]$A.enemyLevels.min -ge 475) { $ar.elite = $true } elseif ([int]$A.enemyLevels.max -le 375) { $ar.elite = $false }
+    }
+    if ($mi -and $null -ne $ar.elite -and -not @($ar.risks).Count) { $ar.risks = @($(if ($ar.elite) { $mi.hard } else { $mi.normal })) }
+}
+
 # (2026-12-18) Whether a settings line belongs to the settings of a job or drive started in a hub ('plainsInfo'), kept
 # for it: within 2 min of its "Host entering plains" line, while no mission is being played (a mission picked in the hub
 # and still loading may be a pick left for the drive; the drive's own start takes them).
 function Test-PantheonLiveHubStartInfo {
     param($Live, $A, [long]$At)
-    return [bool]($Live.Contains('clientInfo') -and $Live.clientInfo -and $Live.clientInfo['host'] -and ($At - [long]$Live.clientInfo.at) -le 120000 -and -not ($A -and $A.kind -eq 'mission' -and $A.state -eq 'playing'))
+    # (2026-12-23) An Archimedea chain's next mission's block ('conquestInfo') is written while the last one may still
+    # be the one played: it is the next one's all the same.
+    return [bool]($Live.Contains('clientInfo') -and $Live.clientInfo -and $Live.clientInfo['host'] -and ($At - [long]$Live.clientInfo.at) -le 120000 -and ($Live.clientInfo['conquest'] -or -not ($A -and $A.kind -eq 'mission' -and $A.state -eq 'playing')))
 }
 
 # (2026-12-16) A code's words: "VoidEnergyOverload" "Void Energy Overload", "OrokinTowerDerelict" "Orokin Tower Derelict".
@@ -998,6 +1054,15 @@ $script:LiveRules = @(
     @{ key = 'nemySpec='; rx = '^\s+(?:extraE|e)nemySpec=\S*?(?<f>(?i:Grineer|Corpus|Infested|Corrupted|Orokin|Sentient|Narmer|Murmur|Scaldra|Techrot|Anarch))'; name = 'enemySpec' }
     # (2026-12-18) A job's or drive's settings when it starts in a hub: the same block, after this line (see 'plainsInfo').
     @{ key = 'EidolonMP.lua: Host entering plains with MissionInfo'; rx = 'EidolonMP\.lua: Host entering plains with MissionInfo'; name = 'plainsInfo' }
+    # (2026-12-23, the owner's Elite Deep Archimedea) An Archimedea chain's second and third missions have no "Mission
+    # name" line: the chain's script writes "Host loading {... conquestData ...} with MissionInfo:" and the mission's
+    # block after it (see 'conquestInfo'); the chain's place in it (0, 1, 2) when each begins ('conquestCount'); and the
+    # mission's risk variables load as classes ('conquestCondition', for Elite: see $script:LiveConquestRiskClasses).
+    @{ key = 'Conquest.lua: Host loading {'; rx = '(?<k>Lab|Hex)Conquest\.lua: Host loading \{(?<j>.*)\} with MissionInfo'; name = 'conquestInfo' }
+    @{ key = 'Conquest.lua: Host - Setting Netvar CurrentMissionCount: '; rx = '(?<k>Lab|Hex)Conquest\.lua: Host - Setting Netvar CurrentMissionCount: (?<n>\d+)'; name = 'conquestCount' }
+    # The squad's LOAD_LEVEL message for a chain's first mission carries the same conquestData (just after it starts).
+    @{ key = 'received LOAD_LEVEL message mission={"hubMission":"'; rx = 'received LOAD_LEVEL message mission=\{(?<j>.*"conquestData".*)\} teamId='; name = 'conquestLoadLevel' }
+    @{ key = '/MissionConditions/'; rx = 'Game \[Info\]: /Lotus/Types/Gameplay/\S+/MissionConditions/(?<c>\w+)\s*$'; name = 'conquestCondition' }
     @{ key = '    minEnemyLevel='; rx = '^\s+minEnemyLevel=(?<n>\d+)'; name = 'minEnemyLevel' }
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     # (2026-12-15) A client's MissionInfo is written as JSON ("faction" : "FC_TAU_SENTIENT", "minEnemyLevel" : 170).
@@ -2308,13 +2373,18 @@ function Add-PantheonLiveLines {
     # Feeds whole lines to the live state. Lines are "<seconds> <Category> [<Level>]: <text>".
     # (2026-12-19, the look waits) -NoTrades: the trades are made after the last slice (Update-PantheonLiveFile).
     param($Live, [string[]]$Lines, [switch]$NoTrades)
+    # (2026-12-23, the lead) A line that throws is named for Update-PantheonLiveFile (the very string, so it is found in
+    # its slice even when another line has the same text), which skips it and feeds the rest. A trap costs nothing
+    # until one throws.
+    trap { $Live['badLine'] = $line; break }
+    $line = $null
     $keyFinder = $(if ($script:LiveKeysInPs) { $null } else { $script:LiveKeyFinder })
     foreach ($line in $Lines) {
         if (-not $line) { continue }
         if ($line.Contains('Cave selection') -or $line.Contains('Duviri Seed: ') -or $line.Contains('RollDuviriOffers - ')) { Add-PantheonLiveCaveLine -Live $Live -Line $line }
         # (s59) Trade and shop lines are kept for Update-PantheonLiveTrades. A trade's question runs over several
         # lines (what is given, then what is got) up to "leftItem=" (", title= leftItem=" on the owner's log, 2026-12-12).
-        if ($Live.tradeOpen -or $line.Contains(' trade') -or $line.Contains('Purchase') -or $line.Contains('Conversation option') -or $line.Contains('Vendor.swf') -or $line.Contains('DialogWithCards') -or $line.Contains('Manifest) starting')) {
+        if ($Live.tradeOpen -or $line.Contains(' trade') -or $line.Contains('Purchase') -or $line.Contains('Conversation option') -or $line.Contains('Vendor.swf') -or $line.Contains('DialogWithCards') -or $line.Contains('Manifest) starting') -or ($line.Contains('Starting dialogue ') -and $line.Contains('Vendor'))) {   # (2026-12-23) a vendor named only by its dialogue ("Starting dialogue HelamekVendor")
             [void]$Live.tradeText.AppendLine($line); $Live.tradeDirty = $true
             if ($line.Contains('accept this trade')) { $Live.tradeOpen = -not $line.Contains('leftItem=') }
             elseif ($Live.tradeOpen -and $line.Contains('leftItem=')) { $Live.tradeOpen = $false }
@@ -2575,7 +2645,11 @@ function Add-PantheonLiveLines {
                         # (2026-12-13, the owner's Ringway drive) A highway leg driven on from a hub has no "Mission name"
                         # line: it is named from the hub it leaves.
                         $nm = $(if ($mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'hub' -and $a.name) { "Highway from $($a.name)" } elseif ($script:LivePlaceNames.ContainsKey($loc)) { $script:LivePlaceNames[$loc] } elseif ($script:LiveNodeNames.ContainsKey($loc)) { $script:LiveNodeNames[$loc] } else { $loc })
+                        # (2026-12-23) An Archimedea chain's next mission is named as the chain, not by its node.
+                        $cq = $(if ($Live.Contains('conquestNext') -and $Live['conquestNext'] -and ($at - [long]$Live['conquestNext'].at) -le 120000) { $Live['conquestNext'] } else { $null })
+                        if ($cq) { $nm = $script:LiveConquestNames[$cq.kind] }
                         $a = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $nm -At $at
+                        if ($cq) { $a['conquest'] = $cq; $Live['conquestNext'] = $null }
                     }
                     $a.missionType = $mt; $a.node = $loc; $a.state = 'playing'; $a.startedAt = $at
                     Use-PantheonLiveClientInfo -Live $Live -A $a -At $at
@@ -2659,9 +2733,15 @@ function Add-PantheonLiveLines {
                 $arch = $(if ($sets.Count -gt 1) { $sets[-2] } else { $null })
                 $key = "$($arb.node)|$($arb.frame)|$($arb.weapons -join ',')|$(if ($arch) { "$($arch.frame)|$($arch.weapons -join ',')" })"
                 if ($Live.Contains('elite') -and $Live.elite -and $Live.elite.key -eq $key) { break }
-                $Live['elite'] = @{ key = $key; at = $at; arbitration = $arb; archon = $arch }
-                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ("Arbitration bonus gear, $($arb.node): " + (@(@($arb.frame) + @($arb.weapons) | Where-Object { $_ }) -join ', '))
-                if ($arch) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ('Archon Hunt bonus gear: ' + (@(@($arch.frame) + @($arch.weapons) | Where-Object { $_ }) -join ', ')) }
+                # (2026-12-23) The game writes both sets at every level it loads; each is told when it changes, on its own
+                # (the Arbitration's changes every hour, the Archon Hunt's every week).
+                $archKey = $(if ($arch) { "$($arch.frame)|$($arch.weapons -join ',')" } else { '' })
+                $arbSame = $Live.Contains('elite') -and $Live.elite -and $Live.elite.key.StartsWith("$($arb.node)|$($arb.frame)|$($arb.weapons -join ',')|")
+                $lastArch = $(if ($Live.Contains('elite') -and $Live.elite -and $Live.elite['archKey']) { [string]$Live.elite['archKey'] } else { '' })
+                $archSame = $archKey -and $archKey -eq $lastArch
+                $Live['elite'] = @{ key = $key; at = $at; arbitration = $arb; archon = $arch; archKey = $(if ($archKey) { $archKey } else { $lastArch }) }
+                if (-not $arbSame) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ("Arbitration bonus gear, $($arb.node): " + (@(@($arb.frame) + @($arb.weapons) | Where-Object { $_ }) -join ', ')) }
+                if ($arch -and -not $archSame) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ('Archon Hunt bonus gear: ' + (@(@($arch.frame) + @($arch.weapons) | Where-Object { $_ }) -join ', ')) }
             }
             'icebindStep' {
                 if (-not $a -or $a.kind -ne 'mission') { break }
@@ -2716,6 +2796,27 @@ function Add-PantheonLiveLines {
                     if (-not ($a.Contains('enemyLevels') -and $a.enemyLevels)) { $a.enemyLevels = @{ min = [int]$m.Groups['lo'].Value; max = [int]$m.Groups['hi'].Value } }
                     if ($m.Groups['rest'].Value -match 'CamperHeistOrbFight') { Add-PantheonLiveProfitTaker -Live $Live -A $a -At $at }
                 }
+            }
+            'conquestInfo' {
+                # (2026-12-23) An Archimedea chain's next mission: its MissionInfo follows (faction, levels: kept as a hub
+                # start's are), and its sync line starts it named as the chain (see 'sync').
+                $kind = $(if ($m.Groups['k'].Value -eq 'Lab') { 'CT_LAB' } else { 'CT_HEX' })
+                $Live['conquestNext'] = @{ at = $at; kind = $kind; chain = (Read-PantheonLiveConquestChain -Json $m.Groups['j'].Value); loaded = New-Object System.Collections.ArrayList }
+                $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null; kp = $null; meta = $null; mt = $null; host = $true; conquest = $true }
+            }
+            'conquestLoadLevel' {
+                if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('conquest') -and $a['conquest']) -and ($at - [long]$a.startedAt) -le 30000) {
+                    $ch = Read-PantheonLiveConquestChain -Json $m.Groups['j'].Value
+                    if ($ch) { $a['conquest'] = @{ at = $at; kind = $ch.type; chain = $ch; loaded = New-Object System.Collections.ArrayList } }
+                    if ($ch -and $a.Contains('archimedea') -and $a['archimedea']) { Set-PantheonLiveArchimedea -A $a -Kind $a['archimedea'].kind -N $a['archimedea'].n }   # its place came first
+                }
+            }
+            'conquestCondition' {
+                $cq = $(if ($Live.Contains('conquestNext') -and $Live['conquestNext'] -and ($at - [long]$Live['conquestNext'].at) -le 120000) { $Live['conquestNext'] } elseif ($a -and $a.kind -eq 'mission' -and $a.Contains('conquest') -and $a['conquest']) { $a['conquest'] } else { $null })
+                if ($cq) { [void]$cq.loaded.Add($m.Groups['c'].Value) }
+            }
+            'conquestCount' {
+                if ($a -and $a.kind -eq 'mission') { Set-PantheonLiveArchimedea -A $a -Kind $(if ($m.Groups['k'].Value -eq 'Lab') { 'CT_LAB' } else { 'CT_HEX' }) -N ([int]$m.Groups['n'].Value + 1) }
             }
             'plainsInfo' {
                 # (2026-12-18, Wave B: the Ringway's drives had no Steel Path, faction or levels live) A job or drive started
@@ -4114,7 +4215,24 @@ function Update-PantheonLiveFile {
     while ($done -lt $lines.Count) {
         $n = [math]::Min($script:LiveSliceLines, $lines.Count - $done)
         $slice = $(if ($done -eq 0 -and $n -eq $lines.Count) { $lines } else { [string[]]$lines[$done..($done + $n - 1)] })
-        Add-PantheonLiveLines -Live $Live -Lines $slice -NoTrades
+        # (2026-12-23, the lead) A line that throws no longer loses the rest of its slice (the offset has moved on):
+        # it is skipped and noted (Live.badLines: the message only, never the line, which can name other players),
+        # and the rest is fed, again after each one that throws. The usual path is the one call, as before.
+        $rest = $slice
+        while ($rest.Count) {
+            $Live['badLine'] = $null
+            try { Add-PantheonLiveLines -Live $Live -Lines $rest -NoTrades; break }
+            catch {
+                $bad = $Live['badLine']; $at = -1
+                if ($null -ne $bad) { for ($i = 0; $i -lt $rest.Count; $i++) { if ([object]::ReferenceEquals($rest[$i], $bad)) { $at = $i; break } } }
+                $Live['badLineCount'] = [long]$Live['badLineCount'] + 1   # (read by index: safe for a Live made anywhere, under any StrictMode)
+                if ($null -eq $Live['badLines']) { $Live['badLines'] = New-Object System.Collections.ArrayList }
+                # the message with its quoted parts folded: it can quote a piece of the line (a player's name)
+                if ($Live['badLines'].Count -lt 20) { [void]$Live['badLines'].Add(([string]$_.Exception.Message -replace "'[^']*'", "'...'" -replace '"[^"]*"', '"..."')) }
+                if ($at -lt 0) { break }   # not one line's fault: the rest of the slice is left, as before
+                $rest = $(if ($at + 1 -lt $rest.Count) { [string[]]$rest[($at + 1)..($rest.Count - 1)] } else { [string[]]@() })
+            }
+        }
         if ($null -ne $Live.watchBuffer) { $Live.watchBuffer.AddRange([string[]]$slice) }
         $done += $n
         if ($done -lt $lines.Count -and (Test-PantheonRequestWaiting)) {
@@ -4148,6 +4266,9 @@ function Get-PantheonLiveView {
         [ordered]@{
             kind = $a.kind; name = $a.name; node = $a.node; missionType = $a.missionType; steelPath = ([bool]$a.steelPath -and -not ($a.Contains('nightwalk') -and $a['nightwalk'])); nightwalk = [bool]($a.Contains('nightwalk') -and $a['nightwalk']); fissure = [bool]$a.fissure
             state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; squad = $a.squad; players = @($a.players); frames = (Get-PantheonLiveSquadFrames -Activity $a)
+            # (2026-12-23) An Archimedea chain's mission: kind (CT_LAB | CT_HEX), n of `of`, elite ($true, $false, or $null
+            # when the log does not say), its deviation and risks as codes (the ones applied, when Elite is known).
+            archimedea = $(if ($a.Contains('archimedea') -and $a['archimedea']) { $ar = $a['archimedea']; [ordered]@{ kind = $ar.kind; n = $ar.n; of = $ar.of; elite = $ar.elite; deviation = $ar.deviation; risks = @($ar.risks) } } else { $null })
             faction = $(if ($a.Contains('faction')) { $a.faction } else { $null }); enemyLevels = $(if ($a.Contains('enemyLevels') -and $a.enemyLevels) { [ordered]@{ min = $a.enemyLevels.min; max = $a.enemyLevels.max } } else { $null })
             objective = [ordered]@{ mode = $a.objective.mode; wave = $a.objective.wave; waveTotal = $a.objective.waveTotal; tier = $a.objective.tier; tierAt = $a.objective.tierAt; clockAt = $a.objective.clockAt; capsules = $a.objective.capsules; capsuleAt = $a.objective.capsuleAt; stage = $a.objective.stage; stages = $a.objective.stages; stageSeconds = $a.objective.stageSeconds; stageAt = $a.objective.stageAt; stageDone = $a.objective.stageDone; targetHealth = $a.objective.targetHealth; targetHealthFirst = $a.objective.targetHealthFirst; pillars = $a.objective.pillars; detail = $a.objective.detail
                 panel = $(if ($a.objective.panel) { $pv = [ordered]@{}; foreach ($k in ($a.objective.panel.Keys | Sort-Object)) { $x = $a.objective.panel[$k]; $pv[$k] = [ordered]@{ value = $x.value; of = $x.of; at = $x.at; max = $a.objective.panelMax[$k] } }; $pv } else { $null })

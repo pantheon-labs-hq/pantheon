@@ -10,6 +10,15 @@
 #   - reads the PC's graphics memory, memory and free disk space, so the page can say which model fits;
 #   - asks the chosen model one fixed test question in the background (POST /api/chat) and times the answer.
 # Nothing about the player's account is sent to the model by this module.
+# (2026-12-23) Ollama also lists "cloud" models, which it runs on its own servers through the same address on this PC
+# (named <model>:cloud or <model>-cloud, and marked in /api/tags and /api/show by remote_host and remote_model). Pantheon
+# never asks one: they are not offered in the list, and a question, the test question or "free the memory" for one,
+# chosen before, is refused before anything is sent. A model counts as local only on positive evidence of a model file
+# on this PC (Iris's review): in /api/tags no remote field and a size of a real model file (10 MB or more; a cloud
+# entry is a few hundred bytes), else in /api/show no remote field and what only a local file gives (tensors, or
+# model_info keys read from the file: tokenizer.*, general.parameter_count; a cloud model's model_info holds only
+# general.architecture, general.basename and <family>.context_length / .embedding_length, from its config). Anything
+# else is "unchecked" and is not asked either. A local model named like a cloud one is refused (the safe side).
 #
 # Test overrides: PANTHEON_OLLAMA = 'off' (no local AI at all) or http://127.0.0.1:<port> (a stand-in);
 # PANTHEON_OLLAMA_EXE = a path that stands for the program's file ('none': not installed);
@@ -21,6 +30,65 @@ $script:CephalonModelPattern = '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$'
 $script:CephalonTestQuestion = 'Reply with one short sentence that says you are ready.'
 
 function Test-PantheonCephalonModelName { param([string]$Name) return [bool]($Name -match $script:CephalonModelPattern) }
+
+# The words the page shows for a cloud model (app/js/engine/cephalon.js has the same sentence).
+$script:CephalonCloudWords = 'This model runs on Ollama''s servers, not on your PC, so Pantheon doesn''t use it.'
+
+function Test-PantheonCephalonCloudName {
+    # $true for a name with Ollama's cloud tag: <model>:cloud or <model>:<size>-cloud (any case).
+    param([string]$Name)
+    return [bool]($Name -match '(?i)[:-]cloud$')
+}
+
+function Test-PantheonCephalonRemoteEntry {
+    # $true for a model entry of /api/tags or an answer of /api/show that Ollama runs elsewhere: the cloud tag on its
+    # name, or a remote_host or remote_model given.
+    param($Entry, [string]$Name = '')
+    if (-not $Name -and $Entry -and $Entry.PSObject.Properties['name']) { $Name = [string]$Entry.name }
+    if (Test-PantheonCephalonCloudName $Name) { return $true }
+    if (-not $Entry) { return $false }
+    foreach ($f in @('remote_host', 'remote_model')) { if ($Entry.PSObject.Properties[$f] -and ([string]$Entry.$f).Trim()) { return $true } }
+    return $false
+}
+
+$script:CephalonLocalMinBytes = 10MB   # (the smallest models people use, 135M parameters, are about 90 MB)
+
+function Test-PantheonCephalonFileEntry {
+    # $true for an /api/tags entry that shows a model file on this PC: no remote field and a size of 10 MB or more.
+    param($Entry)
+    if (-not $Entry -or (Test-PantheonCephalonRemoteEntry -Entry $Entry)) { return $false }
+    $size = 0.0
+    if (-not $Entry.PSObject.Properties['size'] -or -not [double]::TryParse([string]$Entry.size, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$size)) { return $false }
+    return ($size -ge $script:CephalonLocalMinBytes)
+}
+
+function Test-PantheonCephalonFileShow {
+    # $true for an /api/show answer that shows a model file on this PC: no remote field, and tensors or model_info keys
+    # that only the file gives (a cloud model's model_info is made from its config: general.architecture,
+    # general.basename, <family>.context_length and <family>.embedding_length).
+    param($Show, [string]$Name)
+    if (-not $Show -or (Test-PantheonCephalonRemoteEntry -Entry $Show -Name $Name)) { return $false }
+    if ($Show.PSObject.Properties['tensors'] -and @($Show.tensors | Where-Object { $_ }).Count) { return $true }
+    if (-not $Show.PSObject.Properties['model_info'] -or -not $Show.model_info) { return $false }
+    $keys = @($Show.model_info.PSObject.Properties | ForEach-Object { [string]$_.Name })
+    return [bool](@($keys | Where-Object { $_ -like 'tokenizer.*' -or $_ -eq 'general.parameter_count' }).Count)
+}
+
+function Test-PantheonCephalonLocal {
+    # Whether a model runs on this PC, asked last before anything is sent for it: 'local' (positive evidence of a model
+    # file here), 'cloud' (the cloud tag, or a remote field in /api/tags or /api/show) or 'unchecked' (no evidence
+    # either way: then it is not asked either).
+    param([string]$Server, [string]$Model)
+    if (Test-PantheonCephalonCloudName $Model) { return 'cloud' }
+    $tags = Invoke-PantheonCephalonRequest -Server $Server -Path '/api/tags' -TimeoutMs 3000
+    if ($tags.ok -and $tags.body -and $tags.body.PSObject.Properties['models']) {
+        $m = @($tags.body.models | Where-Object { $_ -and $_.PSObject.Properties['name'] -and [string]$_.name -eq $Model }) | Select-Object -First 1
+        if ($m) { if (Test-PantheonCephalonRemoteEntry -Entry $m -Name $Model) { return 'cloud' }; if (Test-PantheonCephalonFileEntry $m) { return 'local' } }
+    }
+    $show = Invoke-PantheonCephalonRequest -Server $Server -Path '/api/show' -Method 'POST' -TimeoutMs 3000 -Body @{ model = $Model }
+    if ($show.ok -and $show.body) { if (Test-PantheonCephalonRemoteEntry -Entry $show.body -Name $Model) { return 'cloud' }; if (Test-PantheonCephalonFileShow -Show $show.body -Name $Model) { return 'local' } }
+    return 'unchecked'
+}
 
 function Get-PantheonCephalonServer {
     # The local AI program's address, or $null when a test switched it off. Only this PC is ever accepted.
@@ -142,8 +210,12 @@ function Get-PantheonCephalonFacts {
     if ($t.ok -and $t.body.models) {
         $facts.models = @($t.body.models | Where-Object { Test-PantheonCephalonModelName ([string]$_.name) } | Select-Object -First 60 | ForEach-Object {
             $family = [string]$_.details.family; $name = [string]$_.name
+            # (2026-12-23) A cloud model is listed as such (cloud), never as one to chat with; nor is one without
+            # evidence of a model file on this PC (unchecked).
+            $cloud = Test-PantheonCephalonRemoteEntry -Entry $_ -Name $name
+            $file = -not $cloud -and (Test-PantheonCephalonFileEntry $_)
             [ordered]@{ name = $name; sizeGb = [Math]::Round([double]$_.size / 1GB, 1); parameters = ([string]$_.details.parameter_size -replace '[^0-9A-Za-z.]', '')
-                chat = [bool]($name -notmatch 'embed' -and $family -notmatch 'bert') }
+                chat = [bool]($file -and $name -notmatch 'embed' -and $family -notmatch 'bert'); cloud = [bool]$cloud; unchecked = [bool](-not $cloud -and -not $file) }
         })
     }
     return $facts
@@ -151,17 +223,23 @@ function Get-PantheonCephalonFacts {
 
 function Start-PantheonCephalonTest {
     # Asks the model the test question in a background runspace (loading a model can take a minute). One at a time.
-    # Returns 'started', 'running', 'badmodel' or 'off' (a test switched the local AI off).
+    # Returns 'started', 'running', 'badmodel', 'off' (a test switched the local AI off), 'cloud' (a model Ollama runs
+    # on its own servers: nothing is sent) or 'unchecked' (whether it runs on this PC could not be told: nothing sent).
     param($State, [string]$Model)
     if ($State.CephalonTest -and -not $State.CephalonTest.Handle.IsCompleted) { return 'running' }
     if ($State.CephalonTest) { try { $State.CephalonTest.Shell.Dispose() } catch { }; $State.CephalonTest = $null }
     if (-not (Test-PantheonCephalonModelName $Model)) { return 'badmodel' }
     $server = Get-PantheonCephalonServer
     if (-not $server) { return 'off' }
+    $where = Test-PantheonCephalonLocal -Server $server -Model $Model
+    if ($where -ne 'local') { return $where }
     $shell = [powershell]::Create()
     $job = {
         param($ModulePath, $Server, $Model, $Question)
         Import-Module $ModulePath -Force
+        # (Iris's review) judged again here, the last thing before the question goes, as the module took a moment to load.
+        $where = Test-PantheonCephalonLocal -Server $Server -Model $Model
+        if ($where -ne 'local') { return [ordered]@{ model = $Model; ok = $false; seconds = 0; answer = ''; problem = $where } }
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-PantheonCephalonRequest -Server $Server -Path '/api/chat' -Method 'POST' -TimeoutMs 180000 -Body @{ model = $Model; stream = $false; messages = @(@{ role = 'user'; content = $Question }); options = @{ temperature = 0; num_predict = 40 } }
         $sw.Stop()
@@ -259,7 +337,8 @@ function Test-PantheonCephalonTurn {
 function Start-PantheonCephalonTurn {
     # Returns 'started', 'running', 'badmodel', 'bad' (the reason is in $script:CephalonTurnProblem), 'off', or
     # 'noroom' (the model is not loaded and the graphics card has too little free memory for it: $script:CephalonRoom
-    # holds the two figures; -Force sends the question all the same).
+    # holds the two figures; -Force sends the question all the same), 'cloud' or 'unchecked' (as for the test question:
+    # nothing is sent, -Force or not).
     param($State, [string]$Model, [string]$Messages, [string]$Tools, [switch]$Force)
     if ($State.CephalonTurn -and -not $State.CephalonTurn.Handle.IsCompleted) { return 'running' }
     if ($State.CephalonTurn) { try { $State.CephalonTurn.Shell.Dispose() } catch { }; $State.CephalonTurn = $null }
@@ -269,6 +348,9 @@ function Start-PantheonCephalonTurn {
     $script:CephalonTurnProblem = Test-PantheonCephalonTurn -Messages $Messages -Tools $Tools
     if ($script:CephalonTurnProblem) { return 'bad' }
     if (-not $Force) { $script:CephalonRoom = Test-PantheonCephalonRoom -Server $server -Model $Model; if (-not $script:CephalonRoom.ok) { return 'noroom' } }
+    # (Iris's review) The last thing before the question's body is made.
+    $where = Test-PantheonCephalonLocal -Server $server -Model $Model
+    if ($where -ne 'local') { return $where }
     $body = '{"model":' + (ConvertTo-Json -InputObject $Model) + ',"stream":false,"keep_alive":"5m","options":{"temperature":0,"num_ctx":8192},"messages":' + $Messages + $(if ($Tools) { ',"tools":' + $Tools } else { '' }) + '}'
     $shell = [powershell]::Create()
     $box = [hashtable]::Synchronized(@{ stop = $false })
@@ -326,6 +408,8 @@ function Clear-PantheonCephalonModel {
     $server = Get-PantheonCephalonServer
     if (-not $server) { return @{ ok = $false; problem = 'off' } }
     for ($i = 0; $i -lt 20 -and $State.CephalonTurn -and -not $State.CephalonTurn.Handle.IsCompleted; $i++) { Start-Sleep -Milliseconds 100 }
+    $where = Test-PantheonCephalonLocal -Server $server -Model $Model
+    if ($where -ne 'local') { return @{ ok = $false; problem = $where } }
     $r = Invoke-PantheonCephalonRequest -Server $server -Path '/api/generate' -Method 'POST' -TimeoutMs 8000 -Body @{ model = $Model; keep_alive = 0 }
     return @{ ok = [bool]$r.ok; problem = [string]$r.problem }
 }
@@ -448,4 +532,4 @@ function Get-PantheonCephalonStatus {
         test = (Get-PantheonCephalonTest -State $State); available = [bool](Get-PantheonCephalonServer) }
 }
 
-Export-ModuleMember -Function Start-PantheonCephalonPull, Get-PantheonCephalonPull, Get-PantheonCephalonConfirmWords, Get-PantheonGpuFreeGb, Test-PantheonCephalonRoom, Add-PantheonCephalonTrail, Set-PantheonCephalonTrailMark, Get-PantheonCephalonTrail, Clear-PantheonCephalonTrail, Get-PantheonCephalonTrailPath, Test-PantheonCephalonTurn, Start-PantheonCephalonTurn, Get-PantheonCephalonTurn, Stop-PantheonCephalonTurn, Clear-PantheonCephalonModel, Test-PantheonCephalonModelName, Get-PantheonCephalonServer, Invoke-PantheonCephalonRequest, Get-PantheonCephalonExe, Get-PantheonPcFacts, Get-PantheonCephalonFacts, Start-PantheonCephalonTest, Get-PantheonCephalonTest, Get-PantheonCephalonStatus
+Export-ModuleMember -Function Test-PantheonCephalonCloudName, Test-PantheonCephalonRemoteEntry, Test-PantheonCephalonFileEntry, Test-PantheonCephalonFileShow, Test-PantheonCephalonLocal, Start-PantheonCephalonPull, Get-PantheonCephalonPull, Get-PantheonCephalonConfirmWords, Get-PantheonGpuFreeGb, Test-PantheonCephalonRoom, Add-PantheonCephalonTrail, Set-PantheonCephalonTrailMark, Get-PantheonCephalonTrail, Clear-PantheonCephalonTrail, Get-PantheonCephalonTrailPath, Test-PantheonCephalonTurn, Start-PantheonCephalonTurn, Get-PantheonCephalonTurn, Stop-PantheonCephalonTurn, Clear-PantheonCephalonModel, Test-PantheonCephalonModelName, Get-PantheonCephalonServer, Invoke-PantheonCephalonRequest, Get-PantheonCephalonExe, Get-PantheonPcFacts, Get-PantheonCephalonFacts, Start-PantheonCephalonTest, Get-PantheonCephalonTest, Get-PantheonCephalonStatus

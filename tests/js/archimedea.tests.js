@@ -60,4 +60,12 @@
       && none.setup === null && none.loadout.every(r => r.items === null && r.bonus === null) && A.view(world, 'CT_LAB', {}).setup === null
       && v.potential === A.view(world, 'CT_LAB', {}).potential;
   });
+  // (2026-12-23) The five codes the game's screen named for an Elite Deep Archimedea (matched by position), with the
+  // wiki's descriptions; a code still not seen stays in its own words, marked.
+  T('Archimedea (2026-12-23): StickyFingers, HostileSecurity, GrowingIncursion, PointBlank and EMPBlackHole by the game\'s names (Engorged Gruzzlings, Eroding Senses, Fissure Cascade, Myopic Munitions, Alluring Arcocanids), described; MadeUpRisk still marked', () => {
+    const want = { StickyFingers: 'Engorged Gruzzlings', HostileSecurity: 'Eroding Senses', GrowingIncursion: 'Fissure Cascade', PointBlank: 'Myopic Munitions', EMPBlackHole: 'Alluring Arcocanids' };
+    const named = Object.keys(want).every(c => { const x = A.condition(c); return x.name === want[c] && x.guessed === false && x.text.length > 20 && !/Not yet seen/.test(x.text); });
+    const u = A.condition('MadeUpRisk');
+    return named && /15m/.test(A.condition('PointBlank').text) && u.guessed === true && u.name === 'Made Up Risk' && /Not yet seen/.test(u.text);
+  });
 })(window.PantheonTest);

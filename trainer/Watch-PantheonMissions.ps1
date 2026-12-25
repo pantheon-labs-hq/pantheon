@@ -1,6 +1,6 @@
 # Mission recorder for building the live companion's screen readers (plan 46 section 8, s59).
-# Follows EE.log (read-only) with the live module and keeps pictures of the Warframe window, only while it is the
-# window in front (as the trainer does; nothing is clicked, typed, hooked or read from the game):
+# Follows EE.log (read-only) with the live module and keeps pictures of the Warframe window, its own picture also
+# while it is behind other windows (PrintWindow, 2026-12-23; nothing is clicked, typed, hooked or read from the game):
 #   - every EverySeconds during a mission (the HUD's objective panel);
 #   - a burst at 1 a second when a mission starts, and every second for 3 minutes when it ends (the results screens, while the owner hovers them);
 #   - a burst at each event the log flags (boss, Black Rain, a down, a migration) and at each new screen;
@@ -136,8 +136,10 @@ while ((Get-NowMs) -lt $endAt -and -not (Test-Path (Join-Path $Out 'stop.txt')))
         $why = ([IO.File]::ReadAllText($markFile)).Trim(); Remove-Item $markFile -Force
         Write-Line 'marks.jsonl' @{ at = $now; by = 'chat'; text = $why }; Start-Burst $now 12 1000 ('mark: ' + $why)
     }
-    $inFront = [Pantheon.Vision]::WarframeInFront()
-    $down = ($inFront -ne [IntPtr]::Zero) -and [Pantheon.Vision]::KeyDown($MarkKey)
+    # (2026-12-23) The game's own window, in front or behind others (PrintWindow); the mark key counts only while
+    # it is in front, since a key is seen in every program.
+    $inFront = [Pantheon.Vision]::WarframeWindow()
+    $down = [Pantheon.Vision]::GameInFront() -and [Pantheon.Vision]::KeyDown($MarkKey)
     if ($down -and -not $keyWasDown) { Write-Line 'marks.jsonl' @{ at = $now; by = 'key'; text = 'key' }; Start-Burst $now 12 1000 'mark: key' }
     $keyWasDown = $down
 
@@ -152,7 +154,7 @@ while ((Get-NowMs) -lt $endAt -and -not (Test-Path (Join-Path $Out 'stop.txt')))
     }
     if (-not $why) { continue }
     if ($inFront -eq [IntPtr]::Zero) {
-        if (-not $notInFront) { Write-Line 'frames.jsonl' @{ at = $now; why = $why; skipped = 'Warframe not in front' }; $notInFront = $true }
+        if (-not $notInFront) { Write-Line 'frames.jsonl' @{ at = $now; why = $why; skipped = 'no game window (closed or minimised)' }; $notInFront = $true }
         continue
     }
     $notInFront = $false

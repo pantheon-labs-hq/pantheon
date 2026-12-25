@@ -1105,6 +1105,52 @@ function ebisuHiddenSection() {
     items.length > 1 ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => ebisuSaveHidden({ items: [], cats: h.cats }) }, 'Show every item again') : null);
 }
 
+// ---------- Prices read from the screen (2026-12-22) ----------
+// Vendors whose prices change (rotating wares, weekly prices) show them only on the confirm panel; with "Read vendor
+// prices from the screen" on (Heimdall's live settings, off by default), the helper reads each confirm panel the player
+// opens (Pantheon.VendorPrices.psm1) and keeps the costs by vendor and week. Shown here: this week's readings.
+let ebisuVendorPrices = null, ebisuVendorPricesAsked = 0;
+// (2026-12-23, Ptah's review 5) Asked again at each draw, at most every 30 s, so readings made later in the session and
+// the setting turned on in Heimdall show without a restart; the page is drawn again only when what the section shows
+// changed (the answer's counters change all the time). A failed ask keeps the rows it had and says so.
+function ebisuVendorPricesKey(d) { return d ? JSON.stringify([!!d.on, !!d.failed, d.rows || []]) : ''; }
+function ebisuLoadVendorPrices() {
+  if (Date.now() - ebisuVendorPricesAsked < 30000) return;
+  ebisuVendorPricesAsked = Date.now();
+  const was = ebisuVendorPricesKey(ebisuVendorPrices);
+  const use = d => { ebisuVendorPrices = d; if (ebisuVendorPricesKey(d) !== was) ebisuRedraw(); };
+  api('/api/vendors/prices').then(d => use(d || { rows: [] }),
+    () => use({ rows: (ebisuVendorPrices && ebisuVendorPrices.rows) || [], on: !!(ebisuVendorPrices && ebisuVendorPrices.on), failed: true }));
+}
+// A reading's costs in words: "64 Universal Amniotika + 38,706 Chips"; a currency not recognised is "a currency not read".
+function ebisuCostText(costs) {
+  // Credits shown by a place's name (H\u00f6llars, Bits) keep that name, with Credits beside it.
+  // (Review 0.1.92, #10) The amounts follow the Numbers and dates setting, as the Read column beside them does.
+  return (costs || []).map(c => PantheonFormat.num(Math.round(Number(c.amount) || 0), 0) + ' ' + (c.shown ? c.shown + ' (Credits)' : (c.currency || 'of a currency not read'))).join(' + ');
+}
+function ebisuReadPricesSection() {
+  ebisuLoadVendorPrices();
+  if (ebisuVendorPrices === null) return null;
+  const d = ebisuVendorPrices, rows = (d.rows || []).filter(r => r && r.vendor);
+  if (!rows.length && !d.on && !d.failed) return null;
+  const byVendor = {};
+  rows.forEach(r => { (byVendor[r.vendor] = byVendor[r.vendor] || []).push(r); });
+  const when = ms => formatLocal(ms);
+  const tables = Object.keys(byVendor).sort().map(v => el('div', { class: 'table-wrap' }, el('h3', {}, v),
+    el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Ware'), el('th', {}, 'Cost'), el('th', {}, 'Read')),
+      ...byVendor[v].map(r => el('tr', {},
+        el('td', {}, r.item ? (r.qty > 1 ? r.qty + ' x ' : '') + r.item : el('span', { class: 'dim' }, 'a ware not recognised')),
+        el('td', { title: r.uncertain && r.why && r.why.length ? 'Not sure: ' + r.why.join('; ') : null }, ebisuCostText(r.costs), r.uncertain ? el('span', { class: 'dim' }, ' (?)') : null,
+          r.changed ? el('span', { class: 'dim' }, ' (changed this week)') : null),
+        el('td', { class: 'dim' }, when(r.lastAt)))))));
+  return el('section', { class: 'section' }, el('h2', {}, 'Prices read from the screen this week'),
+    d.failed ? el('p', { class: 'dim' }, 'Couldn\'t read the prices from the helper.' + (rows.length ? ' These are from the last time it answered.' : '')) : null,
+    rows.length || d.failed ? null : el('p', { class: 'dim' }, 'None yet this week. A price is read only when a ware\'s confirm panel is on screen as you buy; Pantheon never asks you to open one.'),
+    ...tables,
+    el('p', { class: 'dim' }, 'Read by Pantheon from the confirm panel while you browse a vendor (the game window\'s own picture, also when it is behind other windows); the picture is read and thrown away at once. ' +
+      '(?) marks a reading Pantheon isn\'t sure of: hover it for why. Pantheon only reads the screen, and never asks you to open a panel.'));
+}
+
 function ebisuShopsTab(rep) {
   if (!ebisuShops) { ebisuWantShops(); return [ebisuShopsState(ebisuRedraw)]; }
   const ctx = ebisuContext(rep), parts = [];
@@ -1158,7 +1204,7 @@ function ebisuShopsTab(rep) {
   run();
   const read = ebisuShops.readAt ? new Date(ebisuShops.readAt).toLocaleDateString() : '';
   parts.push(el('div', { class: 'shop-search-box' }, el('div', { class: 'row-actions' }, el('div', { class: 'shop-search-field' }, input, suggest), clearSpot),
-      el('div', { class: 'shop-search-under' }, picker, el('label', { class: 'sec-toggle' }, outBox, ' Out of stock too'))), results, el('section', { class: 'section' }, ebisuHiddenSection()), ebisuBuildSection(),
+      el('div', { class: 'shop-search-under' }, picker, el('label', { class: 'sec-toggle' }, outBox, ' Out of stock too'))), results, ebisuReadPricesSection(), el('section', { class: 'section' }, ebisuHiddenSection()), ebisuBuildSection(),
     plainDetails('ebisu.shops.how', 'How we worked it out',
       el('p', { class: 'dim' }, 'The shops, their wares and prices were read from the WARFRAME Wiki' + (read ? ' on ' + read : '') + ' and matched to the game\'s own items by Pantheon\'s shop-table builder (the rules were worked out in the Syndicates & Vendors tool). A ware you have is marked Owned; a resource or a consumable is never "owned", only counted, because you can always buy more. A blueprint is marked Built when you own or have levelled what it makes, or when the part sits in a Zaw, Kitgun, Amp or MOA of yours.'),
       el('p', { class: 'dim' }, 'A price in gold is one you can pay now, with the standing you hold in your current rank or the currency you carry. Buy limits are stated, not counted down: your inventory does not say how many you bought. Rotating stock the game publishes nowhere is marked with a question mark.'),

@@ -722,7 +722,10 @@ $script:LogWatchSaveScript = {
             [ordered]@{ type = $_; status = $e.status; rule = $e.rule; count = $e.count; first = $e.first; last = $e.last; example = $e.example } })
         $doc = [ordered]@{ savedAt = $a.now; overflow = $a.overflow; counts = $a.counts; types = $list }
         $tmp = Join-Path $a.root 'types.json.tmp'
-        [IO.File]::WriteAllText($tmp, ($doc | ConvertTo-Json -Depth 5), $enc)
+        # (2026-12-23, memory) -Compress: without it PowerShell 5.1 makes the JSON once and then a second, indented copy
+        # (types.json is ~11 MB on a long-kept watcher: ~45-55 MB of large strings at each save). Read-PantheonLogWatch
+        # and the watcher read either form.
+        [IO.File]::WriteAllText($tmp, ($doc | ConvertTo-Json -Depth 5 -Compress), $enc)
         Move-Item -LiteralPath $tmp -Destination (Join-Path $a.root 'types.json') -Force
         $terms = @($a.terms | Sort-Object { $_.category }, { -$_.count } | ForEach-Object {
             # A term's scripts may be added to while this runs: their names are copied out in one step (again, when
@@ -732,7 +735,7 @@ $script:LogWatchSaveScript = {
             [ordered]@{ term = $_.term; category = $_.category; meaning = $_.meaning; meaningFrom = $_.meaningFrom; count = $_.count; first = $_.first; last = $_.last; scripts = $sc } })
         $cats = [ordered]@{}; foreach ($g in ($terms | Group-Object { $_.category } | Sort-Object Name)) { $cats[$g.Name] = [ordered]@{ terms = $g.Count; withMeaning = @($g.Group | Where-Object { $_.meaning }).Count } }
         $ltmp = Join-Path $a.root 'lexicon.json.tmp'
-        [IO.File]::WriteAllText($ltmp, ([ordered]@{ savedAt = $a.now; categories = $cats; terms = $terms } | ConvertTo-Json -Depth 5), $enc)
+        [IO.File]::WriteAllText($ltmp, ([ordered]@{ savedAt = $a.now; categories = $cats; terms = $terms } | ConvertTo-Json -Depth 5 -Compress), $enc)
         Move-Item -LiteralPath $ltmp -Destination (Join-Path $a.root 'lexicon.json') -Force
     } catch { $a.error = [string]$_.Exception.Message }
     $a.done = $true

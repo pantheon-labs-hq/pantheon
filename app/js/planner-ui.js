@@ -44,7 +44,10 @@ const planner = {
   // Plan 23 (s48): the Warframe's Ability Strength an exalted weapon is worked out at, in percent.
   exStrength: Math.max(10, Math.min(1000, Number(plannerStore.get('exStrength', 100)) || 100)),
   exRank: null,   // the ability's rank an exalted weapon is worked out at (null: its top rank)
-  exAttack: 0     // which of an exalted gun's attacks is built for (the wiki's order; 0: the first)
+  exAttack: 0,    // which of an exalted gun's attacks is built for (the wiki's order; 0: the first)
+  // (2026-12-22) A weapon that ramps while firing (Peacemaker's Regulators): 'full' (sustained fire) or 'first' (the
+  // first burst). PantheonAbilities.exaltedWeapon's ramp option.
+  exRamp: plannerStore.get('exRamp', 'full') === 'first' ? 'first' : 'full'
 };
 if (!planner.profile && typeof PantheonPlanner !== 'undefined') planner.profile = PantheonPlanner.profileFrom('steelPath');
 if (!planner.scoring && typeof PantheonPlanner !== 'undefined') planner.scoring = PantheonPlanner.baseline();
@@ -105,19 +108,19 @@ function plannerMayUse(w) { return PantheonPlanner.masteryAllows(w, planner.mrOn
 function plannerExaltedMake(item, o) {
   const A = typeof PantheonAbilities !== 'undefined' ? PantheonAbilities : null;
   if (!A || !A.exaltedWeapon || !wiki || !wiki.abilities || typeof forgeList !== 'function') return null;
-  const r = A.exaltedWeapon(wiki.abilities, forgeList('ExportWeapons'), item, o || {});
+  const r = A.exaltedWeapon(wiki.abilities, forgeList('ExportWeapons'), item, Object.assign({ ramp: planner.exRamp }, o || {}));
   return r && r.weapon.totalDamage > 0 ? Object.assign(r.weapon, { exaltedSources: r.sources }) : null;
 }
 let plannerExaltedCache = { key: '', list: [] };
 function plannerExaltedList() {
   const A = typeof PantheonAbilities !== 'undefined' ? PantheonAbilities : null;
   if (!A || !A.exaltedWeapon || !wiki || !wiki.abilities || typeof forgeList !== 'function') return [];
-  const key = catalogueBuild + '|' + planner.slot + '|' + planner.exStrength + '|' + planner.exRank + '|' + planner.weaponId + '|' + planner.exAttack;
+  const key = catalogueBuild + '|' + planner.slot + '|' + planner.exStrength + '|' + planner.exRank + '|' + planner.weaponId + '|' + planner.exAttack + '|' + planner.exRamp;
   if (plannerExaltedCache.key !== key) {
     const exported = forgeList('ExportWeapons'), ids = new Set(exported.map(w => w.uniqueName));
     const list = A.exaltedList(wiki.abilities).filter(x => PLANNER_SLOTS[planner.slot] === x.slot && ids.has(x.id)).map(x => {
       // (The chosen attack is the held weapon's only: a gun's charged shot or alternate fire.)
-      const r = A.exaltedWeapon(wiki.abilities, exported, x, { strength: planner.exStrength / 100, rank: planner.exRank, attack: x.id === planner.weaponId && x.slot !== 'Melee' ? planner.exAttack : 0 });
+      const r = A.exaltedWeapon(wiki.abilities, exported, x, { strength: planner.exStrength / 100, rank: planner.exRank, attack: x.id === planner.weaponId && x.slot !== 'Melee' ? planner.exAttack : 0, ramp: planner.exRamp });
       return r && r.weapon.totalDamage > 0 ? Object.assign(r.weapon, { exaltedSources: r.sources }) : null;
     }).filter(Boolean);
     // Exalted items the wiki's table does not list (Garuda's Talons, a passive: no ability scales them): DE's entry as it is.
@@ -270,12 +273,24 @@ function plannerValence(w, ownedOnly) {
 const plannerValenceText = v => (v && v.element ? v.element + ' ' + v.percent + '%' : '');
 
 // The highest rank of a mod or arcane the account holds, or null.
+// (2026-12-23, the Warframe tab's redraw) Worked out once for each list of the account's mods, not by a search of the
+// whole list for every mod on every redraw: the page builds a new account (and a new account.mods) on every import,
+// merge, switch of account and EE.log reading, and nothing edits account.mods in place, so a new list is a new answer.
+// As before, the first entry of a type counts.
+let plannerOwnedRanks = null;   // { mods: the account.mods it was made from, byId: Map id -> rank or null }
 function plannerOwnedRank(id) {
   if (!account || !Array.isArray(account.mods)) return null;
-  const m = account.mods.find(x => x.type === id);
-  if (!m) return null;
-  const ranks = Object.keys(m.ranks || {}).map(Number).filter(n => (m.ranks[n] || 0) > 0);
-  return ranks.length ? Math.max(...ranks) : null;
+  if (!plannerOwnedRanks || plannerOwnedRanks.mods !== account.mods) {
+    const byId = new Map();
+    for (const m of account.mods) {
+      if (!m || byId.has(m.type)) continue;
+      const ranks = Object.keys(m.ranks || {}).map(Number).filter(n => (m.ranks[n] || 0) > 0);
+      byId.set(m.type, ranks.length ? Math.max(...ranks) : null);
+    }
+    plannerOwnedRanks = { mods: account.mods, byId };
+  }
+  const r = plannerOwnedRanks.byId.get(id);
+  return r == null ? null : r;
 }
 
 // What a weapon can take, with the rank each is counted at: every fitting mod at its top rank (everything), or the
@@ -1209,13 +1224,17 @@ function plannerSection() {
       if (rankSel) { rankSel.value = String(x.rank); rankSel.addEventListener('change', () => { const v = Number(rankSel.value); planner.exRank = v >= top ? null : v; planner.results = null; plannerRedraw(); }); }
       const atkSel = planner.slot !== 'Melee' && x.attacks > 1 ? el('select', { class: 'field field-small', 'aria-label': 'Attack to build for' }, ...x.attackNames.map((nm, i) => el('option', { value: String(i) }, nm))) : null;
       if (atkSel) { atkSel.value = String(x.attackIndex); atkSel.addEventListener('change', () => { planner.exAttack = Number(atkSel.value) || 0; planner.results = null; plannerRedraw(); }); }
+      // (2026-12-22) A weapon that ramps while firing (the Regulators): the first burst or the full ramp, said in words.
+      const rampSel = x.rampable ? el('select', { class: 'field field-small', 'aria-label': 'Ramp shown' }, el('option', { value: 'full' }, 'the full ramp (sustained fire)'), el('option', { value: 'first' }, 'the first burst')) : null;
+      if (rampSel) { rampSel.value = planner.exRamp; rampSel.addEventListener('change', () => { planner.exRamp = rampSel.value === 'first' ? 'first' : 'full'; plannerStore.set('exRamp', planner.exRamp); planner.results = null; plannerRedraw(); }); }
       return el('div', {},
         atkSel ? el('p', {}, 'Build for its ', atkSel, el('span', { class: 'dim' }, ' (one attack at a time is counted)')) : '',
+        rampSel ? el('p', {}, 'Damage at ', rampSel, el('span', { class: 'dim' }, ' ' + (x.ramp ? 'Shown at ' + (x.ramp.kind === 'full' ? 'the full ramp, x' : 'the first burst, x') + (Math.round(x.ramp.factor * 1000) / 1000) + ': ' + x.ramp.words + '. ' : '') + (x.fireRateRamp || ''))) : '',
         el('p', {}, (x.frame || 'Your Warframe') + '\'s Ability Strength ', box, ' % ',
           fs ? (fs.percent === planner.exStrength ? el('span', { class: 'dim' }, '(as your ' + fs.frame + ' build in Hephaestus) ') : el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => setStrength(fs.percent) }, 'Use my ' + fs.frame + ' build in Hephaestus (' + fs.percent + '%)'))
             : el('span', { class: 'dim' }, '(100 is no Strength mods; open ' + (x.frame || 'the Warframe') + ' in Hephaestus\'s Warframe tab to take its build\'s) '),
           rankSel ? ' · ' + (x.ability || 'Ability') + ' at ' : '', rankSel || ''),
-        el('p', { class: 'dim' }, xw.name + ' hits for ' + n(x.base) + ' at ' + (x.ability || 'its ability') + '\'s ' + (x.rank === top ? 'top rank' : 'rank ' + x.rank) + ', ' + n(xw.totalDamage) + ' at ' + planner.exStrength + '% Strength, before its own mods. '
+        el('p', { class: 'dim' }, xw.name + ' hits for ' + n(x.base) + ' at ' + (x.ability || 'its ability') + '\'s ' + (x.rank === top ? 'top rank' : 'rank ' + x.rank) + ', ' + n(PantheonWeapon.bareHit(xw)) + ' at ' + planner.exStrength + '% Strength' + (x.ramp ? ' and ' + (x.ramp.kind === 'full' ? 'the full ramp' : 'the first burst') : '') + ', before its own mods. '
           + (x.attacks > 1 ? (planner.slot === 'Melee' ? 'Heavy attacks and slams are counted as the game files\' multiple of a normal hit. ' : 'Only its ' + x.attack.toLowerCase() + ' is counted. ') : '') + 'It is scored against the best normal ' + PLANNER_SLOTS[planner.slot].toLowerCase() + ' weapons; what it costs in energy is on each suggestion.'));
     })(),
     (planner.weaponId ? P.takesValence(plannerWeaponById(idx, planner.weaponId)) : true) ? el('p', { class: 'dim' },'Kuva, Tenet and Coda weapons get the best bonus element for the build, at 60%' + (planner.owned ? ' (yours keep their own).' : '.')) : '',

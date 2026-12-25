@@ -83,4 +83,10 @@
     return q.ok && q.check.commit === w.commit && r.check.id === w.id && r.check.tries === 0 && !JSON.stringify(q).includes(w.code) && !bad.ok
       && Q.nameChecked({ name: 'Kai', nameCheck: { at: NOW, name: 'Kai' } }) && !Q.nameChecked({ name: 'Kai2', nameCheck: { at: NOW, name: 'Kai' } }) && !Q.nameChecked({ name: 'Kai' });
   });
+
+  T('requests: a request keeps the relay\'s hash of its envelope (for a report), and only a real one', () => {
+    const q = rh => ({ from: 'A1', card: { id: 'A1', name: 'Ana' }, note: 'hi', id: 'x1', t: 1, rh });
+    const good = Q.addIn(null, q('ab'.repeat(32)), NOW).r.in[0], bad = Q.addIn(null, q('nope'), NOW).r.in[0], none = Q.addIn(null, q(undefined), NOW).r.in[0];
+    return good.rh === 'ab'.repeat(32) && !('rh' in bad) && !('rh' in none);
+  });
 })(window.PantheonTest);

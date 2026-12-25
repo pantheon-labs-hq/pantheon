@@ -96,7 +96,7 @@ function Write-PantheonRelayLog {
 
 function Invoke-PantheonRelayRequest {
     # One call to the relay. Returns @{ status; text; load; poll; etag; problem }. Never throws.
-    param($Settings, [string]$Url, [string]$Method, [string]$Path, [string]$BodyText, [string]$Auth, [string]$Bearer, [string]$IfNoneMatch, [string]$Link)
+    param($Settings, [string]$Url, [string]$Method, [string]$Path, [string]$BodyText, [string]$Auth, [string]$Bearer, [string]$IfNoneMatch, [string]$Link, [string]$Admin)
     $result = @{ status = 0; text = ''; load = $null; poll = $null; etag = ''; problem = '' }
     # (Stability) In a mail check, once one call failed (no answer, 5xx, 429) the rest are not made: the helper answers
     # one request at a time, and a relay that is down would hold it for each friend's feed in turn.
@@ -115,7 +115,8 @@ function Invoke-PantheonRelayRequest {
         if ($Bearer) { $request.Headers.Add('Authorization', 'Bearer ' + $Bearer) }
         if ($IfNoneMatch) { $request.Headers.Add('If-None-Match', $IfNoneMatch) }
         if ($Link) { $request.Headers.Add('X-Pnth-Link', $Link) }   # (piece 5) the pairing box's secret: sent, never logged
-        if ($worker) { $worker.request = $request }
+        if ($Admin) { $request.Headers.Add('X-Pnth-Admin', $Admin) }   # (piece 6) a moderator's signature, made in the page: sent, never logged
+        if ($worker) { $worker.request = $request; $worker.since = [Environment]::TickCount }   # (fault pass) since: how long it has been under way
         if ($Method -eq 'POST') {
             $bytes = $script:RelayUtf8.GetBytes([string]$BodyText)
             $request.ContentType = 'application/json'
@@ -157,6 +158,12 @@ function Get-PantheonRelayInfo {
     return @{ ok = $true; url = $url; info = $r.text }
 }
 
+function Test-PantheonRelayInfoHeld {
+    # (Fault pass) Whether /v1/info for the address in use is held and fresh (read within 10 minutes): answered at once.
+    param($Settings, [long]$NowMs)
+    $url = Get-PantheonRelayUrl -Settings $Settings
+    return [bool]($url -and $script:RelayInfo -and $script:RelayInfo.url -eq $url -and ($NowMs - $script:RelayInfo.at) -lt 600000)
+}
 function Test-PantheonRelayOn {
     # (piece 2) Whether the player has connected this PC to a relay: me.json's relay.on, read here so the page can
     # tell at start without reading the identity. Read only; a file that cannot be read counts as off.
@@ -204,7 +211,7 @@ function Invoke-PantheonRelaySyncNow {
         if ($got.problem) { $sync.problem = $got.problem }
         $kept = $true
         if ($got.envs -gt 0) {
-            $imp = Import-PantheonSocialBundle -Settings $Settings -Text $got.bundle -NowMs $NowMs
+            $imp = Import-PantheonSocialBundle -Settings $Settings -Text $got.bundle -NowMs $NowMs -RelayHashes $got.hashes
             if ($imp.ok) { $sync.added = $imp.added; $sync.known = $imp.known; $sync.bad = $imp.bad } else { $kept = $false; $sync.problem = 'the mail could not be kept: ' + $imp.error }
         }
         if (-not $got.problem -and -not $got.notModified -and $kept) {
@@ -262,10 +269,11 @@ $script:RelaySyncScript = {
 }
 function Set-PantheonRelayWorker {
     # In the background runspace: the session to use and the box shared with the job (cancel; the call under way).
-    param($Session, $Box)
-    $script:RelaySession = $Session; $script:RelayWorkerBox = $Box; $script:RelayNotes.Clear()
+    # Info (a page call): the /v1/info held in the helper, so a read within 10 minutes is not made again.
+    param($Session, $Box, $Info)
+    $script:RelaySession = $Session; $script:RelayWorkerBox = $Box; $script:RelayNotes.Clear(); $script:RelayInfo = $Info
 }
-function Get-PantheonRelayWorkerEnd { return @{ notes = @($script:RelayNotes); session = [bool]$script:RelaySession } }
+function Get-PantheonRelayWorkerEnd { return @{ notes = @($script:RelayNotes); session = [bool]$script:RelaySession; held = $script:RelaySession; info = $script:RelayInfo } }
 
 function Stop-PantheonRelaySync {
     # Stops the check under way at once: no further call, the one under way aborted. Collected by the next look.
@@ -347,13 +355,17 @@ function Invoke-PantheonRelayCall {
     # (Piece 5) The pairing box's secret, for /v1/link/<id> only: 32 bytes as base64url. Never logged or kept.
     $link = [string](& $get 'link')
     if ($link -and ($link -notmatch '^[A-Za-z0-9_-]{43}$' -or $path -notmatch '^/v1/link/[A-Za-z0-9_-]{22}$')) { return (New-PantheonRelayRefusal -Problem 'A link secret goes only to a pairing box.') }
+    # (Piece 6, moderation) A moderator's signature (X-Pnth-Admin), made in the page with the moderator's key: only for a
+    # POST to /v1/admin/<action>, never with a device signature or the session. Sent, never logged or kept.
+    $admin = [string](& $get 'admin')
+    if ($admin -and ($admin -notmatch '^1\.[A-Za-z0-9_-]{43}\.\d{1,16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{86}$' -or $method -ne 'POST' -or $path -notmatch '^/v1/admin/[a-z]{3,12}$' -or $auth -or [bool](& $get 'session'))) { return (New-PantheonRelayRefusal -Problem 'A moderator signature goes only with a POST to /v1/admin.') }
     if ($auth -and $auth -notmatch '^1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.\d{1,16}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$') { return (New-PantheonRelayRefusal -Problem 'The device signature is not in the right shape.') }
     $bearer = ''
     if ([bool](& $get 'session')) {
         if (-not ($script:RelaySession -and $script:RelaySession.url -eq $url -and $script:RelaySession.exp -gt ($NowMs + 60000))) { return (New-PantheonRelayRefusal -Status 401 -Problem 'auth_session' -Body '{"error":"auth_session"}') }
         $bearer = $script:RelaySession.token
     }
-    $r = Invoke-PantheonRelayRequest -Settings $Settings -Url $url -Method $method -Path $path -BodyText ([string](& $get 'body')) -Auth $auth -Bearer $bearer -IfNoneMatch ([string](& $get 'ifNoneMatch')) -Link $link
+    $r = Invoke-PantheonRelayRequest -Settings $Settings -Url $url -Method $method -Path $path -BodyText ([string](& $get 'body')) -Auth $auth -Bearer $bearer -IfNoneMatch ([string](& $get 'ifNoneMatch')) -Link $link -Admin $admin
     $text = $r.text
     if ($r.status -eq 401 -and $bearer) { $script:RelaySession = $null }
     if ($r.status -eq 200 -and $method -eq 'POST' -and $path -eq '/v1/session') {
@@ -384,6 +396,103 @@ function Invoke-PantheonRelayCall {
 }
 
 function Clear-PantheonRelaySession { $script:RelaySession = $null; Stop-PantheonRelaySync }
+
+# ---- (stability, 2026-12-20, fault pass) the page's relay calls in the background ----
+# Asked through the lead session: "fault injection ... check that Pantheon stays responsive". A call the page made
+# (POST /api/social/relay, /relay/info) ran in the helper's request loop, which answers one request at a time: a relay
+# that was slow or out of reach held all of Pantheon for up to the call's deadline (20 s), each time. Now each runs in a
+# small pool of runspaces. The helper waits for it while it is quick (the relay's request under way for under half a
+# second: a relay that answers is answered at once, as before); a slower one is answered { pending, id } and the page
+# asks GET /api/social/relay/call?id= until it is done. A call still running after a minute is aborted.
+$script:RelayPagePool = $null
+$script:RelayPageJobs = @{}        # id -> @{ shell; handle; at; box; token; url; kind }
+# (Review 0.1.92 helper #17) Ids count on from this process's start in ms, so a page still asking for call?id=N after
+# Pantheon restarted (an update) finds no call rather than another call's answer.
+$script:RelayPageId = [long][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$script:RelayPageQuickMs = 500     # the relay's request under way longer than this: the page is told to ask again
+$script:RelayPageHoldMs = 2500     # the most the helper waits for a call (a runspace loading its modules the first time: about 1 s)
+$script:RelayPageMaxMs = 60000
+$script:RelayPageScript = {
+    param($modules, $settings, $session, $info, $kind, $call, $force, $now, $box)
+    try {
+        if (-not (Get-Command Invoke-PantheonRelayCall -ErrorAction SilentlyContinue)) {
+            foreach ($m in @($modules)) { Import-Module $m -DisableNameChecking }
+        }
+        Set-PantheonRelayWorker -Session $session -Box $box -Info $info
+        $r = $(if ($kind -eq 'info') { Get-PantheonRelayInfo -Settings $settings -Force:$force -NowMs $now } else { Invoke-PantheonRelayCall -Settings $settings -Call $call -NowMs $now -ForPage })
+        $end = Get-PantheonRelayWorkerEnd
+        return @{ result = $r; notes = $end.notes; held = $end.held; info = $end.info; problem = '' }
+    } catch { return @{ result = $null; notes = @(); held = 'keep'; info = $null; problem = $_.Exception.Message } }
+}
+function Start-PantheonRelayPageCall {
+    # Kind 'call' (Call: the page's call) or 'info' (Force: read /v1/info again). @{ done; kind; result } or @{ pending; id }.
+    param($Settings, [string]$Kind, $Call, [switch]$Force, [long]$NowMs, [string[]]$Modules)
+    if (-not $script:RelayPagePool -or $script:RelayPagePool.RunspacePoolStateInfo.State -ne 'Opened') {
+        if ($script:RelayPagePool) { try { $script:RelayPagePool.Dispose() } catch { } }
+        $script:RelayPagePool = [runspacefactory]::CreateRunspacePool(1, 3); $script:RelayPagePool.Open()
+    }
+    $busy = $script:RelayPagePool.GetAvailableRunspaces() -lt 1
+    $box = [hashtable]::Synchronized(@{ cancel = $false; request = $null; since = 0 })
+    $s = $script:RelaySession; $i = $script:RelayInfo
+    $shell = [powershell]::Create(); $shell.RunspacePool = $script:RelayPagePool
+    [void]$shell.AddScript($script:RelayPageScript).AddArgument(@($Modules)).AddArgument($Settings).AddArgument($(if ($s) { @{ url = $s.url; token = $s.token; exp = $s.exp } } else { $null })).AddArgument($(if ($i) { @{ url = $i.url; at = $i.at; text = $i.text } } else { $null })).AddArgument($Kind).AddArgument($Call).AddArgument([bool]$Force).AddArgument($NowMs).AddArgument($box)
+    $script:RelayPageId++
+    $id = [string]$script:RelayPageId
+    $job = @{ shell = $shell; handle = $shell.BeginInvoke(); at = $NowMs; box = $box; token = $(if ($s) { $s.token } else { '' }); url = (Get-PantheonRelayUrl -Settings $Settings); kind = $Kind }
+    $script:RelayPageJobs[$id] = $job
+    # (Review 0.1.92 helper #7) With every runspace of the pool busy, this call is queued and its request cannot start:
+    # waiting for it would hold all of Pantheon RelayPageHoldMs for each call of a batch. It is answered pending at once.
+    if ($busy) { return @{ pending = $true; id = $id } }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $job.handle.IsCompleted -and $clock.ElapsedMilliseconds -lt $script:RelayPageHoldMs) {
+        [void]$job.handle.AsyncWaitHandle.WaitOne(25)
+        $since = [long]$box.since
+        if ($since -and ([Environment]::TickCount - $since) -gt $script:RelayPageQuickMs) { break }
+    }
+    return (Receive-PantheonRelayPageCall -Settings $Settings -Id $id -NowMs $NowMs)
+}
+function Receive-PantheonRelayPageCall {
+    # A page call by its id: @{ pending; id } while it runs, else @{ done; kind; result } (once). Old ones are aborted.
+    param($Settings, [string]$Id, [long]$NowMs)
+    foreach ($k in @($script:RelayPageJobs.Keys)) {
+        $o = $script:RelayPageJobs[$k]
+        if ($k -ne $Id -and $o.handle.IsCompleted -and ($NowMs - $o.at) -gt $script:RelayPageMaxMs) { try { $o.shell.Dispose() } catch { }; $script:RelayPageJobs.Remove($k) }   # never asked for again
+    }
+    $j = $script:RelayPageJobs[$Id]
+    if (-not $j) { return @{ done = $true; kind = 'call'; result = @{ ok = $false; status = 0; load = $null; poll = $null; etag = ''; body = ''; problem = 'the relay call was not found here (was Pantheon restarted?)' } } }
+    $fail = { param([string]$why) if ($j.kind -eq 'info') { @{ ok = $false; url = $j.url; problem = $why } } else { @{ ok = $false; status = 0; load = $null; poll = $null; etag = ''; body = ''; problem = $why } } }
+    if (-not $j.handle.IsCompleted) {
+        if (($NowMs - $j.at) -le $script:RelayPageMaxMs) { return @{ pending = $true; id = $Id } }
+        $j.box.cancel = $true; try { $req = $j.box.request; if ($req) { $req.Abort() } } catch { }; try { [void]$j.shell.BeginStop($null, $null) } catch { }
+        $script:RelayPageJobs.Remove($Id)
+        Add-PantheonRelayNote 'a relay call ran a minute and was stopped'
+        return @{ done = $true; kind = $j.kind; result = (& $fail 'the relay did not answer in time') }
+    }
+    $script:RelayPageJobs.Remove($Id)
+    $out = $null; $why = ''
+    try { $o = $j.shell.EndInvoke($j.handle); if ($o -and $o.Count) { $out = $o[0] } } catch { $why = $_.Exception.Message }
+    try { $j.shell.Dispose() } catch { }
+    if (-not $out -or -not $out.result) {
+        $text = $(if ($out -and $out.problem) { $out.problem } else { $why })
+        Add-PantheonRelayNote ('a relay call failed here: ' + $text)
+        return @{ done = $true; kind = $j.kind; result = (& $fail 'the relay call failed here') }
+    }
+    foreach ($n in @($out.notes)) { if ($n) { [void]$script:RelayNotes.Add($n) } }
+    while ($script:RelayNotes.Count -gt 10) { $script:RelayNotes.RemoveAt(0) }
+    # The session as the call left it: a new one (POST /v1/session) is kept; one the relay refused is dropped. Only for
+    # the address still in use, and never over a session made meanwhile by another call. (Review 0.1.92 helper #2) Only
+    # a session the call itself made (a token other than the one it was given): every call hands back the session it
+    # had, and taking that would bring back one dropped while it ran (a 401, a sign-out), with no new one ever opened.
+    $cur = $script:RelaySession; $held = $out.held; $url = Get-PantheonRelayUrl -Settings $Settings
+    if (-not ($held -is [string] -and $held -eq 'keep')) {
+        if ($held -and $held.url -eq $url -and $held.token -ne $j.token -and (-not $cur -or $cur.token -eq $j.token)) { $script:RelaySession = @{ url = $held.url; token = $held.token; exp = [long]$held.exp } }
+        elseif (-not $held -and $cur -and $j.token -and $cur.token -eq $j.token) { $script:RelaySession = $null }
+    }
+    $info = $out.info
+    if ($info -and $info.url -eq $url -and (-not $script:RelayInfo -or [long]$info.at -gt [long]$script:RelayInfo.at)) { $script:RelayInfo = @{ url = $info.url; at = [long]$info.at; text = [string]$info.text } }
+    return @{ done = $true; kind = $j.kind; result = $out.result }
+}
+
 
 # ---- (piece 2) mail: sealed envelopes out through the relay, the inbox in ----
 # Asked by the owner on 2026-12-20 ("yes, start both", through the lead session): sending and getting mail through the
@@ -516,7 +625,9 @@ function Receive-PantheonRelayMail {
     # (PNB1, for the store); ids are every item read (taken, so the relay may delete them once acknowledged).
     # @{ notModified; bundle; envs; ids; notices; requests; skipped; etag; problem }
     param($Settings, [long]$NowMs)
-    $result = [ordered]@{ notModified = $false; bundle = ''; envs = 0; ids = @(); notices = 0; requests = 0; skipped = 0; etag = ''; problem = '' }
+    # (Moderation, 2026-12-22) hashes: each kept envelope's id -> the relay's hash of it (what its send log keeps it by),
+    # stored beside the envelope so a report of it can name it.
+    $result = [ordered]@{ notModified = $false; bundle = ''; envs = 0; ids = @(); notices = 0; requests = 0; skipped = 0; etag = ''; problem = ''; hashes = [hashtable]::new([StringComparer]::Ordinal) }   # (review #17) the ids are base64url: case counts
     if (-not (Test-PantheonRelaySession -Settings $Settings -NowMs $NowMs)) { $result.problem = 'auth_session'; return $result }
     $rec = Read-PantheonRelayMail -Settings $Settings
     $js = New-PantheonRelayJson
@@ -554,6 +665,8 @@ function Receive-PantheonRelayMail {
             $fromBytes = ConvertFrom-PantheonRelayB64u ([string]$env['from'])
             if (-not $fromBytes -or $fromBytes.Length -ne 32 -or (Get-PantheonRelaySha256Hex $fromBytes) -ne ([string]$it['from']).ToLowerInvariant()) { $result.skipped++; continue }
             if ($it['req'] -eq $true) { $result.requests++ }
+            $rh = $(if ([string]$it['hash'] -match '^[0-9a-f]{64}$') { [string]$it['hash'] } elseif ([string]$it['blob'] -match '^[0-9a-f]{64}$') { [string]$it['blob'] } else { '' })
+            if ($rh) { $result.hashes[$id] = $rh }
             [void]$keep.Add($env)
         }
         $after = [string]$o['next']
@@ -937,4 +1050,131 @@ function Get-PantheonRelayLive {
     $feeds = @{}; foreach ($k in @($b.feeds.Keys)) { $feeds[[string]$k] = [int]$b.feeds[$k] }
     return [ordered]@{ on = $on; state = $(if ($b.state -eq 'closed') { 'waiting' } else { [string]$b.state }); link = [int]$l.id; mail = [int]$b.mail; feeds = $feeds; problem = [string]$b.problem; retryAt = 0 }
 }
-Export-ModuleMember -Function Invoke-PantheonRelaySyncNow, Set-PantheonRelayWorker, Get-PantheonRelayWorkerEnd, Stop-PantheonRelaySync, Start-PantheonRelaySync, Get-PantheonRelaySync, Open-PantheonRelayBatch, Close-PantheonRelayBatch, ConvertTo-PantheonRelayUrl, Get-PantheonRelayUrl, Set-PantheonRelayUrl, Test-PantheonRelayPath, Invoke-PantheonRelayRequest, Get-PantheonRelayInfo, Get-PantheonRelayState, Invoke-PantheonRelayCall, Clear-PantheonRelaySession, Get-PantheonRelayMailState, Send-PantheonRelayMail, Receive-PantheonRelayMail, Confirm-PantheonRelayMail, Send-PantheonRelayFeed, Receive-PantheonRelayFeeds, Save-PantheonRelayFeedTags, Get-PantheonRelayLive, Stop-PantheonRelayLive
+# ---- (Piece 6, moderation, 2026-12-22) the moderator's key file ----
+# Asked through the lead session: a Moderation tab "hidden unless an admin or moderator key file is chosen on this PC"
+# (planning relay-console.md, option 1); "in the page the key is read only to sign and is never kept". Kept here: only
+# where the file is (social\moderator.json { path }), never what is in it. The page asks for the file's text each
+# time it signs a moderation step (GET /api/social/moderator/key), signs with it and drops it. Nothing here logs,
+# copies or sends the key, and no relay call carries it: only the signature the page made goes, as X-Pnth-Admin.
+# The file is the one the relay's tools/make-key.mjs writes: an Ed25519 private key, PKCS#8, as one base64url line.
+$script:ModKeyPick = @{ shell = $null; handle = $null; result = $null }
+$script:ModKeyPrefix = '302e020100300506032b657004220420'   # PKCS#8 for Ed25519 with a 32-byte seed (48 bytes in all)
+
+function Get-PantheonModKeyDocPath { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'social') 'moderator.json') }
+
+function Test-PantheonModKeyText {
+    # $true when the text is one Ed25519 PKCS#8 key as base64url (what make-key.mjs writes), and nothing else.
+    param([string]$Text)
+    $t = ([string]$Text).Trim()
+    if ($t -notmatch '^[A-Za-z0-9_-]{64}$') { return $false }
+    try { $bytes = [Convert]::FromBase64String($t.Replace('-', '+').Replace('_', '/')) } catch { return $false }
+    if ($bytes.Length -ne 48) { return $false }
+    return ((-join ($bytes[0..15] | ForEach-Object { $_.ToString('x2') })) -eq $script:ModKeyPrefix)
+}
+
+function Read-PantheonModKeyFile {
+    # @{ ok; text; problem } for a key file's place: read now, checked, never kept.
+    param([string]$Path)
+    if (-not $Path) { return @{ ok = $false; text = ''; problem = 'No key file is chosen.' } }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ ok = $false; text = ''; problem = 'The key file is not where it was (was it on a USB stick that is out?).' } }
+    try {
+        if ((Get-Item -LiteralPath $Path).Length -gt 4096) { return @{ ok = $false; text = ''; problem = 'That file is not a moderator key file.' } }
+        $text = [System.IO.File]::ReadAllText($Path).Trim()
+    } catch { return @{ ok = $false; text = ''; problem = 'The key file could not be read.' } }
+    if (-not (Test-PantheonModKeyText -Text $text)) { return @{ ok = $false; text = ''; problem = 'That file is not a moderator key file (an Ed25519 key, as the relay''s make-key.mjs writes it).' } }
+    return @{ ok = $true; text = $text; problem = '' }
+}
+
+function Get-PantheonModKeyPath {
+    param($Settings)
+    $doc = Get-PantheonModKeyDocPath -Settings $Settings
+    if (-not (Test-Path -LiteralPath $doc)) { return '' }
+    try { $o = [System.IO.File]::ReadAllText($doc) | ConvertFrom-Json; if ($o.PSObject.Properties['path']) { return [string]$o.path } } catch { }
+    return ''
+}
+
+function Get-PantheonModKeyState {
+    # For the page: @{ chosen; ok; name (the file's name only); problem; picking }. Never the path or the key.
+    param($Settings)
+    $path = Get-PantheonModKeyPath -Settings $Settings
+    $pick = Get-PantheonModKeyPick -Settings $Settings
+    if (-not $path) { return [ordered]@{ chosen = $false; ok = $false; name = ''; problem = $pick.problem; picking = $pick.open } }
+    $r = Read-PantheonModKeyFile -Path $path
+    return [ordered]@{ chosen = $true; ok = [bool]$r.ok; name = (Split-Path -Leaf $path); problem = $(if ($r.ok) { $pick.problem } else { $r.problem }); picking = $pick.open }
+}
+
+function Get-PantheonModKeyText {
+    # The key file's text, read now for one signature: @{ ok; text; problem }.
+    param($Settings)
+    return (Read-PantheonModKeyFile -Path (Get-PantheonModKeyPath -Settings $Settings))
+}
+
+function Set-PantheonModKeyPath {
+    # Keeps a key file's place (after checking it is one), or forgets it (''). @{ ok; problem }.
+    param($Settings, [string]$Path)
+    $doc = Get-PantheonModKeyDocPath -Settings $Settings
+    if (-not $Path) { if (Test-Path -LiteralPath $doc) { Remove-Item -LiteralPath $doc -Force }; return @{ ok = $true; problem = '' } }
+    $r = Read-PantheonModKeyFile -Path $Path
+    if (-not $r.ok) { return @{ ok = $false; problem = $r.problem } }
+    $dir = Split-Path -Parent $doc
+    if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    [System.IO.File]::WriteAllText($doc, (ConvertTo-Json -InputObject ([ordered]@{ path = [string]$Path }) -Compress), (New-Object System.Text.UTF8Encoding($false)))
+    return @{ ok = $true; problem = '' }
+}
+
+function Start-PantheonModKeyPick {
+    # Opens Windows' Choose window for the key file (only when the moderator presses "Choose the key file"), on its own
+    # STA thread so the helper keeps answering. PANTHEON_PICK_FILE answers at once instead (tests).
+    if ($script:ModKeyPick.handle -and -not $script:ModKeyPick.handle.IsCompleted) { return $false }
+    [void](Stop-PantheonModKeyPick)
+    $script:ModKeyPick.result = $null
+    if ($env:PANTHEON_PICK_FILE) { $script:ModKeyPick.result = $(if ($env:PANTHEON_PICK_FILE -eq 'cancel') { '' } else { $env:PANTHEON_PICK_FILE }); return $true }
+    $shell = [PowerShell]::Create()
+    $rs = [RunspaceFactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.ThreadOptions = 'ReuseThread'; $rs.Open()
+    $shell.Runspace = $rs
+    [void]$shell.AddScript({
+        Add-Type -AssemblyName System.Windows.Forms
+        $owner = New-Object System.Windows.Forms.Form
+        $owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.StartPosition = 'CenterScreen'; $owner.Size = New-Object System.Drawing.Size(1, 1); $owner.Opacity = 0
+        $owner.Show(); $owner.Activate()
+        $dlg = New-Object System.Windows.Forms.OpenFileDialog
+        $dlg.Title = 'Pantheon: choose your relay moderator key file'; $dlg.Filter = 'All files|*.*'; $dlg.CheckFileExists = $true; $dlg.Multiselect = $false
+        try { if ($dlg.ShowDialog($owner) -eq 'OK') { $dlg.FileName } else { '' } } finally { $dlg.Dispose(); $owner.Close(); $owner.Dispose() }
+    })
+    $script:ModKeyPick.shell = $shell
+    $script:ModKeyPick.handle = $shell.BeginInvoke()
+    return $true
+}
+
+function Get-PantheonModKeyPick {
+    # Takes the Choose window's answer when it is in, and keeps that place if it is a key file: @{ open; problem }.
+    param($Settings)
+    $p = $script:ModKeyPick
+    if ($p.handle -and $p.handle.IsCompleted -and $null -eq $p.result) {
+        try { $p.result = [string](@($p.shell.EndInvoke($p.handle)) | Select-Object -Last 1) } catch { $p.result = '' }
+        [void](Stop-PantheonModKeyPick -KeepResult)
+    }
+    $problem = ''
+    if ($null -ne $p.result) {
+        if ($p.result) { $set = Set-PantheonModKeyPath -Settings $Settings -Path $p.result; $problem = [string]$set.problem }
+        $p.result = $null
+        $script:ModKeyPickProblem = $problem
+    } elseif ($script:ModKeyPickProblem -and -not $p.handle) { $problem = $script:ModKeyPickProblem }
+    return @{ open = [bool]($p.handle -and -not $p.handle.IsCompleted); problem = $problem }
+}
+
+function Stop-PantheonModKeyPick {
+    # $false, and nothing done, while the Choose window is open (review 0.1.92 helper #8): disposing the runspace of a
+    # pipeline held in ShowDialog waits until the window is closed, and the helper would answer nothing meanwhile.
+    param([switch]$KeepResult)
+    $p = $script:ModKeyPick
+    if ($p.handle -and -not $p.handle.IsCompleted) { return $false }
+    if ($p.shell) { try { if ($p.shell.Runspace) { $p.shell.Runspace.Dispose() } } catch { }; try { $p.shell.Dispose() } catch { } }
+    $p.shell = $null; $p.handle = $null
+    if (-not $KeepResult) { $p.result = $null; $script:ModKeyPickProblem = '' }
+    return $true
+}
+$script:ModKeyPickProblem = ''
+
+Export-ModuleMember -Function Test-PantheonModKeyText, Get-PantheonModKeyState, Get-PantheonModKeyText, Set-PantheonModKeyPath, Start-PantheonModKeyPick, Get-PantheonModKeyPick, Stop-PantheonModKeyPick,
+    Invoke-PantheonRelaySyncNow, Test-PantheonRelayInfoHeld, Start-PantheonRelayPageCall, Receive-PantheonRelayPageCall, Set-PantheonRelayWorker, Get-PantheonRelayWorkerEnd, Stop-PantheonRelaySync, Start-PantheonRelaySync, Get-PantheonRelaySync, Open-PantheonRelayBatch, Close-PantheonRelayBatch, ConvertTo-PantheonRelayUrl, Get-PantheonRelayUrl, Set-PantheonRelayUrl, Test-PantheonRelayPath, Invoke-PantheonRelayRequest, Get-PantheonRelayInfo, Get-PantheonRelayState, Invoke-PantheonRelayCall, Clear-PantheonRelaySession, Get-PantheonRelayMailState, Send-PantheonRelayMail, Receive-PantheonRelayMail, Confirm-PantheonRelayMail, Send-PantheonRelayFeed, Receive-PantheonRelayFeeds, Save-PantheonRelayFeedTags, Get-PantheonRelayLive, Stop-PantheonRelayLive

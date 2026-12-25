@@ -32,6 +32,8 @@ $script:StoreUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:DataStores = @('relic-reads.jsonl', 'duviri-seen.jsonl', 'trails')
 $script:ConfigStores = @('goals.json', 'benches.json')
 $script:ActiveCache = $null   # @{ stamp; key }
+$script:ActiveNotKnown = $false   # (2026-12-23) the last Get-PantheonActiveAccountKey could not know the chosen account
+$script:ActiveNotKnownText = 'PantheonAccountsBusy: the chosen account is not known just now (the settings file is open in another program)'
 
 function Get-PantheonStoreRoot {
     # The folder a store's account folders sit in: the config folder for what the player makes, else the data folder.
@@ -44,18 +46,40 @@ function Get-PantheonActiveAccountKey {
     # The account chosen in Pantheon (settings.json's `account`, when it is an account Pantheon has); with none chosen,
     # the only account, or the one read last. '' when there is no account.
     param($Settings)
+    $script:ActiveNotKnown = $false   # (2026-12-23) see below: the choice could not be read and none is known yet
     if ($null -eq $Settings -or $null -eq $Settings.PSObject.Properties['DataRoot'] -or -not $Settings.DataRoot) { return '' }   # (a folder of saved files alone has no accounts)
     $accs = @(Get-PantheonAccounts -Settings $Settings | Where-Object { $_ -and [string]$_.key -match '^[0-9a-f]{64}$' })
     if ($accs.Count -eq 0) { return '' }
     $chosen = ''
     if ($null -ne $Settings.PSObject.Properties['ConfigRoot'] -and $Settings.ConfigRoot) {
         $sp = Join-Path ([string]$Settings.ConfigRoot) 'settings.json'
+        # (2026-12-23, the file never missing) Looked for again for a moment while a save may be putting it in place, and
+        # read through the moment of the move (Read-PantheonFileSteady): the save's moment was taken for no settings,
+        # so no chosen account. A reading that failed is not kept for the file's stamp.
+        $there = -not (Test-PantheonFileGone -Path $sp)
         $fi = New-Object IO.FileInfo $sp
-        $stamp = $(if ($fi.Exists) { $sp + '|' + $fi.Length + ':' + $fi.LastWriteTimeUtc.Ticks } else { $sp + '|none' })
+        $stamp = $(if ($there -and $fi.Exists) { $sp + '|' + $fi.Length + ':' + $fi.LastWriteTimeUtc.Ticks } else { $sp + '|none' })
         if ($script:ActiveCache -and $script:ActiveCache.stamp -ceq $stamp) { $chosen = $script:ActiveCache.key }
         else {
-            if ($fi.Exists) { try { $s = [IO.File]::ReadAllText($sp, $script:StoreUtf8) | ConvertFrom-Json; if ($s -and $null -ne $s.PSObject.Properties['account'] -and [string]$s.account -match '^[0-9a-f]{64}$') { $chosen = [string]$s.account } } catch { } }
-            $script:ActiveCache = @{ stamp = $stamp; key = $chosen }
+            $readOk = $true
+            if ($there) {
+                try {
+                    $t = Read-PantheonFileSteady -Path $sp
+                    $s = $(if ($null -ne $t) { $t | ConvertFrom-Json } else { $null })
+                    if ($s -and $null -ne $s.PSObject.Properties['account'] -and [string]$s.account -match '^[0-9a-f]{64}$') { $chosen = [string]$s.account }
+                } catch { $readOk = $false }
+            }
+            if ($readOk) { $script:ActiveCache = @{ stamp = $stamp; key = $chosen }; [AppDomain]::CurrentDomain.SetData('Pantheon.ChosenAccount|' + $sp.ToLowerInvariant(), $chosen) }
+            else {
+                # (2026-12-23, Iris's reading of 582072d3) settings.json refused past its tries (or not readable): the choice
+                # last known in this process (any runspace's), never the newest import in its place; none known yet:
+                # not known, '' given, and Resolve-PantheonAccountStorePath refuses a store's path for that moment.
+                $known = [AppDomain]::CurrentDomain.GetData('Pantheon.ChosenAccount|' + $sp.ToLowerInvariant())
+                # (2026-12-23, Iris) the only account on this PC is the choice whatever settings.json says: given as before
+                if ($null -eq $known -and $accs.Count -eq 1) { return [string]$accs[0].key }
+                if ($null -eq $known) { $script:ActiveNotKnown = $true; return '' }
+                $chosen = [string]$known
+            }
         }
     }
     if ($chosen -and @($accs | Where-Object { [string]$_.key -eq $chosen }).Count -eq 1) { return $chosen }
@@ -85,7 +109,11 @@ function Resolve-PantheonAccountStorePath {
     # old place <root>\<name> when there is no account.
     param($Settings, [string]$Name, [string]$Key = '', [switch]$Play)
     $root = Get-PantheonStoreRoot -Settings $Settings -Name $Name
+    $script:ActiveNotKnown = $false   # (2026-12-23) only this call's reading counts (a -Play key may give '' without one)
     if ($Key -notmatch '^[0-9a-f]{64}$') { $Key = $(if ($Play) { Get-PantheonPlayAccountKey -Settings $Settings } else { Get-PantheonActiveAccountKey -Settings $Settings }) }
+    # (2026-12-23) the chosen account not known just now (settings.json refused, none known in this process): no path,
+    # so no store is written to (or read from) the old place or another account's
+    if (-not $Key -and $script:ActiveNotKnown) { throw $script:ActiveNotKnownText }
     if (-not $Key) { return (Join-Path $root $Name) }
     return (Join-Path (Join-Path (Join-Path $root 'accounts') $Key) $Name)
 }

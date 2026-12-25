@@ -43,6 +43,14 @@ function Get-PantheonMetaSourceTime {
     return [long]0
 }
 
+function Get-PantheonMergeSourceName {
+    # (2026-12-23) A source in words, for a note on the page ("DE's profile").
+    param([string]$Source)
+    $names = @{ aleca = 'AlecaFrame'; json = 'the inventory file'; 'de-profile' = 'DE''s profile'; eelog = 'the game''s log'; screen = 'the screen'; manual = 'you' }
+    if ($names.ContainsKey($Source)) { return $names[$Source] }
+    return $Source
+}
+
 function Resolve-PantheonMergeField {
     # $Candidates: array of @{ value; source; at }. Returns @{ winner; conflict; candidates } or $null.
     param($Candidates)
@@ -75,8 +83,12 @@ function Get-PantheonKeptMasteredCount {
     # the rule table (~0.3 s and ~56 MB for a large build's). A damaged or unreadable file is simply counted again.
     # -RuleStamp: Get-PantheonMasteryRuleStamp made once for the request (Get-PantheonAccountBaseline passes it down).
     param($Settings, [string]$Path, [scriptblock]$Make, $RuleStamp = $null)
+    # (2026-12-23, the mastered count not known) A count the rule could not make ($null: a thing the engine could not
+    # judge), or one made with the empty table because the table's engine run failed or was held back (the table's
+    # failures in Get-PantheonMasteryFailures rose), is not known: $null, kept neither here nor on disk, so the next
+    # ask tries again (after the module's short wait).
     $mcRule = $(if ($null -ne $RuleStamp) { [string]$RuleStamp } else { Get-PantheonMasteryRuleStamp -Settings $Settings })
-    if (-not $mcRule) { return (& $Make) }
+    if (-not $mcRule) { $f0 = (Get-PantheonMasteryFailures).table; $v = & $Make; if ((Get-PantheonMasteryFailures).table -ne $f0) { return $null }; return $v }
     $mcStamp = (Get-PantheonFileStamp -Path $Path) + '|' + $mcRule
     $k = $script:MasteredCountKept[$Path]
     if ($k -and $k.stamp -ceq $mcStamp) { return $k.value }
@@ -85,8 +97,10 @@ function Get-PantheonKeptMasteredCount {
     $mcOld = $mcDoc[$mcName]
     if ($mcOld -and $mcOld.stamp -ceq $mcStamp) { $mcValue = $mcOld.value }
     else {
+        $f0 = (Get-PantheonMasteryFailures).table
         $mcValue = & $Make
-        if ($null -ne $mcValue -and (Test-Path -LiteralPath (Split-Path -Parent $Path) -PathType Container)) {
+        if ((Get-PantheonMasteryFailures).table -ne $f0 -or $null -eq $mcValue) { return $null }   # not known: nothing kept
+        if (Test-Path -LiteralPath (Split-Path -Parent $Path) -PathType Container) {
             $mcDoc[$mcName] = @{ stamp = $mcStamp; value = [long]$mcValue }
             try { Write-PantheonMasteredCountFile -Path $mcFile -Counts $mcDoc } catch { }   # (kept in memory still; counted again after a restart)
         }
@@ -131,6 +145,13 @@ function Get-PantheonBaselineRuleStamp {
     return (Get-PantheonMasteryRuleStamp -Settings $Settings)
 }
 
+function Get-PantheonBaselineMasteryFailures {
+    # (2026-12-23) The mastery rule's failed engine runs (Get-PantheonMasteryFailures: { count; table; last; at; waitMs;
+    # streak }), for the baseline route's step error. Pantheon.Mastery is this module's own import, not the helper's: its
+    # commands are not seen from Pantheon.Helper.psm1 (as Get-PantheonBaselineRuleStamp above).
+    return (Get-PantheonMasteryFailures)
+}
+
 function Get-PantheonInventoryMasteredCount {
     # (step 1b) How many things an inventory copy has mastered: its XPInfo, each raised to the XP its own gear item
     # holds when that is higher (as PantheonAccount's arsenal does), counted by the one rule. $null when unreadable.
@@ -171,6 +192,10 @@ function Get-PantheonAccountBaseline {
     $sources = New-Object System.Collections.ArrayList
     $mrCandidates = New-Object System.Collections.ArrayList
     $masteredCandidates = New-Object System.Collections.ArrayList
+    # (2026-12-23, the mastered count not known) The sources whose count could not be made (an engine run for the rule
+    # failed or was held back): left out of the count, named in masteredCountNote, and the answer is not kept.
+    $mcUnknown = New-Object System.Collections.ArrayList
+    $mcF0 = Get-PantheonMasteryFailures
 
     if ($meta) {
         $metaSource = $(if ($null -ne $meta.PSObject.Properties['source'] -and $meta.source) { [string]$meta.source } else { 'json' })
@@ -190,7 +215,7 @@ function Get-PantheonAccountBaseline {
         if ($null -ne $invMastered) {
             [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]$invMastered; source = $metaSource; at = $metaAt })
             [void]$provides.Add('masteredCount')
-        }
+        } elseif ($hasInventory -and (Get-PantheonMasteryFailures).count -ne $mcF0.count) { [void]$mcUnknown.Add($metaSource) }
         if ($provides.Count -gt 0) { [void]$sources.Add([ordered]@{ source = $metaSource; at = $metaAt; chain = (Get-PantheonSourceChain $metaSource); provides = @($provides) }) }
     }
 
@@ -211,8 +236,10 @@ function Get-PantheonAccountBaseline {
             # (step 1b) DE's list is every thing with XP; counted by the same rule as the inventory's.
             $pReadings = @(foreach ($x in @($profile.mastered)) { if ($x -and $null -ne $x.PSObject.Properties['item']) { [pscustomobject]@{ id = [string]$x.item; xp = $(if ($null -ne $x.PSObject.Properties['xp']) { [double]$x.xp } else { 0 }) } } })
             $pCount = Get-PantheonKeptMasteredCount -Settings $Settings -Path (Join-Path $dir 'source-de-profile.json') -RuleStamp $RuleStamp -Make { Get-PantheonMasteredCount -Rule (Get-PantheonMasteryRule -Settings $Settings) -Readings $pReadings }   # (0.1.89) kept per file and rule
-            [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]$pCount; source = 'de-profile'; at = $pAt })
-            [void]$provides.Add('masteredCount')
+            if ($null -ne $pCount) {   # (2026-12-23) not known (the engine failed): left out, never 0, and no conflict
+                [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]$pCount; source = 'de-profile'; at = $pAt })
+                [void]$provides.Add('masteredCount')
+            } else { [void]$mcUnknown.Add('de-profile') }
         }
         if ($null -ne $profile.PSObject.Properties['stats'] -and $profile.stats) {
             $stats = [pscustomobject]@{ value = $profile.stats; source = 'de-profile'; at = $pAt; chain = 1 }
@@ -340,6 +367,9 @@ function Get-PantheonAccountBaseline {
         hasInventory    = [bool]$hasInventory
         masteryRank     = $(if ($mr) { [ordered]@{ value = $mr.value; source = $mr.source; at = $mr.at; chain = $mr.chain } } else { $null })
         masteredCount   = $(if ($mc) { [ordered]@{ value = $mc.value; source = $mc.source; at = $mc.at; chain = $mc.chain } } else { $null })
+        masteredCountNote = $(if ($mcUnknown.Count) { 'The mastered count from ' + (@($mcUnknown | ForEach-Object { Get-PantheonMergeSourceName $_ }) -join ' and ') + ' could not be worked out (the rule could not be run).' } else { $null })   # (the page says when it asks again)
+        masteredCountRetryMs = $(if ($mcUnknown.Count) { [long](Get-PantheonMasteryFailures).waitMs } else { [long]0 })   # (2026-12-23) how long until the helper runs the rule again (ms)
+        notKept         = [bool]($mcUnknown.Count -or (Get-PantheonMasteryFailures).table -ne $mcF0.table)   # (2026-12-23) a count not known, or made without the table: never kept
         equippedLoadout = $(if ($equipped) { [ordered]@{ value = $equipped.value; source = $equipped.source; at = $equipped.at; chain = $equipped.chain } } else { $null })
         lifetimeStats   = $(if ($stats) { [ordered]@{ value = $stats.value; source = $stats.source; at = $stats.at; chain = $stats.chain } } else { $null })
         platinum        = $(if ($plat) { [ordered]@{ value = $plat.value; source = $plat.source; at = $plat.at; chain = $plat.chain } } else { $null })   # a trade update, never a conflict
@@ -638,4 +668,4 @@ function ConvertTo-PantheonRecordJson {
     return $script:RecSer.Serialize((Get-PantheonEventPlain $Value))
 }
 
-Export-ModuleMember -Function Get-PantheonHubSyndicate, Get-PantheonKeptMasteredCount, Read-PantheonMasteredCountFile, Write-PantheonMasteredCountFile, Get-PantheonBaselineRuleStamp, Get-PantheonInventoryMasteredCount, Get-PantheonMetaSourceTime, Get-PantheonAccountBaseline, Get-PantheonAccountBaselineStamp, Resolve-PantheonMergeField, Get-PantheonSourceChain, Get-PantheonRecordRule, Resolve-PantheonRecordField, New-PantheonRecordCandidate, Get-PantheonRecordWeekEnd, Get-PantheonEeOverlayCandidates, Get-PantheonAccountRecord, ConvertTo-PantheonRecordJson
+Export-ModuleMember -Function Get-PantheonHubSyndicate, Get-PantheonKeptMasteredCount, Read-PantheonMasteredCountFile, Write-PantheonMasteredCountFile, Get-PantheonBaselineRuleStamp, Get-PantheonBaselineMasteryFailures, Get-PantheonInventoryMasteredCount, Get-PantheonMetaSourceTime, Get-PantheonAccountBaseline, Get-PantheonAccountBaselineStamp, Resolve-PantheonMergeField, Get-PantheonSourceChain, Get-PantheonRecordRule, Resolve-PantheonRecordField, New-PantheonRecordCandidate, Get-PantheonRecordWeekEnd, Get-PantheonEeOverlayCandidates, Get-PantheonAccountRecord, ConvertTo-PantheonRecordJson

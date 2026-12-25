@@ -53,7 +53,21 @@ function framePlannerHelminthOwned() {
   return new Set(framePlannerHelminth(true));
 }
 // What a frame can take, at top rank (everything) or the account's highest owned rank (only what I own).
+// (2026-12-23, the Warframe tab's redraw) Kept for the index (buildForgeIndex makes a new one when the catalogue, the
+// account's mods or arsenal, or the wiki's tables change) and the account's list of mods (new on every import, merge,
+// switch and EE.log reading), by frame and owned-only; each call gets lists and entries of its own, so a caller that
+// changes one changes nothing kept.
+let framePlannerCandidateMemo = null;   // { idx, mods: account.mods or null, byKey: Map 'frame|owned' -> lists }
 function framePlannerCandidates(idx, frame, ownedOnly) {
+  const mods = typeof account !== 'undefined' && account && Array.isArray(account.mods) ? account.mods : null;   // (the engine tests' page has no account)
+  if (!framePlannerCandidateMemo || framePlannerCandidateMemo.idx !== idx || framePlannerCandidateMemo.mods !== mods) framePlannerCandidateMemo = { idx, mods, byKey: new Map() };
+  const key = frame + '|' + (ownedOnly ? 1 : 0);
+  let kept = framePlannerCandidateMemo.byKey.get(key);
+  if (!kept) { kept = framePlannerCandidatesFresh(idx, frame, ownedOnly); framePlannerCandidateMemo.byKey.set(key, kept); }
+  const copy = l => l.map(c => ({ mod: c.mod, rank: c.rank }));
+  return { mods: copy(kept.mods), exilus: copy(kept.exilus), auras: copy(kept.auras), arcanes: copy(kept.arcanes) };
+}
+function framePlannerCandidatesFresh(idx, frame, ownedOnly) {
   const base = PantheonCodex.frameBaseOf(frame);
   const top = m => Math.max(0, (m.levelStats || []).length - 1);
   const rankOf = m => (ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m));
@@ -186,7 +200,7 @@ function framePlannerImpetusBox(idx, f) {
 }
 function framePlannerCtx(f) {
   return { table: wiki.abilities, frame: f.name, frameRow: f.base, entries: framePlannerEntries(), squad: framePlanner.squad, scoring: framePlanner.scoring, statusCount: Math.max(1, framePlannerStatusTypes(f).length),
-    focusEffects: frameFocus().effects, damageBuffs: framePlannerDamageBuffs(f), weaponCoded: wiki.weaponCoded || null };
+    focusEffects: frameFocus().effects, damageBuffs: framePlannerDamageBuffs(f), weaponCoded: wiki.weaponCoded || null, critArcanes: framePlannerCritArcanes(f) };
 }
 // (2026-12-20, weapon-coded abilities B5) The ability buffs ticked on Hephaestus's Warframe bench that reach ability
 // damage (Roar on all of it ...: PantheonLoadout.ABILITY_DAMAGE_REACH), for the Warframe on the bench only: the
@@ -201,6 +215,18 @@ function framePlannerDamageBuffs(f) {
     const list = frameForgeAbilityBuffs(buildForgeIndex(), f).filter(b => b.on && PantheonLoadout.ABILITY_DAMAGE_REACH[b.ability]);
     return list.length ? list : null;
   } catch (e) { return null; } finally { framePlannerDmgBusy = false; }
+}
+// (2026-12-20, ability crits) The bench's arcanes that give abilities flat critical chance (Arcane Avenger:
+// PantheonLoadout.ABILITY_CRIT_ARCANES), each ticked as active on the bench (frameForge.buffsOn['arcane|<name>']), for
+// the Warframe on the bench only: the planner's ability damage counts them in its crits. null with none ticked.
+function framePlannerCritArcanes(f) {
+  if (!f || typeof frameForge === 'undefined' || frameForge.frameId !== f.id || typeof PantheonLoadout === 'undefined' || !PantheonLoadout.ABILITY_CRIT_ARCANES ||
+    typeof buildForgeIndex !== 'function') return null;
+  try {
+    const idx = buildForgeIndex(), on = frameForge.buffsOn || {};
+    const list = (frameForge.arcanes || []).map(s => { const a = s && idx.arcaneById && idx.arcaneById.get(s.id); return a && PantheonLoadout.ABILITY_CRIT_ARCANES[a.name] && on['arcane|' + a.name] ? { name: a.name, rank: Number(s.rank) || 0, on: true } : null; }).filter(Boolean);
+    return list.length ? list : null;
+  } catch (e) { return null; }
 }
 // (s57) The planner's search, scores and results: with the Focus school's ways counted while its box is ticked.
 function framePlannerScoreCtx(f) { return Object.assign(framePlannerCtx(f), { focusOn: !!framePlanner.focusOn }); }

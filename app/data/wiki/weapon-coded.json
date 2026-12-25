@@ -384,7 +384,16 @@
    "notes": "Affected by base damage buffs and multipliers.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Desolate Hands",
@@ -393,13 +402,22 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "Affected.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Deadman's Hand",
@@ -414,7 +432,17 @@
    "notes": "The card hit (7 cards a cast) and the lightning area.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "Card hit and lightning area both 0% at 1.0x; the page: \"Cards have 0% Critical Chance which can be increased with flat buffs like Arcane Avenger.\""
+   }
   },
   {
    "ability": "Spectral Scream",
@@ -422,13 +450,22 @@
    "kind": "weaponDamageAbility",
    "takes": [
     "universalDamage",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "Not affected by elemental damage bonuses like Nourish (the sole exception).",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Noctua",
@@ -437,14 +474,23 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "Noctua Swarm.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
    "tag": "V",
-   "part": "Noctua Swarm"
+   "part": "Noctua Swarm",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Fireball",
@@ -458,7 +504,17 @@
    "notes": "The hit and the area; cannot crit even with flat bonuses.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Radial Javelin",
@@ -473,7 +529,16 @@
    "notes": "0% crit, 1x; takes Arcane Arachne, Vigorous Swap and Nourish; not Exalted Blade mods.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Dread Mirror",
@@ -488,7 +553,16 @@
    "notes": "The explosion: 100% of the stored damage.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Seeking Talons",
@@ -503,7 +577,16 @@
    "notes": "0% crit, 1.0x, 100% status; Roar and Vigorous Swap raise its base; Rifle Elementalist raises its Slash proc; forced Slash procs cannot trigger on the same hit.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Redline",
@@ -518,7 +601,16 @@
    "notes": "The bolts, and Redline Barrage's.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Kumihimo",
@@ -527,13 +619,22 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "The threads.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Polarize",
@@ -548,7 +649,16 @@
    "notes": "The shards.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Nurinarim",
@@ -557,13 +667,22 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "The ice aura.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Soul Punch",
@@ -578,7 +697,16 @@
    "notes": "The 50 hit (not raised by Strength) and the 200 area.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Warding Halo",
@@ -587,13 +715,22 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "The area.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Null Star",
@@ -608,7 +745,17 @@
    "notes": "Null Star, and Neutron Star (an extra Blast instance, marked a bug).",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "Null Star and Neutron Star 0% at 1.0x; the Null Star page: its particles \"can also benefit from flat critical chance, such as from Covenant or Arcane Avenger.\""
+   }
   },
   {
    "ability": "Widow's Brood",
@@ -623,7 +770,16 @@
    "notes": "The darts.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Enthrall",
@@ -638,7 +794,16 @@
    "notes": "The homing projectiles: 3% crit, 1.5x.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0.03,
+    "multiplier": 1.5,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Axios Javelin",
@@ -653,7 +818,16 @@
    "notes": "Only the direct hit; universal bonuses, not class ones such as Steel Charge.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Final Stand",
@@ -667,7 +841,17 @@
    "notes": "The hit and the area; cannot crit.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Pyrotechnics",
@@ -681,7 +865,17 @@
    "notes": "\"Damage is treated as weapon damage\"; 0% crit, flat crit cannot help.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Minelayer",
@@ -696,7 +890,29 @@
    "notes": "The orb direct hits of all four of Vauban's abilities, and the Tether-Flechette Orb.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "Its parts differ: orb direct hits 0% at 1.0x, the Tether-Flechette Orb 50% at 2.0x; not worked out for the ability as a whole.",
+    "parts": [
+     {
+      "part": "orb direct hits",
+      "chance": 0,
+      "multiplier": 1.0
+     },
+     {
+      "part": "Tether-Flechette Orb",
+      "chance": 0.5,
+      "multiplier": 2.0
+     }
+    ]
+   }
   },
   {
    "ability": "Breach Surge",
@@ -705,13 +921,22 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "The sparks: 2.0x the proccing hit; no Arcane Hot Shot or Tenacious Bond.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 1.0,
+    "multiplier": 1.5,
+    "canCrit": true,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "Its sparks are 100% at 1.5x; the Breach Surge page: they are not affected by the critical chance bonus from Arcane Avenger (and the Universal Weapon Bonuses page: nor Arcane Hot Shot or Tenacious Bond)."
+   }
   },
   {
    "ability": "Airburst",
@@ -726,7 +951,16 @@
    "notes": "The direct hits.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
-   "tag": "V"
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Infernum",
@@ -742,7 +976,16 @@
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
    "tag": "V",
-   "notInSnapshot": true
+   "notInSnapshot": true,
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V"
+   }
   },
   {
    "ability": "Gulphagor",
@@ -751,14 +994,23 @@
    "takes": [
     "universalDamage",
     "universalElemental",
-    "flatCrit",
     "abilityStrength"
    ],
    "notes": "The latch's circle of fire; buffs on Gulphagor have no effect.",
    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "read": "2026-12-20",
    "tag": "V",
-   "notInSnapshot": true
+   "notInSnapshot": true,
+   "crit": {
+    "chance": null,
+    "multiplier": null,
+    "canCrit": false,
+    "flatCrit": false,
+    "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+    "read": "2026-12-20",
+    "tag": "V",
+    "note": "The table marks its critical chance with a cross: it cannot land critical hits, even with flat critical chance such as Arcane Avenger."
+   }
   },
   {
    "ability": "Sandstorm",
@@ -861,5 +1113,6 @@
    "read": "2026-12-20",
    "tag": "V"
   }
- ]
+ ],
+ "_aboutCrit": "crit (weaponDamageAbility rows, 2026-12-20): the ability's own critical chance (a share) and multiplier from the Universal Weapon Bonuses page's table (each ability's own page agrees where it gives them); canCrit false where the table marks a cross (no critical hit, even with flat bonuses); flatCrit false where flat critical chance does not reach it (Breach Surge); parts where its parts differ (then the whole ability is not worked out); null where the table gives no number."
 }

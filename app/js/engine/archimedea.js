@@ -42,7 +42,16 @@
     ArtilleryBeacons: ['Artillery Beacons', 'When killed, Scaldra troops drop artillery beacons that summon bombardments.'],
     ExplosiveEnergy: ['Miasmite Mash', 'Enemies drop Miasmites upon death that immediately rush Flare.'],
     FactionSwarm_Scaldra: ['Scaldra Speed Run', 'All enemies are replaced with Scaldra and move much faster.'],
-    BalloonFest: ['Balloonfest', 'Scaldra Harbingers are more numerous and attack and move more quickly.']
+    BalloonFest: ['Balloonfest', 'Scaldra Harbingers are more numerous and attack and move more quickly.'],
+    // (2026-12-23) Five more, named by the game's own screen (the owner's screenshot of an Elite Deep Archimedea), matched
+    // to the log's codes by position, as the four already above that it also shows line up; the descriptions from the
+    // WARFRAME Wiki, https://wiki.warframe.com/w/Deep_Archimedea (and Archimedea_(Mission), the same words), read
+    // 2026-12-23 [V].
+    StickyFingers: ['Engorged Gruzzlings', 'All Gruzzlings are Eximus.'],
+    HostileSecurity: ['Eroding Senses', 'The Auricle and Vitreum take damage over time, collecting the required Vosphene Glyphs will halt the degradation and partially heal them.'],
+    GrowingIncursion: ['Fissure Cascade', 'Fissures rip into the mission, causing the Enemy Level to go up by 1 every 10s. Destroy them to stop the level from increasing further.'],
+    PointBlank: ['Myopic Munitions', 'Enemies will only take damage if a player is within 15m of them.'],
+    EMPBlackHole: ['Alluring Arcocanids', 'As Rogue Arcocanids charge attacks, they pull Warframes toward them.']
   };
   // Personal Modifiers (the Conquest's Variables): code -> [name, description].
   const MODIFIERS = {

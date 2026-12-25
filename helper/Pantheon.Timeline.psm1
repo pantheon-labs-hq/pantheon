@@ -176,4 +176,11 @@ function Get-PantheonTimelineEntries {
     return @($list)
 }
 
-Export-ModuleMember -Function Get-PantheonAccountTimeline, ConvertTo-PantheonTimelineEntry, Get-PantheonTimelineEntries
+function Get-PantheonTimelineCacheCounts {
+    # (2026-12-23) What Get-PantheonAccountTimeline keeps (TlCache): its accounts and their entries, counted, for the
+    # development builds' memory line.
+    $n = [long]0; foreach ($v in @($script:TlCache.Values)) { if ($v -and $null -ne $v['entries']) { $n += @($v['entries']).Count } }
+    return [ordered]@{ accounts = $script:TlCache.Count; entries = $n }
+}
+
+Export-ModuleMember -Function Get-PantheonTimelineCacheCounts, Get-PantheonAccountTimeline, ConvertTo-PantheonTimelineEntry, Get-PantheonTimelineEntries

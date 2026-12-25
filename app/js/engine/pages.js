@@ -40,6 +40,8 @@
       { id: 'hermes', menu: 'Sources', name: 'Hermes', job: 'Data sources', does: 'Where the data comes from', words: 'connections sources wiki out of date' },
       // (2026-12-19) Asked: a browser "locked down to certain websites". The page opens its own window (site-browser.js).
       { id: 'sites', menu: 'Websites', name: 'Iris', job: 'Warframe websites', does: 'Warframe websites in a browser of their own', words: 'browser web sites websites internet bookmarks forums wiki market overframe steamdb tabs' },
+      // (Plan 56b) Asked: "start learning what each tile looks like, where it connects to other tiles"; shown as a page per tileset.
+      { id: 'tiles', menu: 'Tiles', name: 'Daedalus', job: 'Level tiles', does: 'The level tiles Pantheon has learned from your missions', words: 'tiles tileset rooms map level connectors labyrinth layout' },
       { id: 'settings', menu: 'Settings', name: 'Settings', job: '', does: 'Themes, switches, updates', words: 'theme text size window updates phone warframe updates about' }
     ] }
   ];

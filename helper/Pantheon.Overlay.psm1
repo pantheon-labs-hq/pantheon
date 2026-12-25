@@ -59,6 +59,68 @@ $script:OverlayParts = {
         param($Data, $AreaHeight, $X0, $BoxHeight)
         return ('{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $Data['pct'], $Data['title'], $Data['sub'], $Data['note'], $AreaHeight, $X0, $BoxHeight, $Data['label'], ((@($Data['colour']) -join ',') + [string]$Data['state']), $(if ($Data['inner']) { $Data['inner']['pct'] } else { '' }))
     }
+    # (2026-12-22, the owner: "I want the boss/rain overlay to move below voice participants when there's a discord
+    # overlay active") Where the boss ring goes (the Black Rain ring under it as before), on the screen, in pixels.
+    # -Area: the game's picture @(x, y, w, h). -Discord: Discord's overlay windows over it, each @(x, y, w, h), or none.
+    # -Left: the rings' usual left edge (1.2% in, or a Racket's GaugeX). -Width, -Height: the box the two rings take
+    # together. -Others: our own windows already at the left that a moved ring must keep clear of (the siphon rings, life
+    # support's time), each @(x, y, w, h). -State: a table kept between calls (the place shown and since when another
+    # was wanted). Returns @{ left; top; why }.
+    # - No Discord window over the rings' usual place (none, beside it, above or below it, on another screen): the usual
+    #   place, 40% down, exactly. A window that covers most of the game (more than 40% of it) is not a voice list: left out.
+    # - Over it: the boss ring's top a small gap under the window's bottom, below our other windows there too.
+    # - No room under it (the two rings would leave the game's picture): beside it, right of the window at the usual
+    #   height; no room there either: the usual place ("no room": the rings then sit over the list, as before).
+    # - Moving away from a window that covers the rings is at once (the list grew, or came). Any other move (the list
+    #   shrank or went) waits until that other place has been wanted for 20 s, so a list that hides for a few seconds (seen:
+    #   6 to 18 s) does not move them up and down again (2026-12-23, the lead: 20 s, from a watch of the real window).
+    # - (2026-12-23) -Hidden: no ring is shown (the overlay tells this each tick it shows none). The place kept goes with
+    #   them, so the next ring takes its place at once from what covers it then, not the old moved place for 20 s.
+    function Get-PantheonOverlayRingPlace {
+        param($Area, $Discord, [double]$Left, [double]$Width, [double]$Height, $Others = @(), $State, [long]$NowMs, [switch]$Hidden)
+        if ($Hidden) { if ($null -ne $State) { $State['left'] = $null; $State['top'] = $null; $State['why'] = $null; $State['since'] = $null }; return $null }
+        $ax = [double]$Area[0]; $ay = [double]$Area[1]; $aw = [double]$Area[2]; $ah = [double]$Area[3]
+        # One rectangle given alone (four numbers) is a list of one.
+        if ($null -ne $Discord -and @($Discord).Count -eq 4 -and -not (@($Discord)[0] -is [array])) { $Discord = @(, @($Discord)) }
+        if ($null -ne $Others -and @($Others).Count -eq 4 -and -not (@($Others)[0] -is [array])) { $Others = @(, @($Others)) }
+        $gap = [Math]::Round(8 * $ah / 1080.0)
+        $baseTop = [Math]::Round($ay + $ah * 0.40); $baseLeft = [Math]::Round($Left)
+        $hits = { param($r, [double]$x, [double]$y)
+            ([double]$r[0] -lt $x + $Width) -and ([double]$r[0] + [double]$r[2] -gt $x) -and ([double]$r[1] -lt $y + $Height) -and ([double]$r[1] + [double]$r[3] -gt $y) }
+        $lists = @(foreach ($d in @($Discord)) {
+            if ($null -eq $d -or @($d).Count -ne 4 -or [double]$d[2] -le 0 -or [double]$d[3] -le 0) { continue }
+            if ([double]$d[2] * [double]$d[3] -gt 0.4 * $aw * $ah) { continue }
+            ,@([double]$d[0], [double]$d[1], [double]$d[2], [double]$d[3])
+        })
+        $want = @{ left = $baseLeft; top = $baseTop; why = 'usual' }
+        $over = @($lists | Where-Object { & $hits $_ $baseLeft $baseTop })
+        if ($over.Count) {
+            $block = @($lists) + @(foreach ($o in @($Others)) { if ($null -ne $o -and @($o).Count -eq 4) { ,@([double]$o[0], [double]$o[1], [double]$o[2], [double]$o[3]) } })
+            $top = $baseTop
+            for ($i = 0; $i -lt 8; $i++) {
+                $moved = $false
+                foreach ($b in $block) { if (& $hits $b $baseLeft $top) { $top = [Math]::Max($top, [double]$b[1] + [double]$b[3] + $gap); $moved = $true } }
+                if (-not $moved) { break }
+            }
+            if ($top + $Height -le $ay + $ah - $gap -and -not @($block | Where-Object { & $hits $_ $baseLeft $top }).Count) { $want = @{ left = $baseLeft; top = $top; why = 'under Discord' } }
+            else {
+                $side = $baseLeft
+                foreach ($d in $over) { $side = [Math]::Max($side, [double]$d[0] + [double]$d[2] + $gap) }
+                if ($side + $Width -le $ax + $aw - $gap -and -not @($block | Where-Object { & $hits $_ $side $baseTop }).Count) { $want = @{ left = $side; top = $baseTop; why = 'beside Discord' } }
+                else { $want = @{ left = $baseLeft; top = $baseTop; why = 'no room' } }
+            }
+        }
+        if ($null -eq $State) { return $want }
+        if ($null -eq $State['top']) { $State['left'] = $want.left; $State['top'] = $want.top; $State['why'] = $want.why; $State['since'] = $null; return $want }
+        if ($State['left'] -eq $want.left -and $State['top'] -eq $want.top) { $State['why'] = $want.why; $State['since'] = $null; return $want }
+        $covered = @($lists | Where-Object { & $hits $_ ([double]$State['left']) ([double]$State['top']) }).Count -gt 0
+        if (-not $covered) {
+            if ($null -eq $State['since']) { $State['since'] = $NowMs }
+            if ($NowMs - [long]$State['since'] -lt 20000) { return @{ left = $State['left']; top = $State['top']; why = [string]$State['why'] } }
+        }
+        $State['left'] = $want.left; $State['top'] = $want.top; $State['why'] = $want.why; $State['since'] = $null
+        return $want
+    }
     # (2026-12-15, asked) A booster's time left under its circle, counted on the overlay's thread: "2d 5h", "5h 07m",
     # "12:34"; "mission" for one that lasts the rest of the mission (To 0), "ended" once it has run out.
     function Format-PantheonOverlayBoostTime {
@@ -199,6 +261,9 @@ namespace Pantheon {
         $rainG.Size = New-Object System.Drawing.Size 10, 10
         $rainBox = @{ key = ''; data = $null; px = 0; small = $null; big = $null; name = 'rain'; slot = 1; title = 'Black Rain'; color = [System.Drawing.Color]::FromArgb(255, 150, 120, 230) }
         $gauge.Tag = $gaugeBox; $rainG.Tag = $rainBox
+        # (2026-12-22) Discord's overlay windows as last looked at (once a second while a ring shows), the rings' place
+        # kept between ticks (Get-PantheonOverlayRingPlace), and what the looks cost (Box.DiscordLook: n, ms, maxMs).
+        $discordBox = @{ at = [long]0; rects = @(); state = @{}; n = 0; ms = 0.0; maxMs = 0.0 }
         $rings = New-Object Pantheon.ToastForm
         $rings.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $rings.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -331,6 +396,14 @@ namespace Pantheon {
                     $pb.w = 1.0; $pb.phase = 'out'
                     $pop.Bounds = New-Object System.Drawing.Rectangle $pb.x, $pb.y, 1, $pb.h
                     $pop.Show()
+                }
+                # (2026-12-22) It follows its ring when the ring moves while it shows (away from Discord's overlay, or back).
+                if ($pb.anchor -ne 'cryo') {
+                    $fa = $(if ($pb.anchor -eq 'rain') { $rainG } else { $gauge })
+                    if ($fa.Visible) {
+                        $fb = $fa.Bounds; $fx = $fb.Right + [int](6 * ($fb.Height / 66.0))
+                        if ($fx -ne $pb.x -or $fb.Y -ne $pb.y) { $pb.x = $fx; $pb.y = $fb.Y; $pop.Bounds = New-Object System.Drawing.Rectangle $pb.x, $pb.y, ([int][Math]::Max(1, $pb.w)), $pb.h }
+                    }
                 }
                 # About a fifth of a second each way.
                 $step = $pb.full / 12.0
@@ -801,6 +874,7 @@ namespace Pantheon {
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the relic rewards' -Err $_ -Hide $relicF }
             # The boss and Black Rain rings: each shown while the helper keeps it fresh (within 3 s).
+            $ringsPlace = $null
             foreach ($gp in @(@($gauge, $gaugeBox, 'Gauge'), @($rainG, $rainBox, 'Rain'))) {
                 try {
                     $gf = $gp[0]; $gbx = $gp[1]
@@ -823,8 +897,34 @@ namespace Pantheon {
                     # rings' left edge in 1080-high rows when the game draws something of its own at the left (a Racket's chip
                     # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                     $gx0 = $Box['GaugeX']
+                    # (2026-12-22) Clear of Discord's overlay (its voice list) when it is over the rings' place: looked at once
+                    # a second while a ring shows, the place worked out once a tick for both rings (Get-PantheonOverlayRingPlace).
+                    if ($null -eq $ringsPlace) {
+                        $rpk = ([int][Math]::Max(13, 14 * $ga.Height / 1080.0)) / 14.0
+                        $rpLeft = $(if ($gx0) { $ga.X + [double]$gx0 * $ga.Height / 1080.0 } else { $ga.X + $ga.Width * 0.012 })
+                        if ($nowU - [long]$discordBox.at -ge 1000) {
+                            $discordBox.at = $nowU; $dsw = [System.Diagnostics.Stopwatch]::StartNew()
+                            $discordBox.rects = @()
+                            if ('Pantheon.OverlayNeighbours' -as [type]) {
+                                try { $discordBox.rects = @(foreach ($dr in [Pantheon.OverlayNeighbours]::Discord($ga)) { , @($dr.X, $dr.Y, $dr.Width, $dr.Height) }) } catch { $discordBox.rects = @() }
+                            }
+                            $dms = $dsw.Elapsed.TotalMilliseconds; $discordBox.n++; $discordBox.ms += $dms; if ($dms -gt $discordBox.maxMs) { $discordBox.maxMs = $dms }
+                            $Box['DiscordLook'] = @{ n = $discordBox.n; ms = $discordBox.ms; maxMs = $discordBox.maxMs; found = @($discordBox.rects).Count }
+                        }
+                        $rpOthers = @()
+                        if ($rings.Visible) { $rb = $rings.Bounds; $rpOthers += , @($rb.X, $rb.Y, $rb.Width, $rb.Height) }
+                        if ($life.Visible) { $lb = $life.Bounds; $rpOthers += , @($lb.X, $lb.Y, $lb.Width, $lb.Height) }
+                        $rpW = [Math]::Max(236 * $rpk, [Math]::Max($(if ($gauge.Visible) { $gauge.Width } else { 0 }), $(if ($rainG.Visible) { $rainG.Width } else { 0 })))
+                        $rpH = 74 * $rpk + [Math]::Max(0, [double]$gaugeBox['h'] - 66 * $rpk) + [Math]::Max(66 * $rpk, [double]$rainBox['h'])
+                        $ringsPlace = Get-PantheonOverlayRingPlace -Area @($ga.X, $ga.Y, $ga.Width, $ga.Height) -Discord $discordBox.rects -Left $rpLeft -Width $rpW -Height $rpH -Others $rpOthers -State $discordBox.state -NowMs $nowU
+                        $Box['RingsPlace'] = [string]$ringsPlace.why
+                        # Moved, the rings' box in 1080-high rows, for the helper to blank out before it reads the panel
+                        # (Get-PantheonOverlayRects): at the usual place they sit clear of it, as before.
+                        $rpk1 = $ga.Height / 1080.0
+                        $Box['RingsRect'] = $(if ($ringsPlace.why -eq 'under Discord' -or $ringsPlace.why -eq 'beside Discord') { @([int](($ringsPlace.left - $ga.X) / $rpk1), [int](($ringsPlace.top - $ga.Y) / $rpk1), ([int]($rpW / $rpk1) + 2), ([int]($rpH / $rpk1) + 2)) } else { $null })
+                    }
                     # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
-                    $gkey = Get-PantheonOverlayGaugeKey -Data $gd -AreaHeight $ga.Height -X0 $gx0 -BoxHeight $(if ($gbx.slot) { $gaugeBox['h'] } else { '' })
+                    $gkey = Get-PantheonOverlayGaugeKey -Data $gd -AreaHeight $ga.Height -X0 $(if ($ringsPlace.why -eq 'usual') { $gx0 } else { "$gx0|$($ringsPlace.left)|$($ringsPlace.top)" }) -BoxHeight $(if ($gbx.slot) { $gaugeBox['h'] } else { '' })
                     if ($gkey -ne $gbx.key) {
                         $gbx.key = $gkey; $gbx.data = $gd
                         $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)
@@ -858,12 +958,16 @@ namespace Pantheon {
                         }
                         $gbx['noteLines'] = $nl; $gbx['h'] = $gh
                         $gbelow = $(if ($gbx.slot -and $gaugeBox['h']) { [Math]::Max(0, $gaugeBox['h'] - 66 * $gk) } else { 0 })
-                        $gf.Bounds = New-Object System.Drawing.Rectangle ([int]$gleft), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk + $gbelow)), $gw, $gh
+                        # (2026-12-22) Away from Discord's overlay: the place worked out above; else the usual place, as before.
+                        if ($ringsPlace.why -eq 'usual' -or $ringsPlace.why -eq 'no room') { $gf.Bounds = New-Object System.Drawing.Rectangle ([int]$gleft), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk + $gbelow)), $gw, $gh }
+                        else { $gf.Bounds = New-Object System.Drawing.Rectangle ([int]$ringsPlace.left), ([int]($ringsPlace.top + $gbx.slot * 74 * $gk + $gbelow)), $gw, $gh }
                         if (-not $gf.Visible) { $gf.Show() }
                         $gf.Invalidate()
                     }
                 } catch { Add-PantheonOverlayFault -Box $Box -Piece $(if ($gp[2] -eq 'Rain') { 'the Black Rain ring' } else { 'the boss ring' }) -Err $_ -Hide $gp[0]; $gp[1].key = '' }
             }
+            # (2026-12-23) No ring shown this tick: the place kept for them goes too (Get-PantheonOverlayRingPlace -Hidden).
+            if ($null -eq $ringsPlace) { $Box['RingsRect'] = $null; [void](Get-PantheonOverlayRingPlace -State $discordBox.state -Hidden) }
             try {
                 # The siphon rings: shown while the helper keeps them fresh (within 3 s).
                 $sd = @($Box.Siphons)
@@ -1104,7 +1208,7 @@ namespace Pantheon {
 
 function Get-PantheonOverlayRects {
     # (2026-12-12) Where the overlay draws over the objective panel just now, in 1080-high rows (@(x, y, w, h) each):
-    # the helper blanks these out of a frame before reading the panel, so it never reads its own boxes (the siphon
+    # (until 2026-12-23 the helper blanked these out of a frame before reading the panel, when it copied the screen; the game window's own picture never holds them) so it never read its own boxes (the siphon
     # ring's "100%" was read as a percentage, and the percentage was lost under the time-left box).
     param($Box)
     $out = @()
@@ -1115,6 +1219,9 @@ function Get-PantheonOverlayRects {
     if ($ld -and ($Box['LifeShown'] -or ($Box['LifeLeftAt'] -and ($now - [DateTime]$Box['LifeLeftAt']).TotalSeconds -lt 4))) { $out += ,@(([int]$ld.x + 46), ([int]$ld.y - 3), 118, 21) }
     # (2026-12-12) The cryopod's alert sliding out of its ring.
     if ($Box['PopRect']) { $out += ,@($Box['PopRect']) }
+    # (2026-12-22) The boss and Black Rain rings while they are moved away from Discord's overlay (their usual place is
+    # clear of the panel).
+    if ($Box['RingsRect']) { $out += ,@($Box['RingsRect']) }
     $sd = @($Box['Siphons'] | Where-Object { $_ })
     if ($sd.Count -and ($Box['RingsShown'] -or ($Box['SiphonsAt'] -and ($now - [DateTime]$Box['SiphonsAt']).TotalSeconds -lt 4))) {
         $ys = @($sd | ForEach-Object { [int]$_.y }); $lo = ($ys | Measure-Object -Minimum).Minimum; $hi = ($ys | Measure-Object -Maximum).Maximum
@@ -1150,6 +1257,8 @@ function Start-PantheonOverlay {
     $shell.Commands.Clear()
     [void]$shell.AddScript($script:OverlayScript.ToString()).AddArgument($box)
     if (-not ('Pantheon.FormThreadGuard' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonFormThreadGuard.cs') -ReferencedAssemblies System.Windows.Forms -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }   # (2026-12-20) its errors never show a box
+    # (2026-12-22) Discord's overlay windows, for the rings to keep clear of; without it the rings keep their usual place.
+    if (-not ('Pantheon.OverlayNeighbours' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonOverlayNeighbours.cs') -ReferencedAssemblies System.Drawing -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $box.Ready -and -not $box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
@@ -1238,4 +1347,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Add-PantheonOverlayRetired, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey
+Export-ModuleMember -Function Start-PantheonOverlay, Add-PantheonOverlayRetired, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey, Get-PantheonOverlayRingPlace

@@ -2458,6 +2458,12 @@ html[data-motion="reduced"] .gm-rc-ice { animation: none; }
 .share-preview { width: 100%; height: auto; max-width: 900px; border-radius: var(--radius); border: 1px solid var(--line); }
 .share-status:empty { display: none; }
 .friends-list { display: grid; gap: 8px; }
+/* (Piece 6) The relay moderator's queue (moderation.js): one card per report, its actions in a wrapping row. */
+.mod-list { display: grid; gap: 12px; }
+.mod-report { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 10px 12px; }
+.mod-report h3 { margin: 0 0 6px; font-size: 1rem; }
+.mod-report p { margin: 4px 0; }
+.mod-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .friend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .friend-row .dim { flex: 1; min-width: 200px; }
 .friend-name { margin: 0; flex: 1; }

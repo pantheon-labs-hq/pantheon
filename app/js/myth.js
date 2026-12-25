@@ -41,6 +41,8 @@ const MYTH = {
     theme: 'News: what Digital Extremes has announced and changed.' },
   'Bragi': { from: 'Norse', origin: 'The god of poetry and of the skalds, who told the tales of gods and heroes in the halls of Asgard.',
     theme: 'Videos: the YouTube channels and videos you follow, sorted your way.' },
+  'Daedalus': { from: 'Greek', origin: 'The craftsman of Crete who built the Labyrinth, a maze of rooms and passages so cunning that he could barely find his own way out.',
+    theme: 'Level tiles: the rooms the game builds its levels from, and how they join.' },
   'Hermes': { from: 'Greek', origin: 'The messenger of the gods, who crosses every border and guides travellers between worlds.',
     theme: 'Connections: where Pantheon\'s data comes from and how it gets here.' },
   'Prometheus': { from: 'Greek', origin: 'The Titan whose name means "forethought", who stole fire for mankind; his brother Epimetheus, "afterthought", acted first and thought later.',

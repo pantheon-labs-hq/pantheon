@@ -15,6 +15,7 @@
 Set-StrictMode -Version 2.0
 
 $script:AccUtf8 = New-Object System.Text.UTF8Encoding($false)
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Move-PantheonFileIntoPlace)
 $script:AlecaKey = [byte[]](76, 69, 79, 45, 65, 76, 69, 67, 9, 69, 79, 45, 65, 76, 69, 67)
 $script:AlecaIv = [byte[]](49, 50, 70, 71, 66, 51, 54, 45, 76, 69, 51, 45, 113, 61, 57, 0)
 $script:MaxInventoryBytes = 64MB
@@ -360,19 +361,105 @@ function Read-PantheonJsonFile {
     # those very bytes, so whoever keeps the mark knows what it stands for. With -TellOnly the file is read and told
     # but not taken apart: nothing is given back, the bytes stay in the entry (ConvertFrom-PantheonJsonBytes takes
     # them apart later). Without -Told nothing is different.
+    # (2026-12-23, the file never missing) Read with Read-PantheonFileSteady: a file being put in place is waited for
+    # a moment, never taken for one that is not there.
     param([string]$Path, $Told = $null, [switch]$TellOnly)
     if ($null -ne $Told) {
         $one = @{ path = $Path; mark = 'none'; bytes = $null; data = $null }
         [void]$Told.Add($one)
-        if (-not (Test-Path -LiteralPath $Path)) { return $null }
+        if (Test-PantheonFileGone -Path $Path) { return $null }
         $one.mark = 'unread:' + [guid]::NewGuid().ToString('N')
-        try { $bytes = [System.IO.File]::ReadAllBytes($Path) } catch { return $null }
+        $bytes = $null
+        try { $bytes = Read-PantheonFileSteady -Path $Path -Bytes } catch { return $null }
+        if ($null -eq $bytes) { $one.mark = 'none'; return $null }
         try { $one.mark = Get-PantheonBytesMark -Bytes $bytes } catch { }
         if ($TellOnly) { $one.bytes = $bytes; return $null }
         try { return ((Get-PantheonBytesText -Bytes $bytes) | ConvertFrom-Json) } catch { return $null }
     }
-    if (-not (Test-Path -LiteralPath $Path)) { return $null }
-    try { return ([System.IO.File]::ReadAllText($Path, $script:AccUtf8) | ConvertFrom-Json) } catch { return $null }
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $Path } catch { return $null }
+    if ($null -eq $text) { return $null }
+    try { return ($text | ConvertFrom-Json) } catch { return $null }
+}
+
+# ---- (2026-12-23, the file never missing) A whole file put in place in one step, and read without taking a moment's
+# refusal for no file ----
+# File.Replace (Windows' ReplaceFile) is two steps for anyone looking: the old file is renamed to the backup name, then
+# the new one to the file's name, and between the two there is no file. Tried on a made-up file with a separate
+# process looking as fast as it could: missing during 995 to 998 of 1,000 writes (and with no backup name too, 1,000
+# of 1,000); a reader through Read-PantheonJsonFile got "no file" during 980 of them. Windows' replacing move
+# (MoveFileEx with MOVEFILE_REPLACE_EXISTING, which Microsoft.VisualBasic's FileSystem.MoveFile calls when told to
+# overwrite, as the mission ledger has since 2026-12-15) is one step: missing during none of 1,000. It refuses an
+# opener in the very moment of the move (32, a sharing violation, during ~700 of 1,000 writes for a reader looking
+# without pause), and refuses the move while someone opens the file (5), so both sides try again for a moment.
+$script:JsonReadTries = 10       # a file that refuses an opener (being put in place, held for a moment) is tried this many times...
+$script:JsonReadTriesShort = 4   # ...on the helper's own thread (Test-PantheonShortWaits)...
+$script:JsonReadWaitMs = 20      # ...this far apart; also how far apart a file not there is looked for again
+$script:JsonLookAgain = 3        # a file not there while its .prev or a .part of it is beside it: looked for again this many times
+
+function Test-PantheonFileBeingWritten {
+    # $true when -Path's .prev or a .part of it (<name>.<hex>.part) is beside it: a writer may be putting it in place.
+    param([string]$Path)
+    if ([System.IO.File]::Exists($Path + '.prev')) { return $true }
+    $dir = [System.IO.Path]::GetDirectoryName($Path)
+    if (-not $dir -or -not [System.IO.Directory]::Exists($dir)) { return $false }
+    foreach ($f in [System.IO.Directory]::EnumerateFiles($dir, [System.IO.Path]::GetFileName($Path) + '.*.part')) { return $true }
+    return $false
+}
+
+function Test-PantheonFileGone {
+    # $true when -Path is not there. Not there while it may be being put in place (Test-PantheonFileBeingWritten), it is
+    # looked for again JsonLookAgain times, JsonReadWaitMs apart, before that is believed. Never throws.
+    param([string]$Path)
+    if ([System.IO.File]::Exists($Path)) { return $false }
+    for ($i = 0; $i -lt $script:JsonLookAgain; $i++) {
+        $maybe = $false
+        try { $maybe = Test-PantheonFileBeingWritten -Path $Path } catch { $maybe = $false }
+        if (-not $maybe) { return $true }
+        Start-Sleep -Milliseconds $script:JsonReadWaitMs
+        if ([System.IO.File]::Exists($Path)) { return $false }
+    }
+    return $true
+}
+
+function Read-PantheonFileSteady {
+    # The file's text (as File.ReadAllText with the module's UTF-8), or with -Bytes its bytes; $null when it is not
+    # there (Test-PantheonFileGone). One that refuses the opener (32, 33; 5) is tried again JsonReadTries times,
+    # JsonReadWaitMs apart, then the last error is thrown: a file that is there is never given as no file.
+    param([string]$Path, [switch]$Bytes)
+    $tries = $(if (Test-PantheonShortWaits) { $script:JsonReadTriesShort } else { $script:JsonReadTries })
+    for ($i = 1; ; $i++) {
+        if (Test-PantheonFileGone -Path $Path) { return $null }
+        try {
+            if ($Bytes) { return , ([System.IO.File]::ReadAllBytes($Path)) }
+            return ([System.IO.File]::ReadAllText($Path, $script:AccUtf8))
+        } catch {
+            # (one catch clause, the kind asked inside: see the code rule in Test-Pantheon.ps1) Gone between the look
+            # and the open: looked for again; refused: tried again; anything else is thrown.
+            $ex = $_.Exception.GetBaseException()
+            $gone = ($ex -is [System.IO.FileNotFoundException] -or $ex -is [System.IO.DirectoryNotFoundException])
+            if ($i -ge $tries -or -not ($gone -or $ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
+            if (-not $gone) { Start-Sleep -Milliseconds $script:JsonReadWaitMs }
+        }
+    }
+}
+
+function Move-PantheonFileIntoPlace {
+    # -Part put in -Path's place in one step (Windows' replacing move, also when there is no file yet). With -Prev, the
+    # file it replaces is copied to -Prev first (to a .part of its own, itself moved into place in one step), so the
+    # .prev is whole too. Throws what Windows gives: 32 or 5 while another program has the file open or opens it just
+    # then (the caller tries again), 1, 50 or 87 on a drive that cannot (the caller writes the old way).
+    param([string]$Part, [string]$Path, [string]$Prev = '')
+    if ($Prev -and [System.IO.File]::Exists($Path)) {
+        $pp = $Prev + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 12) + '.part'
+        try {
+            [System.IO.File]::Copy($Path, $pp, $true)
+            [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($pp, $Prev, $true)
+        } finally {
+            if ([System.IO.File]::Exists($pp)) { try { [System.IO.File]::Delete($pp) } catch { } }
+        }
+    }
+    [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($Part, $Path, $true)
 }
 
 function Read-PantheonOldSummary {
@@ -385,8 +472,8 @@ function Read-PantheonOldSummary {
     # (a first import), and so it still does here.
     param([string]$Path, $Serializer)
     $old = @{}
-    if (-not (Test-Path -LiteralPath $Path)) { return @{ values = $old; had = $false } }
-    $text = $null; try { $text = [System.IO.File]::ReadAllText($Path, $script:AccUtf8) } catch { return @{ values = $old; had = $false } }
+    $text = $null; try { $text = Read-PantheonFileSteady -Path $Path } catch { return @{ values = $old; had = $false } }
+    if ($null -eq $text) { return @{ values = $old; had = $false } }
     $read = $null; try { $read = $Serializer.DeserializeObject($text) } catch { $read = $null }
     if ($read -is [System.Collections.Generic.Dictionary[string, object]]) {
         $usual = $true
@@ -408,28 +495,420 @@ function Read-PantheonOldSummary {
     return @{ values = $old; had = [bool]$oldSummary }
 }
 
+$script:JsonWriteTries = 20     # (2026-12-23) a file a reader holds open is tried again this many times...
+$script:JsonWriteWaitMs = 50    # ...this far apart (a second in all), then the write fails with the reader's error
+$script:JsonWriteTriesShort = 4  # on the helper's own thread: 150 ms in all (Test-PantheonShortWaits), then it fails and the step tries again
+$script:ImportWritten = $null   # (2026-12-23) during an import, the files it wrote (Undo-PantheonImportWrites)
+
+function Test-PantheonShortWaits {
+    # (2026-12-23) $true on the helper's own runspace (Start-PantheonHelper sets $global:PantheonHelperShortWaits): there a
+    # held file or a held accounts lock is waited for only briefly, since the helper answers one ask at a time; the
+    # background runspaces (AlecaFrame's import, the EE.log readings, the profile checks) have their own globals and wait
+    # longer. Each runspace's modules read their own runspace's global.
+    # Read without an error where it is not set: even a silenced one would be listed in $Error, and the EE.log ledger
+    # believes no record made while any error was listed (Test-PantheonEeErrorMark).
+    $v = $ExecutionContext.SessionState.PSVariable.Get('global:PantheonHelperShortWaits')
+    return ($null -ne $v -and $true -eq $v.Value)
+}
+
+function Move-PantheonJsonByCopy {
+    # The old way, for a drive with no replacing move (1, 50, 87): copied to .prev, removed, the .part moved in (for a
+    # moment there is no file, on such a drive only). A move that fails after the remove puts the .prev back, so the
+    # file is not left missing.
+    param([string]$Part, [string]$Path)
+    [System.IO.File]::Copy($Path, $Path + '.prev', $true)
+    [System.IO.File]::Delete($Path)
+    try { [System.IO.File]::Move($Part, $Path) }
+    catch {
+        try { if (-not [System.IO.File]::Exists($Path)) { [System.IO.File]::Copy($Path + '.prev', $Path, $false) } } catch { }
+        throw
+    }
+}
+# Follow-up, not done (2026-12-23): .part files a stopped run left (<name>.<12 hex>.part) are not cleaned at start; each
+# stop can leave one beside the file it was writing.
+
 function Write-PantheonJsonFile {
-    # Writes via .part then moves into place, keeping a .prev copy.
+    # Writes via a .part file then puts it in place, keeping the file it replaces as .prev.
+    # (2026-12-23, the account import race) Replaced whole (File.Replace, or a move when there is none yet): the file was
+    # copied to .prev, removed and the .part moved in its place, so a reader between the two found no file, and a reader
+    # holding it open, or a second writer of the same file at the same moment, made the write throw half way (an import
+    # then stopped with no meta.json and no list entry). The .part file has a name of its own per write, a file held
+    # open is tried again for a moment, and a .part left by a failed write is deleted.
+    # (2026-12-23, the file never missing) File.Replace itself left no file for a moment at nearly every write: put in
+    # place by Move-PantheonFileIntoPlace instead (see the note above Test-PantheonFileBeingWritten).
     param([string]$Path, [string]$Json)
-    $part = $Path + '.part'
-    [System.IO.File]::WriteAllText($part, $Json, $script:AccUtf8)
-    if (Test-Path -LiteralPath $Path) { Copy-Item -LiteralPath $Path -Destination ($Path + '.prev') -Force; Remove-Item -LiteralPath $Path -Force }
-    Move-Item -LiteralPath $part -Destination $Path
+    $part = $Path + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 12) + '.part'
+    $had = [System.IO.File]::Exists($Path)
+    try {
+        [System.IO.File]::WriteAllText($part, $Json, $script:AccUtf8)
+        # (2026-12-23) A read-only file or .prev is made writable first (the old Remove-Item -Force coped with it).
+        foreach ($ro in $Path, ($Path + '.prev')) { try { if ([System.IO.File]::Exists($ro) -and ([System.IO.File]::GetAttributes($ro) -band [IO.FileAttributes]::ReadOnly)) { [System.IO.File]::SetAttributes($ro, ([System.IO.File]::GetAttributes($ro) -band (-bnot [IO.FileAttributes]::ReadOnly))) } } catch { } }
+        $tries = $(if (Test-PantheonShortWaits) { $script:JsonWriteTriesShort } else { $script:JsonWriteTries })
+        for ($i = 1; ; $i++) {
+            try {
+                # (2026-12-23, the file never missing) Put in place in one step, the old file copied to .prev first
+                # (Move-PantheonFileIntoPlace): File.Replace left no file for a moment at nearly every write.
+                # (one catch clause for each try, the type asked inside: see the code rule in Test-Pantheon.ps1)
+                try { Move-PantheonFileIntoPlace -Part $part -Path $Path -Prev ($Path + '.prev') }
+                catch {
+                    # Only "not supported" (1, 50, 87: a drive that cannot, some network and cloud drives) falls back to
+                    # the old way; anything else (32, 33, a file held open or opened just then; 5) is tried again, so a
+                    # reader never finds the file missing on an ordinary drive.
+                    $ex = $_.Exception
+                    while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
+                    $notSupported = ($ex -is [System.PlatformNotSupportedException]) -or (($ex -is [System.IO.IOException]) -and (($ex.HResult -band 0xFFFF) -in 1, 50, 87))
+                    if (-not $notSupported) { throw }
+                    if ([System.IO.File]::Exists($Path)) { Move-PantheonJsonByCopy -Part $part -Path $Path } else { [System.IO.File]::Move($part, $Path) }
+                }
+                if ($null -ne $script:ImportWritten) { [void]$script:ImportWritten.Add(@{ path = $Path; had = $had; history = $false }) }
+                return
+            } catch {
+                $ex = $_.Exception
+                while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
+                if ($i -ge $tries -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
+                Start-Sleep -Milliseconds $script:JsonWriteWaitMs
+            }
+        }
+    } finally {
+        if ([System.IO.File]::Exists($part)) { try { [System.IO.File]::Delete($part) } catch { } }
+    }
+}
+
+# ---- (2026-12-23, the account import race) One writer at a time of accounts.json and of an account's own files ----
+# A named mutex per accounts folder (as the event log's, Pantheon.Events.psm1): an import (by file, from AlecaFrame's
+# file in its background runspace), a profile lookup's save, a rename and the repair at start each hold it over their
+# whole read-change-write, never over a network call or a page's wait. One that cannot have it within AccountLockWaitMs
+# is refused as busy (the result says so, and AlecaFrame's import is tried again), never lost and never skipped
+# quietly. A mutex its holder left without letting go (a run stopped) counts as free.
+$script:AccountLockWaitMs = 1500   # a background runspace's writer; AlecaFrame's import waits 10 s
+$script:AccountLockWaitMsShort = 200   # on the helper's own thread (Test-PantheonShortWaits): busy then, and tried again
+# Gaps left, written down (2026-12-23): the mutex is Local\ (one Windows session), so two Windows users sharing one data
+# folder are not kept apart; one folder reached by two paths (a junction, subst, a UNC path and a mapped drive, an 8.3
+# name) gets two names and two locks; a copy run elevated may make a mutex a plain copy cannot open (access denied, which
+# fails the write rather than reading as busy). A lock file held with FileShare.None in the accounts folder would cover
+# all three.
+
+function Get-PantheonAccountLockName {
+    param($Settings)
+    $root = Get-PantheonAccountsRoot -Settings $Settings
+    try { $root = [IO.Path]::GetFullPath($root) } catch { }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $id = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.TrimEnd('\').ToLowerInvariant())) | Select-Object -First 16 | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+    return ('Local\PantheonAccounts-' + $id)
+}
+
+function Invoke-PantheonAccountLocked {
+    # Runs -Do holding the accounts folder's lock, and returns what it gives. Throws 'PantheonAccountsBusy: ...' when the
+    # lock is not had within -WaitMs (another writer holds it). Held again by the same thread (a save inside an import)
+    # it is simply had: the mutex counts each.
+    param($Settings, [scriptblock]$Do, [int]$WaitMs = 0)
+    if ($WaitMs -le 0) { $WaitMs = $(if (Test-PantheonShortWaits) { $script:AccountLockWaitMsShort } else { $script:AccountLockWaitMs }) }
+    $m = New-Object System.Threading.Mutex($false, (Get-PantheonAccountLockName -Settings $Settings))
+    $got = $false
+    try {
+        try { $got = $m.WaitOne($WaitMs) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+        if (-not $got) { throw ('PantheonAccountsBusy: another import or save of the accounts held them for more than ' + $WaitMs + ' ms') }
+        return (& $Do)
+    } finally {
+        if ($got) { try { $m.ReleaseMutex() } catch { } }
+        $m.Dispose()
+    }
+}
+
+function Test-PantheonAccountBusyError {
+    param($Err)
+    $msg = $(if ($Err -is [System.Management.Automation.ErrorRecord]) { [string]$Err.Exception.Message } else { [string]$Err })
+    return ($msg -like 'PantheonAccountsBusy:*')
+}
+
+# (2026-12-23) accounts.json open in another program (a backup program, an editor): a busy of its own kind, told as such
+$script:AccountListHeldText = 'PantheonAccountsBusy: accounts.json is open in another program'
+function Test-PantheonAccountHeldError {
+    param($Err)
+    $msg = $(if ($Err -is [System.Management.Automation.ErrorRecord]) { [string]$Err.Exception.Message } else { [string]$Err })
+    return ($msg -like ($script:AccountListHeldText + '*'))
 }
 
 function Get-PantheonAccounts {
     # (2026-12-15) -Told: a list that is told what was read (see Read-PantheonJsonFile).
+    # (2026-12-23, the account import race) accounts.json there but not readable (or gone while its .prev is there): the
+    # .prev copy is read instead, and $script:AccountListRead says so (Get-PantheonAccountListRead; the helper's start
+    # tells it once as a step error). A writer then writes the .prev's accounts with its change, never a list of one.
+    # (2026-12-23) A list only held open by another program (a backup, an editor, a reader without share) is not
+    # unreadable: it is tried again for a moment (Test-PantheonShortWaits decides how long), and while it stays held the
+    # last good reading of it in this runspace is given (else its .prev), with $script:AccountListRead 'held'. Nothing
+    # is moved aside or rebuilt for it, and a writer refuses as busy (Save-PantheonAccountList), so the list it would
+    # write is never made from an older one.
     param($Settings, $Told = $null)
-    $list = Read-PantheonJsonFile -Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) 'accounts.json') -Told $Told
-    if ($list -and $null -ne $list.PSObject.Properties['accounts']) { return @($list.accounts) }
-    return @()
+    $path = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) 'accounts.json'
+    $tries = $(if (Test-PantheonShortWaits) { $script:JsonWriteTriesShort } else { $script:JsonWriteTries })
+    for ($i = 1; (Test-PantheonFileHeld -Path $path) -and $i -lt $tries; $i++) { Start-Sleep -Milliseconds $script:JsonWriteWaitMs }
+    if (Test-PantheonFileHeld -Path $path) {
+        $script:AccountListRead = 'held: accounts.json is held open by another program'
+        if ($script:AccountListLast -and $script:AccountListLast.path -eq $path) { return @($script:AccountListLast.accounts) }
+        $hp = Read-PantheonJsonFile -Path ($path + '.prev')
+        if ($hp -and $null -ne $hp.PSObject.Properties['accounts']) { return @($hp.accounts) }
+        return @(Get-PantheonFolderAccountEntries -Settings $Settings)
+    }
+    $list = Read-PantheonJsonFile -Path $path -Told $Told
+    if ($list -and $null -ne $list.PSObject.Properties['accounts']) {
+        $script:AccountListRead = 'list'
+        $script:AccountListLast = @{ path = $path; accounts = @($list.accounts) }
+        return @($list.accounts)
+    }
+    $there = [IO.File]::Exists($path)
+    $prev = Read-PantheonJsonFile -Path ($path + '.prev')
+    if ($prev -and $null -ne $prev.PSObject.Properties['accounts']) {
+        $script:AccountListRead = $(if ($there) { 'prev: accounts.json could not be read' } else { 'prev: accounts.json was not there' })
+        # Accounts added since the .prev was written come from their folders.
+        $had = @{}; foreach ($p in @($prev.accounts)) { if ($p -and $null -ne $p.PSObject.Properties['key']) { $had[[string]$p.key] = $true } }
+        # (Iris's reading of cb4596c6) only the folders the .prev lacks are read
+        return @(@($prev.accounts) + @(Get-PantheonFolderAccountEntries -Settings $Settings -Skip $had | Where-Object { -not $had.ContainsKey([string]$_.key) }))
+    }
+    $script:AccountListRead = $(if ($there) { 'unreadable: accounts.json and its .prev could not be read' } else { 'none' })
+    # The account folders on disk are the second source: with no list to read, each folder's meta.json (or the profile's
+    # source-de-profile.json) gives its entry, so a writer never writes a list of one over the others.
+    return @(Get-PantheonFolderAccountEntries -Settings $Settings)
+}
+
+# (2026-12-23, Iris's reading of cb4596c6) An account folder's own file read for the list: @{ state = 'good' | 'none' |
+# 'bad' | 'held'; value; why }. Held is only a moment's hold, Windows' 32 or 33 (another program has it open) past the
+# read's tries: the list is then busy, never written without that account. Anything else that refuses the read for good
+# (an access denial, a fault) is 'bad', like a damaged file: the folder's entry is left out and told
+# ($script:AccountFolderSkipped), and the list is not made to fail for every reader.
+$script:AccountFolderSkipped = New-Object System.Collections.ArrayList
+function Read-PantheonAccountFolderFile {
+    param([string]$Path)
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $Path }
+    catch {
+        $ex = $_.Exception.GetBaseException()
+        if ($ex -is [System.IO.IOException] -and (($ex.HResult -band 0xFFFF) -in 32, 33)) { return @{ state = 'held'; value = $null; why = 'open in another program' } }
+        return @{ state = 'bad'; value = $null; why = [string]$ex.Message }
+    }
+    if ($null -eq $text) { return @{ state = 'none'; value = $null; why = '' } }
+    try { return @{ state = 'good'; value = ($text | ConvertFrom-Json); why = '' } } catch { return @{ state = 'bad'; value = $null; why = 'not readable as JSON' } }
+}
+
+function Get-PantheonFolderAccountEntry {
+    # One account folder's list entry from its own files: meta.json, else source-de-profile.json; $null when neither.
+    param($Settings, [string]$Key)
+    $dir = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key
+    # (2026-12-23, Iris's reading of 582072d3) A file another program holds past the read's tries is not "not there": the
+    # entries feed a list that is saved, so busy is thrown (Test-PantheonAccountBusyError) instead of a wrong or missing entry.
+    # (Iris's reading of cb4596c6) Only for a moment's hold (Read-PantheonAccountFolderFile); a file that cannot be read
+    # for good is left out and told, as a damaged one always was.
+    $m = Read-PantheonAccountFolderFile -Path (Join-Path $dir 'meta.json')
+    if ($m.state -eq 'held') { throw 'PantheonAccountsBusy: an account''s meta.json is open in another program' }
+    if ($m.state -eq 'bad') { [void]$script:AccountFolderSkipped.Add(('meta.json of the account ' + $Key.Substring(0, 6) + '...: ' + $m.why)) }
+    $meta = $m.value
+    if ($meta -and $null -ne $meta.PSObject.Properties['key'] -and $meta.key -eq $Key) { return $meta }
+    $d = Read-PantheonAccountFolderFile -Path (Join-Path $dir 'source-de-profile.json')
+    if ($d.state -eq 'held') { throw 'PantheonAccountsBusy: an account''s source-de-profile.json is open in another program' }
+    $de = $d.value
+    if ($de -and $null -ne $de.PSObject.Properties['fetchedAt']) {
+        $mr = $(if ($null -ne $de.PSObject.Properties['masteryRank']) { $de.masteryRank } else { $null })
+        return [pscustomobject][ordered]@{ key = $Key; name = 'Account (MR ' + $(if ($null -ne $mr) { $mr } else { '?' }) + ')'; source = 'de-profile'; importedAt = [long]$de.fetchedAt; profileAt = [long]$de.fetchedAt; mr = $mr }
+    }
+    return $null
+}
+
+function Get-PantheonFolderAccountEntries {
+    # -Skip: keys whose folders are not read (the .prev already has them).
+    param($Settings, $Skip = $null)
+    $root = Get-PantheonAccountsRoot -Settings $Settings
+    $out = New-Object System.Collections.ArrayList
+    $script:AccountFolderSkipped.Clear()
+    # (2026-12-23) no folder yet: nothing, and no entry in $Error (the ledger believes no record made while one is listed)
+    if (-not [IO.Directory]::Exists($root)) { return @($out) }
+    foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[0-9a-f]{64}$' })) {
+        if ($null -ne $Skip -and $Skip.ContainsKey([string]$d.Name)) { continue }
+        $e = Get-PantheonFolderAccountEntry -Settings $Settings -Key $d.Name
+        if ($e) { [void]$out.Add($e) }
+    }
+    return @($out)
+}
+
+$script:AccountListRead = ''
+$script:AccountListLast = $null   # (2026-12-23) the last good reading of accounts.json in this runspace: @{ path; accounts }
+
+function Test-PantheonFileHeld {
+    # $true when the file is there but another program holds it so that it cannot be read (a sharing violation, 32/33).
+    param([string]$Path)
+    if (-not [IO.File]::Exists($Path)) { return $false }
+    try { $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)); $fs.Dispose(); return $false }
+    catch {
+        $ex = $_.Exception
+        while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
+        if ($ex -is [System.IO.FileNotFoundException] -or -not ($ex -is [System.IO.IOException])) { return $false }
+        $hr = $ex.HResult -band 0xFFFF
+        return ($hr -eq 32 -or $hr -eq 33)
+    }
+}
+
+function Get-PantheonAccountListRead {
+    # How the last Get-PantheonAccounts in this runspace read the list: 'list', 'none', 'prev: <why>' or 'unreadable: <why>'.
+    return $script:AccountListRead
+}
+
+function Test-PantheonAccountListReadable {
+    param([string]$Path)
+    if (-not [IO.File]::Exists($Path)) { return $true }
+    # (a list only held open by a reader is not unreadable: it is not moved aside)
+    $text = $null
+    # a file that cannot be read now (held, refused) is not moved aside for it; anything else (out of memory on a huge
+    # broken file, not supported) is not taken for "readable" either: it goes on up, and nothing is replaced
+    try { $text = [IO.File]::ReadAllText($Path, $script:AccUtf8) }
+    catch {
+        $ex = $_.Exception
+        while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
+        if ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException]) { return $true }
+        throw
+    }
+    $l = $null; try { $l = $text | ConvertFrom-Json } catch { }
+    return [bool]($l -and $null -ne $l.PSObject.Properties['accounts'])
 }
 
 function Save-PantheonAccountList {
+    # (2026-12-23) Under the accounts' lock; a caller that read the list to change it holds the lock over both
+    # (Update-PantheonAccountList), so two writers never lose each other's entry.
     param($Settings, $Accounts)
     $root = Get-PantheonAccountsRoot -Settings $Settings
-    if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
-    Write-PantheonJsonFile -Path (Join-Path $root 'accounts.json') -Json (([ordered]@{ accounts = @($Accounts) }) | ConvertTo-Json -Depth 4)
+    Invoke-PantheonAccountLocked -Settings $Settings -Do {
+        if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
+        $listPath = Join-Path $root 'accounts.json'
+        # (2026-12-23) A list read while it was held open came from an older reading: not written over the real one.
+        if ($script:AccountListRead -like 'held:*' -or (Test-PantheonFileHeld -Path $listPath)) { throw $script:AccountListHeldText }
+        # (2026-12-23) A list that could not be read is kept aside (accounts.json.unreadable-<ms>), not made the .prev
+        # over a good one: the .prev stays what it was.
+        if (-not (Test-PantheonAccountListReadable -Path $listPath)) {
+            try { [IO.File]::Move($listPath, $listPath + '.unreadable-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { }
+        }
+        Write-PantheonJsonFile -Path $listPath -Json (([ordered]@{ accounts = @($Accounts) }) | ConvertTo-Json -Depth 4)
+    }
+}
+
+function Repair-PantheonAccountEntry {
+    # (2026-12-23, the account import race) An account left half imported (its inventory.json there, but no meta.json,
+    # or no entry in accounts.json, or only a profile's entry): before this, such an account stayed out of the list (the
+    # page never showed it) until its next import, and a profile lookup in between listed it as a profile-only
+    # account, so the baseline saw one source. Put right here, under the accounts' lock: meta.json made again from the
+    # newest history record and the inventory (the name the player chose, and the profile's time, kept from the list),
+    # and the list entry made from meta.json. Nothing is deleted, history and every file are kept. Returns what it
+    # did ('' for nothing).
+    param($Settings, [string]$Key)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return '' }
+    return (Invoke-PantheonAccountLocked -Settings $Settings -Do {
+        $dir = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key
+        $invPath = Join-Path $dir 'inventory.json'
+        $accounts = @(Get-PantheonAccounts -Settings $Settings)
+        $entry = @($accounts | Where-Object { $_.key -eq $Key }) | Select-Object -First 1
+        if (-not [IO.File]::Exists($invPath)) {
+            # No inventory (a profile-only account): only a missing list entry is put right, from its own files.
+            if ($entry) { return '' }
+            $fe = Get-PantheonFolderAccountEntry -Settings $Settings -Key $Key
+            if (-not $fe) { return '' }
+            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts) + @($fe))
+            return 'list entry made again from its own files'
+        }
+        $did = New-Object System.Collections.ArrayList
+        $metaPath = Join-Path $dir 'meta.json'
+        # (2026-12-23, Iris's reading of 582072d3) held past the read's tries: busy, never put back from the .prev or made
+        # again over a good meta.json that was only held
+        # (Iris's reading of cb4596c6) busy only for a moment's hold; a file that cannot be read for good is put right
+        # as a damaged one (its write then fails on its own, told by the start)
+        $metaRead = Read-PantheonAccountFolderFile -Path $metaPath
+        if ($metaRead.state -eq 'held') { throw 'PantheonAccountsBusy: an account''s meta.json is open in another program' }
+        $meta = $metaRead.value
+        # (2026-12-23) meta.json missing or unreadable: its .prev (a whole earlier meta, with the chosen name, fileTime and
+        # mr) is put back first when it reads and is this account's.
+        if (-not $meta) {
+            $mp = Read-PantheonJsonFile -Path ($metaPath + '.prev')
+            if ($mp -and $null -ne $mp.PSObject.Properties['key'] -and $mp.key -eq $Key) {
+                Write-PantheonJsonFile -Path $metaPath -Json ($mp | ConvertTo-Json)
+                [void]$did.Add('meta.json put back from its .prev')
+                $meta = Read-PantheonJsonFile -Path $metaPath
+            }
+        }
+        if (-not $meta) {
+            $rec = $null
+            $histDir = Join-Path $dir 'history'
+            if (Test-Path -LiteralPath $histDir) {
+                $newest = @(Get-ChildItem -LiteralPath $histDir -Filter '*.json' -File | Where-Object { $_.BaseName -match '^\d{1,15}$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First 1)
+                if ($newest.Count) { $rec = Read-PantheonJsonFile -Path $newest[0].FullName }
+            }
+            $inv = Read-PantheonJsonFile -Path $invPath
+            $mr = $(if ($inv -and $null -ne $inv.PSObject.Properties['PlayerLevel']) { [int]$inv.PlayerLevel } else { $null })
+            $at = $(if ($rec -and $null -ne $rec.PSObject.Properties['at'] -and $rec.at) { [long]$rec.at } else { [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($invPath)).ToUnixTimeMilliseconds() })
+            $src = $(if ($rec -and $null -ne $rec.PSObject.Properties['source'] -and $rec.source -in 'aleca', 'json') { [string]$rec.source } else { 'json' })
+            $st = $(if ($rec -and $null -ne $rec.PSObject.Properties['sourceTime'] -and $rec.sourceTime) { [long]$rec.sourceTime } else { $at })
+            $meta = [ordered]@{ key = $Key; name = 'Account (MR ' + $(if ($null -ne $mr) { $mr } else { '?' }) + ')'; source = $src; importedAt = $at; sourceTime = $st; fileTime = 0; mr = $mr }
+            if ($entry -and $null -ne $entry.PSObject.Properties['named'] -and $entry.named -and $entry.name) { $meta.name = [string]$entry.name; $meta.named = $true }
+            if ($entry -and $null -ne $entry.PSObject.Properties['profileAt'] -and $entry.profileAt) { $meta.profileAt = [long]$entry.profileAt }
+            $meta.repairedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            Write-PantheonJsonFile -Path $metaPath -Json ($meta | ConvertTo-Json)
+            [void]$did.Add('meta.json made again')
+            $meta = Read-PantheonJsonFile -Path $metaPath
+        }
+        $entrySource = $(if ($entry -and $null -ne $entry.PSObject.Properties['source']) { [string]$entry.source } else { '' })
+        if (-not $entry -or ($entrySource -eq 'de-profile' -and [string]$meta.source -ne 'de-profile')) {
+            $new = $meta.PSObject.Copy()
+            if ($entry -and $null -ne $entry.PSObject.Properties['profileAt'] -and $entry.profileAt) { $new | Add-Member -NotePropertyName profileAt -NotePropertyValue ([long]$entry.profileAt) -Force }
+            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts | Where-Object { $_.key -ne $Key }) + @($new))
+            [void]$did.Add($(if ($entry) { 'list entry made from meta.json (it was a profile''s)' } else { 'list entry made again' }))
+        }
+        return ($did -join ', ')
+    })
+}
+
+function Repair-PantheonHalfImports {
+    # (2026-12-23) At start: every account folder with an inventory put right (Repair-PantheonAccountEntry). Returns
+    # @{ repaired = @(@{ key; did }); problem } (a busy lock or a fault is told, never thrown).
+    param($Settings)
+    $out = [ordered]@{ repaired = @(); problem = '' }
+    $root = Get-PantheonAccountsRoot -Settings $Settings
+    if (-not (Test-Path -LiteralPath $root)) { return $out }
+    # The list read as the start found it; not read from accounts.json itself, it is written again now (from the .prev and
+    # the folders, Get-PantheonAccounts), under the lock, so every reader after the start finds it whole.
+    # (2026-12-23, Iris's reading of cb4596c6) This first step fails softly: a busy folder or any fault is told and the
+    # start goes on (the repair is tried again at the next start), never thrown before the folders' own tries.
+    $script:AccountFolderSkipped.Clear()
+    $how = ''
+    try {
+        $how = Invoke-PantheonAccountLocked -Settings $Settings -Do {
+            $now = @(Get-PantheonAccounts -Settings $Settings)
+            $h = Get-PantheonAccountListRead
+            if ($h -ne 'list' -and $h -notlike 'held:*' -and $now.Count) { Save-PantheonAccountList -Settings $Settings -Accounts $now }
+            $h
+        }
+    } catch { $out.problem = 'The account list could not be checked at start: ' + $_.Exception.Message; return $out }
+    $skippedAtStart = @($script:AccountFolderSkipped)
+    if ($how -eq 'none' -and [IO.File]::Exists((Join-Path $root 'accounts.json'))) { $how = 'made: accounts.json was not there' }
+    # (a list held open by another program is left as it is: not rebuilt, and the folder repairs below wait for the next start)
+    if ($how -like 'held:*') { $out.problem = 'The account list was held open by another program at start; it was left as it was'; return $out }
+    if ($how -like 'prev:*' -or $how -like 'unreadable:*') { $out.problem = 'The account list ' + $(if ($how -like 'prev:*') { 'was read from its previous copy (' + $how.Substring(6) + ')' } else { 'could not be read; it was made from the account folders (' + $how.Substring(12) + ')' }) }
+    elseif ($how -like 'made:*') { $out.problem = 'The account list was not there; it was made from the account folders' }
+    $list = New-Object System.Collections.ArrayList
+    foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[0-9a-f]{64}$' })) {
+        try { $did = Repair-PantheonAccountEntry -Settings $Settings -Key $d.Name; if ($did) { [void]$list.Add([ordered]@{ key = $d.Name; did = $did }) } }
+        catch { $out.problem = (@($out.problem, ('An account could not be checked at start: ' + $_.Exception.Message)) | Where-Object { $_ }) -join '; ' }
+    }
+    $out.repaired = @($list)
+    if ($skippedAtStart.Count) { $out.problem = (@($out.problem, ('An account folder could not be read and was left out of the list: ' + ($skippedAtStart -join '; '))) | Where-Object { $_ }) -join '; ' }
+    return $out
+}
+
+function Update-PantheonAccountList {
+    # (2026-12-23) The list read, changed by -Change (given the entries, it returns the new ones; $null: no change) and
+    # written, all under the accounts' lock. Returns $true when it wrote.
+    param($Settings, [scriptblock]$Change)
+    return (Invoke-PantheonAccountLocked -Settings $Settings -Do {
+        $now = @(Get-PantheonAccounts -Settings $Settings)
+        $new = & $Change $now
+        if ($null -eq $new) { return $false }
+        Save-PantheonAccountList -Settings $Settings -Accounts @($new)
+        return $true
+    })
 }
 
 $script:OperatorLoadoutFields = @('OperatorLoadOuts', 'AdultOperatorLoadOuts')
@@ -649,12 +1128,85 @@ function Update-PantheonBoosterLogFromInventory {
 function Import-PantheonInventory {
     # Imports inventory text from a source ('aleca' or 'json'). Returns a result object; never throws for
     # bad input (the result says why it was refused) so callers can show the reason.
-    param($Settings, [string]$Text, [string]$Source, [long]$SourceTime = 0)
-    $now = Get-PantheonNowMsA
+    # (2026-12-23, the account import race) The text is read outside the lock; the account's files and the list are
+    # written under the accounts' lock (Invoke-PantheonAccountLocked), the list entry last. Busy: { ok = $false; busy =
+    # $true } and nothing written. A write that fails: { ok = $false; problem } with the reason, never a throw.
+    param($Settings, [string]$Text, [string]$Source, [long]$SourceTime = 0, [int]$LockWaitMs = 0)
     try {
         $inventory = ConvertFrom-PantheonInventoryText -Text $Text
         Test-PantheonInventory -Inventory $inventory
     } catch { return [pscustomobject]@{ ok = $false; problem = $_.Exception.Message; key = $null; changed = 0 } }
+    $Text = $null
+    try {
+        return (Invoke-PantheonAccountLocked -Settings $Settings -WaitMs $LockWaitMs -Do {
+            # (2026-12-23) All or nothing: a write that fails part way puts back every file this import wrote (its .prev, or
+            # removed when it was new, the history record removed), still under the lock, so the next import's delta is not
+            # doubled and no reader finds half of it.
+            # (2026-12-23) accounts.json open in another program: refused before any write (the list entry, written last,
+            # could not be written, and every file before it would be written and put back again)
+            if (Test-PantheonFileHeld -Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) 'accounts.json')) { throw $script:AccountListHeldText }
+            $script:ImportWritten = New-Object System.Collections.ArrayList
+            # (a pipeline stop, the job stopped or the helper ending, runs only finally: the undo is there)
+            $done = $false
+            try { Import-PantheonInventoryNow -Settings $Settings -Inventory $inventory -Source $Source -SourceTime $SourceTime; $done = $true }
+            finally { if (-not $done) { Undo-PantheonImportWrites }; $script:ImportWritten = $null }
+        })
+    } catch {
+        if (Test-PantheonAccountHeldError $_) { return [pscustomobject]@{ ok = $false; busy = $false; held = $true; problem = 'Your account list is open in another program, so nothing was imported. Close that program or try again in a moment.'; key = $null; changed = 0 } }
+        if (Test-PantheonAccountBusyError $_) { return [pscustomobject]@{ ok = $false; busy = $true; problem = 'Another import was being saved at the same moment; nothing was written, so it can be sent again.'; key = $null; changed = 0 } }
+        return [pscustomobject]@{ ok = $false; problem = 'The import could not be saved: ' + $_.Exception.Message; key = $null; changed = 0 }
+    }
+}
+
+function Test-PantheonSameLogEntry {
+    # (2026-12-23) $true when -Log's last entry is -Entry again (the same snapshot time, all but "at" the same): an import
+    # of the same snapshot after a run that stopped once it had appended it. Only for a real snapshot time.
+    param($Log, $Entry, $Serializer)
+    if (-not $Entry['sourceTime'] -or $Log.Count -eq 0) { return $false }
+    $last = $Log[$Log.Count - 1]
+    if (-not ($last -is [System.Collections.IDictionary])) { return $false }
+    $a = [ordered]@{}; $b = [ordered]@{}
+    foreach ($k in $Entry.Keys) { if ($k -ne 'at') { $a[$k] = $Entry[$k]; if (@($last.Keys) -contains $k) { $b[$k] = $last[$k] } } }
+    if (@($last.Keys | Where-Object { $_ -ne 'at' }).Count -ne $a.Count) { return $false }
+    return ($Serializer.Serialize($a) -ceq $Serializer.Serialize($b))
+}
+
+function Test-PantheonSameHistoryRecord {
+    # (2026-12-23) $true when the newest history record is the same import as -Record: the same source, the same snapshot
+    # time and the same changes (only its own "at" differs).
+    param([string]$Dir, $Record, $Serializer)
+    if (-not $Record.sourceTime) { return $false }
+    $newest = @(Get-ChildItem -LiteralPath $Dir -Filter '*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^\d{1,15}$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First 1)
+    if (-not $newest.Count) { return $false }
+    $old = $null; try { $old = $Serializer.DeserializeObject([IO.File]::ReadAllText($newest[0].FullName, $script:AccUtf8)) } catch { return $false }
+    if (-not ($old -is [System.Collections.IDictionary])) { return $false }
+    if ([string]$old['source'] -ne [string]$Record.source -or [string]$old['sourceTime'] -ne [string]$Record.sourceTime) { return $false }
+    $a = [ordered]@{}; $b = [ordered]@{}
+    foreach ($k in $Record.Keys) { if ($k -ne 'at') { $a[$k] = $Record[$k] } }
+    foreach ($k in $Record.Keys) { if ($k -ne 'at' -and $old.ContainsKey($k)) { $b[$k] = $old[$k] } }
+    if (@($old.Keys | Where-Object { $_ -ne 'at' }).Count -ne $a.Count) { return $false }
+    return ($Serializer.Serialize($a) -ceq $Serializer.Serialize($b))
+}
+
+function Undo-PantheonImportWrites {
+    # The files a failed import wrote, put back newest first (Import-PantheonInventory). Never throws.
+    $w = $script:ImportWritten
+    $script:ImportWritten = $null
+    if ($null -eq $w) { return }
+    for ($i = $w.Count - 1; $i -ge 0; $i--) {
+        $e = $w[$i]
+        try {
+            if ($e.history -or -not $e.had) { [System.IO.File]::Delete($e.path) }
+            elseif ([System.IO.File]::Exists($e.path + '.prev')) { [System.IO.File]::Copy($e.path + '.prev', $e.path, $true) }
+        } catch { }
+    }
+}
+
+function Import-PantheonInventoryNow {
+    # The import's writes, under the accounts' lock (Import-PantheonInventory).
+    param($Settings, $Inventory, [string]$Source, [long]$SourceTime = 0)
+    $now = Get-PantheonNowMsA
+    $inventory = $Inventory
 
     $key = Get-PantheonAccountKey -Inventory $inventory
     $dir = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $key
@@ -781,8 +1333,12 @@ function Import-PantheonInventory {
             $prev = $serializer.DeserializeObject([System.IO.File]::ReadAllText($logPath, $script:AccUtf8))
             if ($prev -is [System.Collections.IEnumerable] -and -not ($prev -is [string]) -and -not ($prev -is [System.Collections.IDictionary])) { foreach ($e in $prev) { [void]$log.Add($e) } }
         }
-        [void]$log.Add([ordered]@{ at = $now; sourceTime = $snapTime; changes = $hmChanges; invigorated = $invigorated })
-        Write-PantheonJsonFile -Path $logPath -Json ($serializer.Serialize($log.ToArray()))
+        # (2026-12-23) not appended twice for the same snapshot (a run stopped after writing it, before summary.json)
+        $logEntry = [ordered]@{ at = $now; sourceTime = $snapTime; changes = $hmChanges; invigorated = $invigorated }
+        if (-not (Test-PantheonSameLogEntry -Log $log -Entry $logEntry -Serializer $serializer)) {
+            [void]$log.Add($logEntry)
+            Write-PantheonJsonFile -Path $logPath -Json ($serializer.Serialize($log.ToArray()))
+        }
     }
     # (s57) The feeding log: every import where a secretion changed, kept whole (the last 500), so the page can tell
     # which resources were fed to the Helminth and how much each feed gave. It holds the secretions, the resources and
@@ -799,15 +1355,23 @@ function Import-PantheonInventory {
             $prev = $serializer.DeserializeObject([System.IO.File]::ReadAllText($feedPath, $script:AccUtf8))
             if ($prev -is [System.Collections.IEnumerable] -and -not ($prev -is [string]) -and -not ($prev -is [System.Collections.IDictionary])) { foreach ($e in $prev) { [void]$feedLog.Add($e) } }
         }
-        [void]$feedLog.Add([ordered]@{ at = $now; sourceTime = $snapTime; known = $feedKnown; changes = $feedChanges; invigorated = $invigorated })
-        while ($feedLog.Count -gt 500) { $feedLog.RemoveAt(0) }
-        Write-PantheonJsonFile -Path $feedPath -Json ($serializer.Serialize($feedLog.ToArray()))
+        $feedEntry = [ordered]@{ at = $now; sourceTime = $snapTime; known = $feedKnown; changes = $feedChanges; invigorated = $invigorated }
+        if (-not (Test-PantheonSameLogEntry -Log $feedLog -Entry $feedEntry -Serializer $serializer)) {   # (2026-12-23) as the infusion log
+            [void]$feedLog.Add($feedEntry)
+            while ($feedLog.Count -gt 500) { $feedLog.RemoveAt(0) }
+            Write-PantheonJsonFile -Path $feedPath -Json ($serializer.Serialize($feedLog.ToArray()))
+        }
     }
     if ($delta.Count -gt 0 -or $invigorated.Count -gt 0 -or -not $hadOldSummary -or $loadoutChanged) {
         $record = [ordered]@{ at = $now; sourceTime = $snapTime; source = $Source; first = (-not $hadOldSummary); changes = $delta }
         if ($invigorated.Count -gt 0) { $record.invigorated = $invigorated }
         if ($loadoutChanged) { $record.loadout = $loadout }
-        [System.IO.File]::WriteAllText((Join-Path $historyDir ("$now.json")), ($serializer.Serialize($record)), $script:AccUtf8)
+        # (2026-12-23) Not written twice: when the newest record is this same import (the same snapshot time and source,
+        # the same changes), left by a run stopped after writing it and before summary.json, it is not written again.
+        if (-not (Test-PantheonSameHistoryRecord -Dir $historyDir -Record $record -Serializer $serializer)) {
+            [System.IO.File]::WriteAllText((Join-Path $historyDir ("$now.json")), ($serializer.Serialize($record)), $script:AccUtf8)
+            if ($null -ne $script:ImportWritten) { [void]$script:ImportWritten.Add(@{ path = (Join-Path $historyDir ("$now.json")); had = $false; history = $true }) }
+        }
     }
     if ($loadoutChanged) { Write-PantheonJsonFile -Path $loadoutPath -Json $loadoutJson }
     Write-PantheonJsonFile -Path (Join-Path $dir 'summary.json') -Json ($serializer.Serialize($summary))
@@ -834,8 +1398,9 @@ function Import-PantheonInventory {
     # so the page never saw a new reading and the daily check went on comparing an old one (asked: "Correct these issues").
     if ($existing.Count -gt 0 -and $null -ne $existing[0].PSObject.Properties['profileAt'] -and $existing[0].profileAt) { $meta.profileAt = $existing[0].profileAt }
     $accounts = @($accounts | Where-Object { $_.key -ne $key }) + @([pscustomobject]$meta)
-    Save-PantheonAccountList -Settings $Settings -Accounts $accounts
+    # (2026-12-23) meta.json first, the list entry last: a reader that finds the account in the list finds it whole.
     Write-PantheonJsonFile -Path (Join-Path $dir 'meta.json') -Json ($meta | ConvertTo-Json)
+    Save-PantheonAccountList -Settings $Settings -Accounts $accounts
     return [pscustomobject]@{ ok = $true; problem = ''; key = $key; changed = $delta.Count; importedAt = $now }
 }
 
@@ -850,7 +1415,7 @@ function Import-PantheonAlecaFile {
         $bytes = [System.IO.File]::ReadAllBytes($path)
         $text = Unprotect-PantheonAlecaBytes -Bytes $bytes
     } catch { return [pscustomobject]@{ ok = $false; problem = 'Could not read AlecaFrame''s file: ' + $_.Exception.Message; key = $null; changed = 0 } }
-    return (Import-PantheonInventory -Settings $Settings -Text $text -Source 'aleca' -SourceTime ([DateTimeOffset]$info.LastWriteTimeUtc).ToUnixTimeMilliseconds())
+    return (Import-PantheonInventory -Settings $Settings -Text $text -Source 'aleca' -SourceTime ([DateTimeOffset]$info.LastWriteTimeUtc).ToUnixTimeMilliseconds() -LockWaitMs 10000)
 }
 
 function Get-PantheonAccountFile {
@@ -858,7 +1423,9 @@ function Get-PantheonAccountFile {
     param($Settings, [string]$Key, [string]$Name)
     if ($Key -notmatch '^[0-9a-f]{64}$' -or @('inventory.json', 'summary.json', 'meta.json', 'source-de-profile.json', 'infusions.json', 'feedings.json', 'profile-lists.json') -notcontains $Name) { return $null }
     $path = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) $Name
-    if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
+    # (2026-12-23, the file never missing) looked for again for a moment while it may be being put in place; read it with
+    # Read-PantheonFileSteady, which waits out the moment of the move
+    if (-not (Test-PantheonFileGone -Path $path)) { return $path }
     return $null
 }
 
@@ -872,6 +1439,12 @@ function Get-PantheonAccountHistory {
 }
 
 function Set-PantheonAccountName {
+    # (2026-12-23) Read, changed and written under the accounts' lock (a busy lock throws; the route says so).
+    param($Settings, [string]$Key, [string]$Name)
+    return (Invoke-PantheonAccountLocked -Settings $Settings -Do { Set-PantheonAccountNameNow -Settings $Settings -Key $Key -Name $Name })
+}
+
+function Set-PantheonAccountNameNow {
     param($Settings, [string]$Key, [string]$Name)
     $accounts = @(Get-PantheonAccounts -Settings $Settings)
     $hit = @($accounts | Where-Object { $_.key -eq $Key })
@@ -885,4 +1458,4 @@ function Set-PantheonAccountName {
 
 # Shared helpers reused by other sources (e.g. Pantheon.Profile.psm1) so every source derives the same
 # account key and writes files the same safe way.
-Export-ModuleMember -Function Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid, Get-PantheonInventorySummary
+Export-ModuleMember -Function Test-PantheonFileHeld, Test-PantheonFileGone, Read-PantheonFileSteady, Move-PantheonFileIntoPlace, Test-PantheonAccountHeldError, Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid, Get-PantheonInventorySummary, Invoke-PantheonAccountLocked, Test-PantheonAccountBusyError, Update-PantheonAccountList, Repair-PantheonAccountEntry, Repair-PantheonHalfImports, Get-PantheonAccountListRead, Get-PantheonFolderAccountEntries

@@ -2,8 +2,9 @@
 #
 # Asked (2026-12-18): a trail of the last 10 seconds of movement drawn on the game's map, and the whole
 # mission's ground covered. This module finds where the player is: on its own background thread (a runspace), a few
-# times a second while the helper says a mission is on, it copies the small square of the screen around the map's
-# player arrow (only while Warframe is the window in front; Pantheon's own overlay windows are not in the copy) and
+# times a second while the helper says a mission is on, it takes the small square around the map's player arrow from
+# the game window's own picture (PrintWindow, 2026-12-23: also while other windows are over the game, never the
+# screen, so never another program or Pantheon's own overlay) and
 # hands it to the map matcher (PantheonTrail.cs), which turns it into a place on a map of the level it stitches from
 # those copies. Nothing is saved, nothing is sent anywhere, no input goes to the game and the game's memory is never
 # read. The copies are thrown away at once; the stitched map lives in memory until the level ends.
@@ -39,6 +40,7 @@ $script:TrailScript = {
         # names (each its Unix ms, the look's time), as if the screen showed them; then FramesDone. Never the screen.
         $frames = $null; $fi = 0
         if ($env:PANTHEON_TRAIL_FRAMES) { $frames = @(Get-ChildItem -LiteralPath $env:PANTHEON_TRAIL_FRAMES -Filter *.png | Sort-Object { [long]$_.BaseName }) }
+        if ('Pantheon.Vision' -as [type]) { [Pantheon.Vision]::SetCaller('trail') }   # (2026-12-23) its pictures timed as the trail's
         $Box.Ready = $true
         while (-not $Box.Stop) {
             $t0 = [Environment]::TickCount
@@ -59,7 +61,7 @@ $script:TrailScript = {
                     $frame = New-Object System.Drawing.Bitmap($frames[$fi].FullName); $now = [long]$frames[$fi].BaseName; $fi++
                     $fh = [int][math]::Round($frame.Height / 0.40); $area = New-Object System.Drawing.Rectangle(0, 0, $fh, $fh)   # only the height counts
                 } else {
-                $win = $(if ($env:PANTHEON_TRAIL_BLIND) { [IntPtr]::Zero } else { [Pantheon.Vision]::WarframeInFront() })
+                $win = $(if ($env:PANTHEON_TRAIL_BLIND) { [IntPtr]::Zero } else { [Pantheon.Vision]::WarframeWindow() })
                 if ($win -eq [IntPtr]::Zero) { $Box.Recent = @(); Start-Sleep -Milliseconds 250; continue }
                 $area = [Pantheon.Vision]::ClientArea($win)
                 }
@@ -71,8 +73,16 @@ $script:TrailScript = {
                 $ax = $area.X + [int]($area.Width * 0.65); $ay = $area.Y + [int]($area.Height * 0.499)
                 $Box.Arrow = @($ax, $ay)
                 if ($side -ne $bmpSize) { if ($bmp) { $bmp.Dispose() }; $bmp = New-Object System.Drawing.Bitmap($side, $side, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $bmpSize = $side }
+                $shot = $null
+                if (-not $frame) {
+                    # The square of the game window's own picture (its own pixels); no picture (minimised, hung, busy,
+                    # black): no look this time, and not taken for a lost map.
+                    $part = New-Object System.Drawing.Rectangle(([int]($area.Width * 0.65) - [int]($side / 2)), ([int]($area.Height * 0.499) - [int]($side / 2)), $side, $side)
+                    $shot = [Pantheon.Vision]::CaptureWindow($win, $part)
+                    if (-not $shot) { Start-Sleep -Milliseconds 250; continue }
+                }
                 $g = [System.Drawing.Graphics]::FromImage($bmp)
-                try { if ($frame) { $g.DrawImage($frame, 0, 0, $side, $side); $frame.Dispose() } else { $g.CopyFromScreen($ax - [int]($side / 2), $ay - [int]($side / 2), 0, 0, $bmp.Size) } } finally { $g.Dispose() }
+                try { if ($frame) { $g.DrawImage($frame, 0, 0, $side, $side); $frame.Dispose() } else { $g.DrawImageUnscaled($shot, 0, 0) } } finally { $g.Dispose(); if ($shot) { $shot.Dispose() } }
                 # (2026-12-18, "The trail is showing, but it's not good. improve it") Each look's work is in the C#
                 # TrailTracker (PantheonTrail.cs): the matcher's measured settings, the prediction, the pieces of the line,
                 # a fresh map after a loss and finding the lost map again. A replay of recorded looks runs the same code.
@@ -155,6 +165,12 @@ function Get-PantheonTrailKeys {
 # missions only. (2026-12-19, step 2c) One folder per account: written for the account playing, read for the one chosen
 # in Pantheon (Pantheon.AccountStores.psm1); <DataRoot>\trails with no account.
 $script:TrailKeep = 300
+# (2026-12-21, the owner: "I want a map printout available of the last mission with a toggle for traversal trail") The
+# big view's layers: <startedAt>.map.png (the map alone, at most TrailLayerSide px) and <startedAt>.path.json (the path
+# as points in that picture's pixels). Kept for the newest TrailLayerKeep missions only (the owner: "manage how much
+# space you're using up"); older rows keep only their small picture. Rows saved before this have no layers.
+$script:TrailLayerSide = 1600
+$script:TrailLayerKeep = 30
 
 function Get-PantheonTrailFolder {
     param($Settings, [switch]$Play)
@@ -172,30 +188,162 @@ function Get-PantheonTrailRecords {
     try { return @(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json) | Where-Object { $_ }) } catch { return @() }
 }
 
+# (2026-12-23) The mission's lock (TrailMission.Gate), which the reader holds for each look: a save takes it only while it
+# copies (one level at a time), and keeps the longest wait for it and the longest hold, for measuring (TrailGateTimes).
+$script:TrailGateTimes = @{ WaitMs = 0.0; HoldMs = 0.0 }
+function Enter-PantheonTrailGate {
+    param($Gate)
+    if (-not $Gate) { return $null }
+    $t = [Diagnostics.Stopwatch]::StartNew(); [System.Threading.Monitor]::Enter($Gate)
+    $w = $t.Elapsed.TotalMilliseconds; if ($w -gt $script:TrailGateTimes.WaitMs) { $script:TrailGateTimes.WaitMs = $w }
+    $t.Restart(); return $t
+}
+function Exit-PantheonTrailGate {
+    param($Gate, $Clock)
+    if (-not $Gate) { return }
+    $h = $Clock.Elapsed.TotalMilliseconds; if ($h -gt $script:TrailGateTimes.HoldMs) { $script:TrailGateTimes.HoldMs = $h }
+    [System.Threading.Monitor]::Exit($Gate)
+}
+
 function Save-PantheonTrailRecord {
     # Saves a mission's trail (a Pantheon.TrailMission) as its picture and a row of numbers, replacing an earlier save
     # of the same mission (its start, ms). Returns the row, or $null when there was nothing to keep.
-    param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$MaxSide = 480, [int]$Keep = $script:TrailKeep)
+    param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$MaxSide = 480, [int]$Keep = $script:TrailKeep, [int]$LayerSide = $script:TrailLayerSide, [int]$LayerKeep = $script:TrailLayerKeep)
     if (-not $Trip -or $Trip.Looks -le 0 -or $StartedAt -le 0) { return $null }
     $dir = Get-PantheonTrailFolder -Settings $Settings -Play
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $file = "$StartedAt.png"
-    $pic = $Trip.Picture($MaxSide)
+    # (2026-12-23) The reader changes the maps while it looks: the pictures are made under the mission's lock (the reader
+    # waits at most for this copy), and encoded and written after it.
+    $pic = $null; $layer = $null; $pathJson = $null; $whole = $true; $levels = 0; $distance = 0
+    $gate = $Trip.Gate; $clock = Enter-PantheonTrailGate -Gate $gate
+    try {
+        $pic = $Trip.Picture($MaxSide)
+        if ($LayerKeep -gt 0 -and $Trip.PSObject.Methods['MapLayer']) { $layer = $Trip.MapLayer($LayerSide, [ref]$pathJson) }
+        $levels = @($Trip.Pages | Where-Object { $_.BandCount -gt 0 }).Count
+        $whole = (@($Trip.Pages | Where-Object { $_.BandCount -gt 0 -and $_.CutShort }).Count -eq 0)
+        $distance = [math]::Round($Trip.Length)
+    } finally { Exit-PantheonTrailGate -Gate $gate -Clock $clock }
     if ($pic) {
         $tmp = Join-Path $dir "$file.tmp"
         try { $pic.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $pic.Dispose() }
         Move-Item -LiteralPath $tmp -Destination (Join-Path $dir $file) -Force
     } else { $file = $null }
-    $row = [ordered]@{ startedAt = $StartedAt; name = $Name; savedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); levels = @($Trip.Pages | Where-Object { $_.BandCount -gt 0 }).Count
-        distance = [math]::Round($Trip.Length); movingS = [math]::Round($Trip.MovingMs / 1000); stillS = [math]::Round($Trip.StillMs / 1000); lostS = [math]::Round($Trip.LostMs / 1000)
-        looks = $Trip.Looks; fixed = $Trip.Fixed; picture = $file }
+    # The big view's layers: the map alone and the path's points (MapLayer).
+    $mapFile = $null; $pathFile = $null
+    if ($layer) {
+        if ($pathJson) {
+            $mapFile = "$StartedAt.map.png"; $pathFile = "$StartedAt.path.json"
+            $tmp = Join-Path $dir "$mapFile.tmp"
+            try { $layer.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $layer.Dispose() }
+            Move-Item -LiteralPath $tmp -Destination (Join-Path $dir $mapFile) -Force
+            $tmp = Join-Path $dir "$pathFile.tmp"
+            [System.IO.File]::WriteAllText($tmp, $pathJson, (New-Object System.Text.UTF8Encoding $false))
+            Move-Item -LiteralPath $tmp -Destination (Join-Path $dir $pathFile) -Force
+        } elseif ($layer) { $layer.Dispose() }
+    }
+    # (plan 56b) Each level's map with its band, for learning the level tiles (the tile atlas reads them).
+    try { [void](Save-PantheonTrailLevels -Settings $Settings -Trip $Trip -Name $Name -StartedAt $StartedAt) } catch { }
+    $row = [ordered]@{ startedAt = $StartedAt; name = $Name; savedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); levels = $levels
+        distance = $distance; movingS = [math]::Round($Trip.MovingMs / 1000); stillS = [math]::Round($Trip.StillMs / 1000); lostS = [math]::Round($Trip.LostMs / 1000)
+        looks = $Trip.Looks; fixed = $Trip.Fixed; picture = $file; mapLayer = $mapFile; pathLayer = $pathFile
+        whole = $whole }
     $rows = @(@($row) + @(Get-PantheonTrailRecords -Settings $Settings -Folder $dir | Where-Object { [long]$_.startedAt -ne $StartedAt }) | Sort-Object { [long]$_.startedAt } -Descending)
     $kept = @($rows | Select-Object -First $Keep)
     foreach ($old in @($rows | Select-Object -Skip $Keep)) { if ($old.picture -and $old.picture -match '^\d+\.png$') { Remove-Item -LiteralPath (Join-Path $dir $old.picture) -Force -ErrorAction SilentlyContinue } }
+    # Only the newest LayerKeep missions keep their big layers: the files of older (and dropped) rows go, and their rows say so.
+    $n = 0
+    foreach ($r in @($rows)) {
+        $n++
+        if ($n -le $LayerKeep -and $n -le $Keep) { continue }
+        foreach ($k in @('mapLayer', 'pathLayer')) {
+            $p = $r.PSObject.Properties[$k]; if (-not $p -and $r -is [System.Collections.IDictionary]) { if ($r.Contains($k)) { $v = $r[$k] } else { continue } } elseif ($p) { $v = $p.Value } else { continue }
+            if ($v -and [string]$v -match '^\d+\.(map\.png|path\.json)$') { Remove-Item -LiteralPath (Join-Path $dir ([string]$v)) -Force -ErrorAction SilentlyContinue }
+            if ($r -is [System.Collections.IDictionary]) { $r[$k] = $null } else { $r.$k = $null }
+        }
+    }
     $tmpI = Join-Path $dir 'index.json.tmp'
     [System.IO.File]::WriteAllText($tmpI, (ConvertTo-Json -InputObject @($kept) -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding $false))
     Move-Item -LiteralPath $tmpI -Destination (Join-Path $dir 'index.json') -Force
     return $row
+}
+
+# ---- (2026-12-22, plan 56b: the tile atlas) each level's map, kept for learning its tiles -------------------------------
+# <DataRoot>\tiles\maps\<startedAt>-<page>.png (grey: the map's bytes, mean x 4 + 1, 0 unknown) and .json beside it:
+# { id, tileset, mission, startedAt, page, level, pageStartedMs, mapW, mapH, originX, originY, whole, band: [[x, y, piece]],
+# tiles }; band points in the picture's pixels. (2026-12-23) <page> is the page's start (ms), which stays the same when
+# an earlier page is dropped (it was the page's place in the mission, which moved; files named so are still read).
+# whole: false when the map is cut short (the spill's limit, the left pages' limit, or the picture cut to MaxLevelSide);
+# maps saved before it have none and may have lost their beginning. A save writes only the levels that changed since the
+# last one (TrailMatcher.Version), and removes the files of pages it dropped as never got going. One folder for this PC (the
+# tiles are the game's, not an account's); the newest TrailLevelKeep levels only. tileset and tiles stay empty until
+# the level is paired with the log's level.
+$script:TrailLevelKeep = 300
+$script:TrailLevelMaxBytes = 100MB   # and at most this much of them (the tile atlas trims the same way)
+
+function Save-PantheonTrailLevels {
+    param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$Keep = $script:TrailLevelKeep, [long]$MaxBytes = $script:TrailLevelMaxBytes)
+    if (-not $Trip -or $StartedAt -le 0 -or $Keep -le 0) { return 0 }
+    $dir = Join-Path $Settings.DataRoot 'tiles\maps'
+    $have = @{}
+    if (Test-Path -LiteralPath $dir) { foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter "$StartedAt-*")) { $have[$f.Name] = $true } }
+    # One level at a time: its copy under the mission's lock (the reader waits only for it), then encoded and written with
+    # the lock let go; one level's picture held at a time.
+    $gate = $Trip.Gate; $clock = Enter-PantheonTrailGate -Gate $gate
+    try { $pages = @($Trip.Pages); $dropped = @($(if ($Trip.PSObject.Properties['Dropped']) { $Trip.Dropped | Where-Object { $Trip.Written.Contains([long]$_) } })) } finally { Exit-PantheonTrailGate -Gate $gate -Clock $clock }
+    $saved = 0; $i = -1
+    foreach ($p in $pages) {
+        $i++; $c = $null
+        $clock = Enter-PantheonTrailGate -Gate $gate
+        try {
+            if (-not $p.PSObject.Methods['LevelPicture'] -or $p.BandCount -le 0 -or -not $Trip.Pages.Contains($p)) { continue }
+            $id = "$StartedAt-$($p.StartedMs)"
+            if ($p.Version -eq $p.SavedVersion -and $have["$id.json"] -and $have["$id.png"]) { continue }
+            $x0 = 0; $y0 = 0
+            $pic = $p.LevelPicture([ref]$x0, [ref]$y0); if (-not $pic) { continue }
+            $c = @{ Page = $p; Id = $id; Index = $i; Pic = $pic; X0 = $x0; Y0 = $y0; Pts = $p.BandPoints(); Version = $p.Version; Whole = -not ($p.CutShort -or $p.LevelCut); Level = $p.LevelNo; Ms = $p.StartedMs }
+        } finally { Exit-PantheonTrailGate -Gate $gate -Clock $clock }
+        try {
+            if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            $id = $c.Id; $w = $c.Pic.Width; $h = $c.Pic.Height
+            $tmp = Join-Path $dir "$id.png.tmp"
+            $c.Pic.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
+            Move-Item -LiteralPath $tmp -Destination (Join-Path $dir "$id.png") -Force
+            $band = New-Object System.Collections.ArrayList; $piece = 0; $pts = $c.Pts
+            for ($k = 0; $k + 1 -lt $pts.Length; $k += 2) {
+                if ([float]::IsNaN($pts[$k])) { $piece++; continue }
+                [void]$band.Add(@([math]::Round($pts[$k] - $c.X0, 1), [math]::Round($pts[$k + 1] - $c.Y0, 1), $piece))
+            }
+            $doc = [ordered]@{ id = $id; tileset = ''; mission = $Name; startedAt = $StartedAt; page = $c.Index; level = $c.Level; pageStartedMs = $c.Ms
+                mapW = $w; mapH = $h; originX = $c.X0; originY = $c.Y0; whole = $c.Whole; band = @($band); tiles = $null }
+            $tmp = Join-Path $dir "$id.json.tmp"
+            [System.IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $doc -Depth 5 -Compress), (New-Object System.Text.UTF8Encoding $false))
+            Move-Item -LiteralPath $tmp -Destination (Join-Path $dir "$id.json") -Force
+            $c.Page.SavedVersion = $c.Version
+            if ($Trip.PSObject.Properties['Written']) { $gate2 = Enter-PantheonTrailGate -Gate $gate; try { [void]$Trip.Written.Add([long]$c.Ms) } finally { Exit-PantheonTrailGate -Gate $gate -Clock $gate2 } }
+            $saved++
+        } finally { $c.Pic.Dispose() }
+    }
+    # The saved maps of pages this mission dropped as never got going (Reseed), and only those this mission object wrote.
+    # Other files of the mission stay (when in doubt a map stays; the size cap tidies up): a reader
+    # started again in the same mission (the setting turned off and on, a helper restart) has pages of its own, and the
+    # pages left after a lost map was found again (Rejoin lays only their band onto the old page, not their map).
+    foreach ($ms in $dropped) { foreach ($ext in '.json', '.png') { $n = "$StartedAt-$ms$ext"; if ($have[$n]) { Remove-Item -LiteralPath (Join-Path $dir $n) -Force -ErrorAction SilentlyContinue } } }
+    if ($saved -gt 0) {
+        # Newest by the mission's start and the page in the name (not the file's time: a copied folder keeps its order).
+        $order = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File | Where-Object { $_.Name -match '^\d+-\d+\.json$' } | Sort-Object @{ Expression = { [long]($_.BaseName -split '-')[0] } }, @{ Expression = { [long]($_.BaseName -split '-')[1] } } -Descending)
+        $used = [long]0; $n = 0; $drop = New-Object System.Collections.ArrayList
+        foreach ($f in $order) {
+            $png = [System.IO.Path]::ChangeExtension($f.FullName, '.png')
+            $used += $f.Length + $(if (Test-Path -LiteralPath $png) { (Get-Item -LiteralPath $png).Length } else { 0 }); $n++
+            if ($n -gt $Keep -or $used -gt $MaxBytes) { [void]$drop.Add($f) }
+        }
+        foreach ($old in @($drop)) {
+            Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath ([System.IO.Path]::ChangeExtension($old.FullName, '.png')) -Force -ErrorAction SilentlyContinue
+        }
+    }
+    return $saved
 }
 
 function Get-PantheonTrailRecordNear {
@@ -210,6 +358,21 @@ function Get-PantheonTrailRecordNear {
     return $best
 }
 
+function Get-PantheonTrailLayers {
+    # (2026-12-21) A kept mission's big view: @{ map = its map alone as a data: address; path = the path's points (the
+    # JSON text MapLayer wrote) }, or $null when the mission has no layers (saved before they were kept, or older than
+    # the newest missions that keep them).
+    param($Settings, [long]$StartedAt)
+    $row = @(Get-PantheonTrailRecords -Settings $Settings | Where-Object { [long]$_.startedAt -eq $StartedAt })[0]
+    if (-not $row -or -not $row.PSObject.Properties['mapLayer'] -or -not $row.PSObject.Properties['pathLayer']) { return $null }
+    $mapName = [string]$row.mapLayer; $pathName = [string]$row.pathLayer
+    if ($mapName -notmatch '^\d+\.map\.png$' -or $pathName -notmatch '^\d+\.path\.json$') { return $null }
+    $dir = Get-PantheonTrailFolder -Settings $Settings
+    $mapPath = Join-Path $dir $mapName; $pathPath = Join-Path $dir $pathName
+    if (-not (Test-Path -LiteralPath $mapPath) -or -not (Test-Path -LiteralPath $pathPath)) { return $null }
+    [ordered]@{ map = 'data:image/png;base64,' + [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($mapPath)); path = [System.IO.File]::ReadAllText($pathPath) }
+}
+
 function Get-PantheonTrailPicture {
     # A kept mission's picture as a data: address (the page shows it as an image), or $null.
     param($Settings, [long]$StartedAt)
@@ -220,4 +383,4 @@ function Get-PantheonTrailPicture {
     'data:image/png;base64,' + [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path))
 }
 
-Export-ModuleMember -Function Get-PantheonTrailFolder, Start-PantheonTrailReader, Stop-PantheonTrailReader, Get-PantheonTrailKeys, Get-PantheonTrailRecords, Get-PantheonTrailRecordNear, Save-PantheonTrailRecord, Get-PantheonTrailPicture
+Export-ModuleMember -Function Save-PantheonTrailLevels, Get-PantheonTrailFolder, Start-PantheonTrailReader, Stop-PantheonTrailReader, Get-PantheonTrailKeys, Get-PantheonTrailRecords, Get-PantheonTrailRecordNear, Save-PantheonTrailRecord, Get-PantheonTrailPicture, Get-PantheonTrailLayers
