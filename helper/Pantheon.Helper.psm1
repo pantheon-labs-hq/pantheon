@@ -104,7 +104,7 @@ foreach ($lateF in $script:LateModules) {
     foreach ($lateN in (Get-PantheonLateCommands -File $lateF)) { $script:LateFile[$lateN] = $lateF; Set-Item -Path "function:script:$lateN" -Value $script:LateStandIn }
 }
 
-$script:PantheonVersion = '0.1.92'
+$script:PantheonVersion = '0.1.93'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -2236,7 +2236,9 @@ function Update-PantheonPortauAdvice {
         if ($fail -and $fail.for -ne $json) { $fail = $null; $g['adviceFail'] = $null }
         if (-not $fail -or ([int]$fail.tries -lt 3 -and $NowMs - [long]$fail.at -ge 2000)) {
             try {
-                $out = Invoke-PantheonEngine -AppRoot $State.Settings.AppRoot -Files @('portau') -Globals @{ portauState = $json } -Script 'JSON.stringify(PantheonPortau.advise(JSON.parse(portauState)))' -MaxMegabytes 64
+                # (2026-12-25) The limit is far above what it takes (under 10 MB, measured): Windows' engine can end the whole
+                # process at its limit, which no catch stops, so what keeps this safe is advice that needs little memory.
+                $out = Invoke-PantheonEngine -AppRoot $State.Settings.AppRoot -Files @('portau') -Globals @{ portauState = $json } -Script 'JSON.stringify(PantheonPortau.advise(JSON.parse(portauState)))' -MaxMegabytes 128
                 $a = $out | ConvertFrom-Json
                 $g.advice = @($a.lines) + @($a.notes | Select-Object -First 1)
                 $g.adviceFor = $json; $g['adviceFail'] = $null

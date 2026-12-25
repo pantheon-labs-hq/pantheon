@@ -25,6 +25,20 @@
       && after.board[4] === 'card' && after.hand.filter((c) => c === 'JK').length === 2;
   });
 
+  T('portau: the look-ahead on counts gives the scores of the version on copied boards (six made-up tables, both sides to move)', () => {
+    const b = (text) => text.split('').map((c) => (c === 'c' ? 'card' : c === 'j' ? 'joker' : null));
+    const cases = [
+      ['......c......', 'JK JK 5 A', 'JK 9 K 2', 0.8071384864055021, 4.253562499999999],
+      ['.............', 'JK 4 9 10', 'Q 9 7 4', 1.5735624999999998, 2.508562499999999],
+      ['............c', '7 Q JK 9', 'J 6 JK 7', -1.8512917511366542, 1.745],
+      ['..j......c...', '9 2 2 JK', '8 7 JK Q', -4.127638586956519, 2.045],
+      ['.....c.......', '8 JK 6 5', '2 4 7 JK', -2.431988899167437, 1.745],
+      ['...c......j..', '7 2 JK JK', 'JK 8', -0.009361599564282846, 4.808562499999999]
+    ];
+    return cases.every(([board, mine, theirs, one, two]) => Math.abs(P.search(b(board), mine.split(' '), theirs.split(' '), 3, false, { cost: 1, n: 2 }) - one) < 1e-9
+      && Math.abs(P.search(b(board), mine.split(' '), theirs.split(' '), 3, true, null) - two) < 1e-9);
+  });
+
   T('portau: take the 7 when holding the midpoint card', () => {
     const a = P.advise({ board: board({ 3: 'card', 9: 'card' }), mine: ['6', '2', 'Q', 'K'], theirs: ['4', '5', 'J', 'A'], myTurn: true });
     return a.play.card === '6' && a.play.points === 7 && /midway between 3 and 9/.test(a.lines.join(' '));

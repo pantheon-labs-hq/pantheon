@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.93
+- Portau: working out the advice can no longer close Pantheon. For some tables, mostly early in a game with Jokers in both hands, it needed far more memory than Pantheon allows it (up to 145 MB in our test with 240 made-up tables; the limit was 64), and Windows' own JavaScript engine can close the whole program when it runs out. That happened once while we tested the next version, which looks ahead in the same way. The advice now needs less than 10 MB, and it is the same as before, word for word, on 3,000 made-up tables.
+
 ## 0.1.92
 - The Cephalon (the local AI) never uses a model that runs on Ollama's servers. Before, such a model could be chosen, and then your questions and what Pantheon looked up for them (your account's details among them) went to Ollama's servers instead of staying on your PC. Now Pantheon uses a model only when Ollama shows its model file on your PC: any other is not offered, and one chosen before is refused, with a sentence saying why.
 - Tab out of Warframe as much as you like: Pantheon reads only the game's own window, also while other programs are in front. The alerts and rings over the game stay in place while you are tabbed out, and hide while the game is minimised. "Warframe must be in front" is gone everywhere, Looks' **Take a picture** included.

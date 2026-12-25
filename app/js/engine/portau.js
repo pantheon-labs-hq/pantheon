@@ -74,61 +74,129 @@
 
   function jokers(hand) { let n = 0; for (const c of hand) if (c === JOKER) n++; return n; }
 
+  // (2026-12-25, for 0.1.93) The search below works on plain numbers instead of boards and hands: a card is 0-12 for A..K
+  // and 13 for a Joker, a hand the count of each, a board two sets of bits (the filled slots, and those a Joker holds).
+  const ALL = 8191, HAND = 4;
+  let table = null;          // points by board (the filled slots' bits) and slot, worked out once
+  function makeTable() {
+    table = new Uint8Array(8192 * 13);
+    for (let m = 0; m < 8192; m++) {
+      for (let s = 0; s < 13; s++) {
+        if (m >> s & 1) continue;
+        let l = -1, r = -1;
+        for (let i = s - 1; i >= 0; i--) if (m >> i & 1) { l = i; break; }
+        for (let i = s + 1; i < 13; i++) if (m >> i & 1) { r = i; break; }
+        table[m * 13 + s] = l < 0 && r < 0 ? 0 : l < 0 || r < 0 ? 2 : s - l === r - s ? 7 : 4;
+      }
+    }
+  }
+  function idOf(card) { return card === JOKER ? 13 : slotOf(card); }
+  function size(h) { let n = 0; for (let i = 0; i < 14; i++) n += h[i]; return n; }
+
   // Points to me minus points to them over the next plies, both sides playing their best from known hands. My own
   // draws are unknown and left out; the other side's are weighed (draws: how many unknown cards it holds by then, and
   // whether getting one costs it a trade). A side with no play passes.
   function search(board, mine, theirs, depth, myTurn, draw) {
-    if (full(board)) return 0;   // the game is over: a Joker left in hand is worth nothing
-    if (depth === 0) return JOKER_WORTH * (jokers(mine) - jokers(theirs));
-    const hand = myTurn ? mine : theirs, list = plays(board, hand);
-    let best = myTurn ? -Infinity : Infinity;
-    for (const p of list) {
-      const next = apply(board, hand, p);
-      const rest = myTurn ? search(next.board, next.hand, theirs, depth - 1, false, draw) : search(next.board, mine, next.hand, depth - 1, true, { cost: 0 });
-      const v = (myTurn ? p.points : -p.points) + FADE * rest;
+    if (!table) makeTable();
+    const me = new Int8Array(14), them = new Int8Array(14);
+    let m = 0, j = 0;
+    for (let i = 0; i < 13; i++) if (filled(board, i)) { m |= 1 << i; if (board[i] === 'joker') j |= 1 << i; }
+    for (const c of mine) { const id = idOf(c); if (id >= 0) me[id]++; }
+    for (const c of theirs) { const id = idOf(c); if (id >= 0) them[id]++; }
+    return look(m, j, me, them, depth, myTurn, draw);
+  }
+
+  // The search itself, on the bits and counts above (m: filled slots, j: those a Joker holds).
+  // (2026-12-25) It makes no new objects: a copy of the board and hand for every step came to as much as 145 MB on an
+  // open table, more than the helper lets the engine use, and Windows' engine can end the whole program when it runs out.
+  // The hands are changed for a step and put back after it.
+  const FREE = { cost: 0 };                                          // a draw that costs no trade
+  const DRAWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 10, 11, 12, 13];      // the order the drawn cards are weighed in
+  const outV = new Float64Array(14 * (DEPTH + 1)), outN = new Int8Array(14 * (DEPTH + 1));   // each depth its own part
+  function look(m, j, me, them, depth, myTurn, draw) {
+    if (m === ALL) return 0;   // the game is over: a Joker left in hand is worth nothing
+    if (depth === 0) return JOKER_WORTH * (me[13] - them[13]);
+    const hand = myTurn ? me : them, after = myTurn ? draw : FREE;
+    let best = myTurn ? -Infinity : Infinity, any = false;
+    for (let c = 0; c < 13; c++) {
+      if (!hand[c]) continue;
+      const bit = 1 << c;
+      let v;
+      if (j & bit) {
+        hand[c]--; hand[13]++;
+        v = FADE * look(m, j & ~bit, me, them, depth - 1, !myTurn, after);
+        hand[c]++; hand[13]--;
+      } else if (!(m & bit)) {
+        const p = table[m * 13 + c];
+        hand[c]--;
+        v = (myTurn ? p : -p) + FADE * look(m | bit, j, me, them, depth - 1, !myTurn, after);
+        hand[c]++;
+      } else continue;
+      any = true;
       if (myTurn ? v > best : v < best) best = v;
     }
-    if (!list.length) best = FADE * search(board, mine, theirs, depth - 1, !myTurn, myTurn ? draw : { cost: 0 });
+    if (hand[13]) {
+      hand[13]--;
+      for (let s = 0; s < 13; s++) {
+        const bit = 1 << s;
+        if (m & bit) continue;
+        const p = table[m * 13 + s];
+        const v = (myTurn ? p : -p) + FADE * look(m | bit, j | bit, me, them, depth - 1, !myTurn, after);
+        any = true;
+        if (myTurn ? v > best : v < best) best = v;
+      }
+      hand[13]++;
+    }
+    if (!any) best = FADE * look(m, j, me, them, depth - 1, !myTurn, after);
     if (myTurn || !draw) return best;
     // The other side's draw: for each card it could get, its best play with that card if that beats its known best.
-    const { left, total } = unseen(board, mine, theirs);
+    let total = 0, outs = 0, top = 0;
+    for (let c = 0; c < 14; c++) total += unseenOf(c, m, j, me, them);
     if (!total) return best;
-    const outs = [];
-    for (const c in left) {
-      if (!left[c]) continue;
+    for (let s = 0; s < 13; s++) if (!(m >> s & 1) && table[m * 13 + s] > top) top = table[m * 13 + s];
+    const at = depth * 14, room = size(them) < HAND;
+    for (let i = 0; i < 14; i++) {
+      const c = DRAWS[i], n = unseenOf(c, m, j, me, them);
+      if (!n) continue;
       let v = best;
-      const slots = c === JOKER ? openSevens(board) : [slotOf(c)];
-      for (const s of slots) {
-        if (board[s] === 'card' || (filled(board, s) && c === JOKER)) continue;
-        const p = board[s] === 'joker' ? { card: c, slot: s, points: 0, capture: true } : { card: c, slot: s, points: points(board, s), capture: false };
-        if (p.points === null) continue;
-        const next = apply(board, theirs.concat([c]), p);
-        const w = draw.cost - p.points + FADE * search(next.board, mine, next.hand.slice(0, 4), depth - 1, true, { cost: 0 });
+      if (c === 13) {
+        // A drawn Joker's best places: the first three empty slots worth most now. The hand is as before the draw.
+        for (let s = 0, k = 0; s < 13 && k < 3; s++) {
+          if (m >> s & 1 || table[m * 13 + s] !== top) continue;
+          k++;
+          const w = draw.cost - top + FADE * look(m | 1 << s, j | 1 << s, me, them, depth - 1, true, FREE);
+          if (w < v) v = w;
+        }
+      } else if (j >> c & 1) {
+        if (room) them[13]++;   // the Joker taken back, when the hand has room for it
+        const w = draw.cost + FADE * look(m, j & ~(1 << c), me, them, depth - 1, true, FREE);
+        if (room) them[13]--;
+        if (w < v) v = w;
+      } else if (!(m >> c & 1)) {
+        const w = draw.cost - table[m * 13 + c] + FADE * look(m | 1 << c, j, me, them, depth - 1, true, FREE);
         if (w < v) v = w;
       }
-      outs.push({ v, n: left[c] });
+      let q = at + outs++;   // kept in order, the best for the other side first
+      while (q > at && outV[q - 1] > v) { outV[q] = outV[q - 1]; outN[q] = outN[q - 1]; q--; }
+      outV[q] = v; outN[q] = n;
     }
     // With several dead cards to trade it draws until one helps: the best of k draws (without replacement).
     const k = Math.max(1, Math.min(draw.n || 1, total));
-    outs.sort((a, b) => a.v - b.v);
     let seen = 0, before = 0, sum = 0;
-    for (const o of outs) {
-      seen += o.n;
+    for (let i = at; i < at + outs; i++) {
+      seen += outN[i];
       let miss = 1;
-      for (let j = 0; j < k; j++) miss *= Math.max(0, total - seen - j) / (total - j);
-      sum += o.v * (1 - miss - before);
+      for (let d = 0; d < k; d++) miss *= Math.max(0, total - seen - d) / (total - d);
+      sum += outV[i] * (1 - miss - before);
       before = 1 - miss;
     }
     return sum;
   }
-
-  // The empty slots worth most now (a drawn Joker's best places).
-  function openSevens(board) {
-    let top = 0;
-    for (let s = 0; s < 13; s++) { const p = points(board, s); if (p !== null && p > top) top = p; }
-    const out = [];
-    for (let s = 0; s < 13; s++) if (points(board, s) === top) out.push(s);
-    return out.slice(0, 3);
+  // How many of one card neither hand nor the board shows.
+  function unseenOf(c, m, j, me, them) {
+    let n = 4 - me[c] - them[c];
+    if (c < 13) { if (m >> c & 1 && !(j >> c & 1)) n--; } else for (let b = j; b; b &= b - 1) n--;
+    return n > 0 ? n : 0;
   }
 
   // How many of each card are still unseen (4 of each rank, 4 Jokers, less the board and both hands).

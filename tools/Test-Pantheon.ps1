@@ -17782,6 +17782,16 @@ try {
         $a = (Invoke-PantheonEngine -AppRoot $appRoot -Files @('portau') -Globals @{ portauState = ($req | ConvertTo-Json -Compress -Depth 3) } -Script 'JSON.stringify(PantheonPortau.advise(JSON.parse(portauState)))' -MaxMegabytes 64) | ConvertFrom-Json
         $a.play.card -eq '6' -and $a.play.points -eq 7 -and @($a.trades).Count -eq 0 -and $a.lines[0] -like 'Play 6 on 6: +7*'
     }
+    # (2026-12-25) The first table ended this process once, out of the engine's memory at a limit of 64 MB (the version
+    # after 0.1.92, with the same look-ahead). The second needed the most of 300 made-up ones there (175 MB). At 32 MB, a quarter of the helper's
+    # limit, both must have room to spare.
+    Test-Check 'Portau (2026-12-25): the advice for tables that took the most memory (Jokers on both sides) comes within a quarter of the helper''s limit' {
+        $plays = @(foreach ($req in '{"board":[null,null,null,null,null,null,"card",null,null,null,null,null,null],"mine":["JK","JK","5","A"],"theirs":["JK","9","K","2"],"myTurn":true,"locked":[],"score":0,"theirScore":0}',
+                '{"board":[null,null,null,null,null,null,null,null,null,null,null,null,null],"mine":["JK","J","7","JK"],"theirs":["JK","8"],"myTurn":true,"locked":[],"score":3,"theirScore":3}') {
+            foreach ($i in 1..3) { [bool]((Invoke-PantheonEngine -AppRoot $appRoot -Files @('portau') -Globals @{ portauState = $req } -Script 'JSON.stringify(PantheonPortau.advise(JSON.parse(portauState)))' -MaxMegabytes 32) | ConvertFrom-Json).play }
+        })
+        $plays.Count -eq 6 -and $plays -notcontains $false
+    }
     # A made-up game build: a frame that needs 5 of a resource an unfinished invasion in the Kairos world above gives 3 of.
     $watchRaw = Join-Path $scratch 'watch-raw'
     [void](New-Item -ItemType Directory -Path $watchRaw -Force)
