@@ -22,6 +22,8 @@
   const STEPS = [512, 2048, 8192, 32768, 131072, 458752];
   const MAX_CONTENT = STEPS[STEPS.length - 1] - 4, PART_SIZE = 440 * 1024, AHEAD_MS = 10 * 60 * 1000;
   const MAX_BUNDLE_TEXT = 32 * 1024 * 1024, MAX_BUNDLE_ENVS = 2000;
+  // What one envelope may unpack to: a friend's account part (their file is 16 MB of text at most), and a stranger's friend request.
+  const MAX_UNPACKED = 32 * 1024 * 1024, MAX_UNPACKED_STRANGER = 64 * 1024;
   // Sizes per class: [dev, to, fbox, eph, sk, iv, bh, sig]; -1 means "empty".
   const SIZES = {
     seal: { dev: 0, to: 32, fbox: 32, eph: 32, sk: 0, iv: 12, bh: 0, sig: 0 },
@@ -139,9 +141,20 @@
   }
 
   // Deflate-raw and back through the browser's own streams (account parts only: made by Pantheon, nothing an
-  // outsider puts in, so the size cannot leak a secret). Async.
+  // outsider puts in, so the size cannot leak a secret). Async. (2026-12-26, review) Someone else made what is unpacked:
+  // 440 KB of zeros packed over and over unpack to hundreds of MB and end the page, so inflate stops at `max` bytes and throws.
   async function deflate(bytes) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); }
-  async function inflate(bytes) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); }
+  async function inflate(bytes, max) {
+    const most = max > 0 ? max : MAX_UNPACKED, out = [];
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    for (let n = 0; ;) {
+      const r = await reader.read();
+      if (r.done) return concat(...out);
+      n += r.value.length;
+      if (n > most) { reader.cancel().catch(() => {}); throw new Error('unpacks to more than Pantheon takes'); }
+      out.push(r.value);
+    }
+  }
 
   // ---- content kinds ----
   const B64 = (v, n) => typeof v === 'string' && !!C.fromB64u(v) && (n == null || C.fromB64u(v).length === n);
@@ -272,7 +285,7 @@
     return { ok: true, card: o.card, envs, bad };
   }
 
-  const api = { P, CLASSES, STEPS, MAX_CONTENT, PART_SIZE, KINDS, utf8, fromUtf8, concat, lp, sameBytes, bytesOf, headerBytes, aadBytes, scopeSignedBytes, openSignedBytes, openIdInput,
+  const api = { P, CLASSES, STEPS, MAX_CONTENT, MAX_UNPACKED, MAX_UNPACKED_STRANGER, PART_SIZE, KINDS, utf8, fromUtf8, concat, lp, sameBytes, bytesOf, headerBytes, aadBytes, scopeSignedBytes, openSignedBytes, openIdInput,
     toJson, checkShape, expired, pad, unpad, split, join, deflate, inflate, contentBytes, readContent, checkDeviceList, deviceListBytes, checkCard, cardBytes,
     checkRetire, retireBytes, checkKit, kitHeaderBytes, bundleText, readBundle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

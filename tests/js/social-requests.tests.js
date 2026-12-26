@@ -54,6 +54,16 @@
       && !notMine.ok && !forged.ok && /does not check/.test(forged.error) && !expired.ok;
   });
 
+  T('requests: a stranger\'s packed request that unpacks to far more than a request holds is refused; a small packed one opens', async () => {
+    const kai = await player('Kai'), eve = await player('Eve');
+    const send = async extra => {
+      const p = await S.packContent('req', Object.assign(Q.reqData(eve.card), extra), { compress: true });
+      return Q.openRequest(await S.seal({ padded: p.padded, z: p.z, from: eve.card.id, myBox: eve.ring.boxes[0], toBox: kai.card.box, t: NOW }), kai.ring, NOW);
+    };
+    const big = await send({ more: ' '.repeat(E.MAX_UNPACKED_STRANGER) }), small = await send({ more: 'x' });
+    return !big.ok && big.error === 'the content does not unpack' && small.ok && small.from === eve.card.id;
+  });
+
   T('requests: the three new kinds check their fields (a note over 140 characters refuses the request)', async () => {
     const ok = E.readContent(E.contentBytes('req', { card: { id: 'x' }, note: 'hi', extra: 1 }));
     const long = E.readContent(E.contentBytes('req', { card: { id: 'x' }, note: 'x'.repeat(141) }));

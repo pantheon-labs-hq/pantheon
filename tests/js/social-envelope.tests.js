@@ -73,4 +73,12 @@
     const bytes = E.utf8(JSON.stringify({ Suits: new Array(200).fill({ ItemType: '/Made/Up/FrameA', XP: 900000 }) }));
     return E.deflate(bytes).then(z => E.inflate(z).then(back => z.length < bytes.length / 5 && E.sameBytes(back, bytes)));
   });
+
+  T('social envelope: 440 KB that unpack to 430 MB are refused as soon as they pass the limit; what fits just so is not', async () => {
+    const most = 1024 * 1024, z = await E.deflate(new Uint8Array(430 * most)), fits = await E.deflate(new Uint8Array(most));
+    let said = '', standard = '';
+    try { await E.inflate(z, most); } catch (e) { said = e.message; }
+    try { await E.inflate(z); } catch (e) { standard = e.message; }
+    return z.length <= E.MAX_CONTENT && /more than Pantheon takes/.test(said) && said === standard && (await E.inflate(fits, most)).length === most && E.MAX_UNPACKED >= 32 * most;
+  });
 })(window.PantheonTest);

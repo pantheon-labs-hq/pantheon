@@ -104,7 +104,7 @@ foreach ($lateF in $script:LateModules) {
     foreach ($lateN in (Get-PantheonLateCommands -File $lateF)) { $script:LateFile[$lateN] = $lateF; Set-Item -Path "function:script:$lateN" -Value $script:LateStandIn }
 }
 
-$script:PantheonVersion = '0.1.93'
+$script:PantheonVersion = '0.1.94'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)

@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.94
+- Mitra: what others send you is now unpacked only up to a limit, 32 MB for a friend's share and 64 KB for a friend request from someone new. Before, there was no limit, and a small message could take hundreds of MB of memory. We know of no such message. Nothing else differs from 0.1.93.
+
 ## 0.1.93
 - Portau: working out the advice can no longer close Pantheon. For some tables, mostly early in a game with Jokers in both hands, it needed far more memory than Pantheon allows it (up to 145 MB in our test with 240 made-up tables; the limit was 64), and Windows' own JavaScript engine can close the whole program when it runs out. That happened once while we tested the next version, which looks ahead in the same way. The advice now needs less than 10 MB, and it is the same as before, word for word, on 3,000 made-up tables.
 

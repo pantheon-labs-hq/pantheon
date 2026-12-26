@@ -121,7 +121,7 @@
     if (E().expired(env, now)) return { ok: false, error: 'expired' };
     const o = await X().openSeal(env, (ring && ring.boxes) || []);
     if (!o.ok) return o;
-    const c = await X().unpackContent(o.padded, env.z);
+    const c = await X().unpackContent(o.padded, env.z, E().MAX_UNPACKED_STRANGER);
     if (!c.ok) return c;
     if (c.kind !== 'req' || !c.known) return { ok: false, error: 'not a request' };
     const card = c.data.card, v = await X().verifyCard(card);

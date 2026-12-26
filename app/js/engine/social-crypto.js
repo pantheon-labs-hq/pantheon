@@ -108,10 +108,11 @@
     if (opts && opts.compress) { bytes = await E.deflate(bytes); z = 'dr'; }
     return { padded: E.pad(bytes), z };
   }
-  async function unpackContent(padded, z) {
+  // max: the most bytes a packed content may unpack to (PantheonEnvelope.inflate); past it the content is refused.
+  async function unpackContent(padded, z, max) {
     let bytes = E.unpad(padded);
     if (!bytes) return { ok: false, error: 'the padding is broken' };
-    if (z === 'dr') { try { bytes = await E.inflate(bytes); } catch (e) { return { ok: false, error: 'the content does not unpack' }; } }
+    if (z === 'dr') { try { bytes = await E.inflate(bytes, max); } catch (e) { return { ok: false, error: 'the content does not unpack' }; } }
     return E.readContent(bytes);
   }
 
