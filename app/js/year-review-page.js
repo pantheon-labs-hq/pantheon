@@ -92,11 +92,11 @@ function renderYearReview() {
   const ly = r.lastYear, more = (k, v) => { if (!ly || ly[k] == null || v == null) return null; const d = v - ly[k]; return d === 0 ? 'the same as last year' : yearNum(Math.abs(d)) + (d > 0 ? ' more' : ' fewer') + ' than last year'; };
   const big = (label, v, notes) => el('div', { class: 'yr-head-tile' }, el('div', { class: 'yr-head-value' }, v == null ? '-' : yearNum(v)), el('div', { class: 'yr-head-label' }, label), ...notes.filter(Boolean).map(t => el('div', { class: 'yr-note' }, t)));
   out.push(el('div', { class: 'yr-headline' },
-    big('Hours in Warframe', h.hoursGame, [h.hoursGame == null ? 'needs DE\'s daily numbers' : h.hoursGamePartial ? 'from the first daily copy' : null, more('hoursGame', h.hoursGame)]),
+    big('Hours in Warframe', h.hoursGame, [h.hoursGame == null ? 'needs DE\'s daily numbers' : h.hoursGamePartial ? 'counted from ' + (h.hoursGameSince ? janusDate(h.hoursGameSince) : 'the first daily copy') : null, more('hoursGame', h.hoursGame)]),
     big('Hours in missions', h.hoursMissions, [h.hoursMissions == null ? 'needs mission tracking' : h.missionsRecordedFrom ? 'recorded from ' + janusDate(h.missionsRecordedFrom) : null, more('hoursMissions', h.hoursMissions)]),
     big('Missions', h.missions, [h.missionsFrom === 'ledger' ? 'recorded by Pantheon' : null, more('missions', h.missions)])));
-  const tile = (label, v, k) => (v == null ? null : el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, label), el('div', { class: 'figure-value' }, (k === 'mrGain' && v > 0 ? '+' : '') + yearNum(v)), more(k, v) ? el('div', { class: 'figure-note' }, more(k, v)) : null));
-  out.push(el('div', { class: 'figures section' }, tile('Mastery Ranks gained', h.mrGain, 'mrGain'), tile('Items mastered', h.maxed, 'maxed'), tile('New items', h.newItems, 'newItems'), tile('Steel Path missions', h.steelPath, 'steelPath'), tile('Kills', h.kills, 'kills')));
+  const tile = (label, v, k, since) => (v == null ? null : el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, label), el('div', { class: 'figure-value' }, (k === 'mrGain' && v > 0 ? '+' : '') + yearNum(v)), more(k, v) ? el('div', { class: 'figure-note' }, more(k, v)) : null, since ? el('div', { class: 'figure-note' }, 'counted from ' + janusDate(since)) : null));
+  out.push(el('div', { class: 'figures section' }, tile('Mastery Ranks gained', h.mrGain, 'mrGain'), tile('Items mastered', h.maxed, 'maxed'), tile('New items', h.newItems, 'newItems'), tile('Steel Path missions', h.steelPath, 'steelPath'), tile('Kills', h.kills, 'kills', h.killsSince)));
   // 3. The top three Warframes, and the top five weapons.
   if (r.top.length) {
     out.push(el('section', { class: 'section' }, el('div', { class: 'yr-sec-head' }, el('h2', {}, 'Most played Warframes'), yearShareBtn('top')),

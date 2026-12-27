@@ -156,14 +156,22 @@
 
   // The DE tables that apply to a mission: its node's tables ("Planet/Node (Type)", "(Extra)", "(Caches)"...)
   // plus the mode's tables. node = { name, planet } from the star chart.
+  // Each index's mission tables by the place they are for: worked out once, not for every mission asked about.
+  const TABLES_BY_PLACE = new WeakMap();
+  function tablesByPlace(index) {
+    const titles = index.titles.missionRewards;
+    let by = TABLES_BY_PLACE.get(titles);
+    if (!by || by.count !== titles.length) {
+      by = { count: titles.length, places: new Map() };
+      for (const t of titles) { const head = norm(t.replace(/^Event:\s*/i, '').replace(/\s*\(.*$/, '')); if (by.places.has(head)) by.places.get(head).push(t); else by.places.set(head, [t]); }
+      TABLES_BY_PLACE.set(titles, by);
+    }
+    return by.places;
+  }
   function tablesFor(index, m, node) {
     const out = new Set();
     if (node && node.name && node.planet) {
-      const prefix = norm(node.planet + '/' + node.name);
-      for (const t of index.titles.missionRewards) {
-        const head = norm(t.replace(/^Event:\s*/i, '').replace(/\s*\(.*$/, ''));
-        if (head === prefix) out.add('missionRewards|' + t);
-      }
+      for (const t of tablesByPlace(index).get(norm(node.planet + '/' + node.name)) || []) out.add('missionRewards|' + t);
     }
     for (const t of MODE_TABLES[m && m.variant] || []) out.add('transientRewards|' + t);
     const words = m ? [m.name, m.mode, m.variant, m.rewardDeck, m.missionType].filter(Boolean).join(' ') : '';
@@ -177,8 +185,26 @@
     return false;
   }
 
+  // (2026-12-26) What was bought from vendors in a window ({ before, after }: the times of its two inventory copies),
+  // from the game's log (/api/eelog: purchases [{ at, item, count, outcome }]). Returns null when nothing was, else
+  // { items: Map(game id -> how many at least), cards }: the log never says for sure how many, so a count is the least;
+  // cards is how many relics or Aya the relic packs held (three a pack, engine/relics.js), whose names nobody knows.
+  function boughtIn(window, purchases) {
+    if (!window || !window.before || !window.after) return null;
+    const items = new Map();
+    let cards = 0;
+    for (const p of purchases || []) {
+      const at = Number(p && p.at);
+      if (!p || !p.item || p.outcome !== 'done' || !(at > window.before && at <= window.after)) continue;
+      const n = Math.max(1, Number(p.count) || 1), id = PantheonCodex.idOf(p.item);
+      if (/ProjectionPack$/.test(id)) cards += 3 * n; else items.set(id, (items.get(id) || 0) + n);
+    }
+    return items.size || cards ? { items, cards } : null;
+  }
+
   // Audits one mission, or the missions sharing one snapshot window, against what they gained.
-  // ctx: { missions[], changes, nameOf(key) -> { name, category } | null, nodeOf(m) -> { name, planet } | null }
+  // ctx: { missions[], changes, nameOf(key) -> { name, category } | null, nodeOf(m) -> { name, planet } | null,
+  // owed: the window's invasion rewards (invasionLedger), bought: what was bought in it (boughtIn) }
   function auditWindow(index, ctx) {
     const missions = ctx.missions || [];
     const applicable = new Set();
@@ -191,7 +217,7 @@
     const owed = new Map((ctx.owed || []).map(o => [o.key, o]));
     // Nightwave acts done (R147) are not items: counted with currencies and standing.
     const items = [];
-    const counts = { mission: 0, enemy: 0, fixed: 0, pickup: 0, currency: 0, activity: 0, kind: 0, owed: 0, elsewhere: 0, unknown: 0, unnamed: 0 };
+    const counts = { mission: 0, enemy: 0, fixed: 0, pickup: 0, currency: 0, activity: 0, kind: 0, owed: 0, bought: 0, elsewhere: 0, unknown: 0, unnamed: 0 };
     for (const [key, pair] of Object.entries(ctx.changes || {})) {
       const change = (Number(pair && pair[1]) || 0) - (pair && pair[0] != null ? Number(pair[0]) : 0);
       if (change <= 0) continue;
@@ -240,14 +266,15 @@
           } else verdict = 'unknown';
         }
       }
-      counts[verdict]++;
       items.push({ key, name, change, verdict, where, rotation });
     }
+    markBought(items, ctx);
+    for (const i of items) if (i.verdict !== 'owed') counts[i.verdict]++;
     const explained = counts.mission + counts.enemy + counts.fixed + counts.pickup;
     const considered = explained + counts.elsewhere + counts.unknown;
     const share = considered ? explained / considered : 1;
     const steelEssence = items.some(i => i.name && norm(i.name) === 'steelessence');
-    const order = { elsewhere: 0, owed: 0, unknown: 1, activity: 2, kind: 3, unnamed: 4, mission: 5, enemy: 6, fixed: 7, pickup: 8, currency: 9 };
+    const order = { elsewhere: 0, owed: 0, bought: 0, unknown: 1, activity: 2, kind: 3, unnamed: 4, mission: 5, enemy: 6, fixed: 7, pickup: 8, currency: 9 };
     items.sort((a, b) => order[a.verdict] - order[b.verdict] || b.change - a.change);
     return {
       items, counts, explained, considered, share, kinds: kinds.map(k => k.kind),
@@ -258,14 +285,36 @@
     };
   }
 
+  // (2026-12-26) The gains that were bought in the window get the verdict 'bought', counted like an invasion's reward
+  // neither as explained nor as unexplained. A thing bought by name that the mission can give too keeps its own verdict
+  // for what goes beyond the purchase (boughtCount: how many were bought). The relics of a relic pack have no names in
+  // the log: those the mission's tables and enemies don't give are the pack's, when the packs held that many.
+  const NOT_THE_MISSIONS = ['elsewhere', 'unknown', 'activity'];
+  function markBought(items, ctx) {
+    const b = ctx.bought;
+    if (!b) return;
+    for (const i of items) {
+      const n = i.verdict === 'owed' || i.verdict === 'currency' ? 0 : b.items.get(PantheonCodex.idOf(i.key.slice(i.key.indexOf('|') + 1)));
+      if (!n) continue;
+      // The count is the least it can be: with no other place for the rest, all of it was bought.
+      i.boughtCount = NOT_THE_MISSIONS.includes(i.verdict) ? i.change : Math.min(n, i.change);
+      if (i.boughtCount === i.change) { i.verdict = 'bought'; i.where = 'bought'; i.rotation = null; }
+    }
+    if (!b.cards) return;
+    // (A relic on no table at all, a vaulted one, is classed as a pickup above: every MiscItems gain is.)
+    const relics = items.filter(i => { const info = (i.verdict === 'pickup' || NOT_THE_MISSIONS.includes(i.verdict)) && ctx.nameOf ? ctx.nameOf(i.key) : null; return info && info.category === 'Relic'; });
+    if (relics.reduce((n, i) => n + i.change, 0) > b.cards) return;
+    for (const i of relics) { i.boughtCount = i.change; i.verdict = 'bought'; i.where = 'bought in a relic pack'; }
+  }
+
   // Every audited window of the ledger: a 'full' mission alone, each shared window once.
   function windowsOf(missions) {
     const out = [], seen = new Map();
     for (const m of missions || []) {
-      if (m.confidence === 'full') out.push({ missions: [m], changes: m.changes || {}, key: m.id });
+      if (m.confidence === 'full') out.push({ missions: [m], changes: m.changes || {}, key: m.id, snapshots: m.snapshots });
       else if (m.confidence === 'shared-window' && m.snapshots) {
         const k = m.snapshots.before + '|' + m.snapshots.after;
-        if (!seen.has(k)) { const w = { missions: [], changes: m.changes || {}, key: k }; seen.set(k, w); out.push(w); }
+        if (!seen.has(k)) { const w = { missions: [], changes: m.changes || {}, key: k, snapshots: m.snapshots }; seen.set(k, w); out.push(w); }
         seen.get(k).missions.push(m);
       }
     }
@@ -273,12 +322,12 @@
   }
 
   // Over the whole (filtered) ledger: explained share per mission type and the unexplained gains grouped.
-  function auditLedger(index, missions, nameOf, nodeOf) {
+  function auditLedger(index, missions, nameOf, nodeOf, purchases) {
     const byType = new Map(), unexplained = new Map(), unnamed = new Map();
     let explained = 0, considered = 0, low = 0, noTable = 0, windows = 0, spMismatch = 0;
     const inv = invasionLedger(missions);
     for (const w of windowsOf(missions)) {
-      const a = auditWindow(index, { missions: w.missions, changes: w.changes, nameOf, nodeOf, owed: inv.byWindow.get(w.key) });
+      const a = auditWindow(index, { missions: w.missions, changes: w.changes, nameOf, nodeOf, owed: inv.byWindow.get(w.key), bought: boughtIn(w.snapshots, purchases) });
       windows++; explained += a.explained; considered += a.considered;
       if (a.low) low++; if (a.noTable) noTable++; if (a.steelPathMismatch) spMismatch++;
       const type = w.missions.length === 1 ? (w.missions[0].missionType || 'unknown') : 'shared window';
@@ -311,15 +360,17 @@
   // from. R146 4a: in a quest, invasion, Lich/Sister, Railjack, junction or event mission such a gain is 'kind'
   // instead and stays in the rewards (see missionKind). calls (optional): { '<window key>|<inventory key>': 'mission' | 'elsewhere' } (the window key is
   // windowsOf's: a mission's id, or "before|after" for a shared window). A call wins over the tables, both ways.
+  // purchases (optional, 2026-12-26): what was bought from vendors (boughtIn); such a gain is moved out as bought, and the
+  // player isn't asked about it.
   // Returns new mission objects (the input is not changed): changes without the gains moved out or unclear,
-  // notFromMission [{ key, name, change, where, called }], unclear [{ key, name, change }], windowKey, and
+  // notFromMission [{ key, name, change, where, called, bought }], unclear [{ key, name, change }], windowKey, and
   // changesAsRead (the changes as the snapshots gave them). Missions sharing a window share one result.
-  function moveOutElsewhere(index, missions, nameOf, nodeOf, calls) {
+  function moveOutElsewhere(index, missions, nameOf, nodeOf, calls, purchases) {
     const byMission = new Map();
     const callOf = (w, key) => (calls && calls[w.key + '|' + key]) || null;
     const inv = invasionLedger(missions);
     for (const w of windowsOf(missions)) {
-      const a = auditWindow(index, { missions: w.missions, changes: w.changes, nameOf, nodeOf, owed: inv.byWindow.get(w.key) });
+      const a = auditWindow(index, { missions: w.missions, changes: w.changes, nameOf, nodeOf, owed: inv.byWindow.get(w.key), bought: boughtIn(w.snapshots, purchases) });
       const moved = [], unclear = [];
       for (const i of a.items) {
         const call = callOf(w, i.key), item = { key: i.key, name: i.name, change: i.change };
@@ -327,15 +378,16 @@
         if (call === 'elsewhere') moved.push(Object.assign(item, { where: i.where, called: true }));
         else if (i.verdict === 'elsewhere') moved.push(Object.assign(item, { where: i.where, called: false }));
         else if (i.verdict === 'owed') moved.push(Object.assign(item, { change: Math.min(i.change, i.owedCount || i.change), where: i.where, called: false, invasion: true }));
+        else if (i.boughtCount) moved.push(Object.assign(item, { change: i.boughtCount, where: i.where === 'bought in a relic pack' ? i.where : 'bought', called: false, bought: true }));
         else if (i.verdict === 'unknown') unclear.push(item);
       }
       const marked = a.items.some(i => callOf(w, i.key));
       if (!moved.length && !unclear.length && !marked) continue;
       const changes = Object.assign({}, w.changes);
       for (const i of moved.concat(unclear)) {
-        // An invasion reward that came with more of the same item (also dropped): only the reward's count leaves.
+        // An invasion reward or a purchase that came with more of the same item (also dropped): only its count leaves.
         const p = changes[i.key], gain = p ? (Number(p[1]) || 0) - (p[0] != null ? Number(p[0]) : 0) : 0;
-        if (i.invasion && p && gain > i.change) changes[i.key] = [p[0], (Number(p[1]) || 0) - i.change]; else delete changes[i.key];
+        if ((i.invasion || i.bought) && p && gain > i.change) changes[i.key] = [p[0], (Number(p[1]) || 0) - i.change]; else delete changes[i.key];
       }
       const r = { changes, notFromMission: moved, unclear, noTable: a.noTable, windowKey: w.key,
         calledMission: a.items.filter(i => callOf(w, i.key) === 'mission').map(i => ({ key: i.key, name: i.name, change: i.change })) };
@@ -447,7 +499,7 @@
     return { deTables: index.titles.missionRewards.length, communityTables, missing };
   }
 
-  const api = { buildDeIndex, tablesFor, missionKind, fixedItemsOf, invasionLedger, INVASION_RUNS, auditWindow, windowsOf, auditLedger, moveOutElsewhere, diffDropTables, dropChangesFor, dropChangeText, compareWithCommunity, splitName, tableName, norm, ENEMY_SECTIONS, SECTION_LABEL };
+  const api = { buildDeIndex, tablesFor, missionKind, fixedItemsOf, invasionLedger, INVASION_RUNS, boughtIn, auditWindow, windowsOf, auditLedger, moveOutElsewhere, diffDropTables, dropChangesFor, dropChangeText, compareWithCommunity, splitName, tableName, norm, ENEMY_SECTIONS, SECTION_LABEL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAudit = api;
 })(typeof window !== 'undefined' ? window : globalThis);

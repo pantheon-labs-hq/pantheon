@@ -62,11 +62,11 @@ function muninnYouPanel() {
   if (s.style && (s.style.frames.length || s.style.weapons.length)) {
     const list = (rows, unit) => el('ol', {}, ...rows.map(r => el('li', {}, r.name + (unit === 'h' ? ' — ' + n(r.hours) + ' h' : unit === 'k' ? ' — ' + n(r.kills) + ' kills' : ' — ' + n(r.used) + ' uses'))));
     const kids = [];
-    if (s.style.frames.length) kids.push(el('p', {}, el('strong', {}, 'Warframes')), list(s.style.frames, 'h'));
-    if (s.style.weapons.length) kids.push(el('p', {}, el('strong', {}, 'Weapons')), list(s.style.weapons, 'h'));
-    if (s.style.enemies.length) kids.push(el('p', {}, el('strong', {}, 'Most killed')), list(s.style.enemies, 'k'));
-    if (s.style.abilities.length) kids.push(el('p', {}, el('strong', {}, 'Abilities')), list(s.style.abilities, 'u'));
-    parts.push(part('How you play', kids));
+    if (s.style.frames.length) kids.push(el('div', {}, el('strong', {}, 'Warframes'), list(s.style.frames, 'h')));
+    if (s.style.weapons.length) kids.push(el('div', {}, el('strong', {}, 'Weapons'), list(s.style.weapons, 'h')));
+    if (s.style.enemies.length) kids.push(el('div', {}, el('strong', {}, 'Most killed'), list(s.style.enemies, 'k')));
+    if (s.style.abilities.length) kids.push(el('div', {}, el('strong', {}, 'Abilities'), list(s.style.abilities, 'u')));
+    parts.push(part('How you play', [el('div', { class: 'you-lists' }, ...kids)]));
   } else parts.push(part('How you play', [el('p', { class: 'dim' }, 'From DE’s numbers per weapon and enemy, kept from the next time its profile is read.')]));
   const weeks = (s.overTime || []).filter(w => w.missions != null);
   if (weeks.length && typeof PantheonCharts !== 'undefined') parts.push(part('The last weeks', [PantheonCharts.bars(weeks.map(w => ({ label: 'Week to ' + PantheonFormat.when(w.to, { month: 'short', day: 'numeric' }), value: w.missions,

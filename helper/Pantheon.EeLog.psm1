@@ -55,6 +55,8 @@
 # Override: PANTHEON_EELOG (a log file path, for tests).
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # Read/Write-PantheonJsonFile, accounts
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.LineKinds.psm1') -Force   # (2026-12-18, update readiness 2) the kinds of line counted after each read
 Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Save-PantheonMissionLedgerText)
@@ -68,21 +70,31 @@ $script:EeMaxBytes = 256MB
 $script:EeInfoStartRx = [regex]'\G[^\r\n]*\r?\n\s*info=\{'
 
 # Every EE.log line the parser uses, one alternative per kind of line (shared with the evidence extract, layer 4).
-$script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
+# (parser 31) "!" before the time: the game writes about one line in 150 so, of any kind (Silica's extraction among them).
+$script:EeLineRx = '(?m)^\s*!?(\d+\.\d+)\s(?:' +
         '.*?(?<level>/Lotus/Levels/[^\s(]+)\(\d+\) finished loading resources' +
         '|.*?Client finished loading (?<level>/Lotus/Levels/\S+?\.lp)\. ' +
         '|.*?Mission name: (?<mname>.+?) \((?<planet>[^)\r\n]+)\)(?: - (?<msuffix>[^\r\n]+?))?\s*$' +
         '|.*?(?:Host loading|(?<client>Client loaded)) \{[^}\r\n]*"name":"(?<host>[^"]+)"(?:[^}\r\n]*"quest":"(?<quest>[^"\r\n]*)")?' +
         '|.*?EidolonMP\.lua: (?:Host|(?<plainsclient>Client)) (?<plains>entering plains) with MissionInfo' +
+        # (2026-12-25) A Railjack mission's own settings, once its ship is in the warp tunnel (seen on The Kuva Wytch).
+        '|.*?StreamMission\.lua: Host (?<plains>streaming) \{[^\r\n]*\} with MissionInfo' +
         '|.*?Cached mission name=(?<cname>.+?) \((?<cplanet>[^)\r\n]+)\)(?: - (?<csuffix>[^\r\n(]+?))? \((?<cnode>[A-Za-z][A-Za-z0-9_]*)\)\s*$' +
         '|.*?Client joining mission in-progress: \{[^}\r\n]*"name":"(?<joinnode>[^"]+)"' +
         '|.*?for mission (?<mtype>MT_\w+) with location (?<loc>\S+)' +
         '|.*?HMSG_JOIN:.*?location=(?<hub>\S+)' +
         '|.*?Init town game rules - hub level name: (?<town>\S+)' +
         '|.*?changing state from \w+ to (?<state>SS_\w+)' +
+        # (parser 29) An Archimedea mission's place in its run of three, 0 for the first (written by the host's game).
+        '|.*?(?<cqk>Lab|Hex)Conquest\.lua: Host - Setting Netvar CurrentMissionCount: (?<cqn>\d+)' +
         '|.*?(?<inv>OnInventoryResults)' +
         '|.*?Subscribing for /Lotus/Interface/(?<iface>[A-Za-z0-9_/]+)\.swf' +
         '|.*?EndOfMatch\.lua: Mission (?<outcome>Succeeded|Failed|Aborted)' +
+        # (parser 27) The game saves the mission: within 5 s of a real "Mission Succeeded" (62 of 62), never after one the menu's
+        # progress screen writes.
+        '|.*?EndOfMatch\.lua: (?<saved>DbUpdateComplete)' +
+        # (parser 31) The squad's host left and the game carries on with another: the mission's level is loaded once more.
+        '|.*?(?<migr>InitializeHostMigration)' +
         '|.*?TopMenu\.lua: Abort: (?<abort>[^\r\n]*)' +
         '|.*?NotifyTagMultiple\(MISSION_REWARD_CREDITS\): (?<credits>\d+)' +
         '|.*?SyndicateXP base for mission: (?<synd>\d+)' +
@@ -99,6 +111,13 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         # (s58, plan 40 phase 2) the end and its parts: rewards committed, extraction, and fallbacks for type and name.
         '|.*?EndOfMatch\.lua: GiveMissionRewards\. success=(?<given>true|false)' +
         '|.*?EOM: (?<extract>All players extracting)' +
+        # (parser 24, from kept logs) The other way out: on Fornax's roads and the Zariman the player walks out of
+        # the mission into the hub, and no "All players extracting" comes. The level streams the hub's layer 0 in and
+        # writes where the player stands: "EidolonMP.lua: EIDOLONMP: Start streaming to layer 0, player position:
+        # Vector(-40, -1, -3)" (29 of 29, 3 to 76 s before the result; another layer: gone back in). And the intro film's
+        # end on a host, 1.5 to 15 s after SS_STARTED: from then on the player can move.
+        '|.*?EIDOLONMP: Start streaming to layer (?<layer>\d+), player position: Vector\((?<layerpos>[^)\r\n]*)\)' +
+        '|.*?(?<filmend>Cinematic cleared)' +
         '|.*?OnStateStarted, mission type=(?<smtype>MT_\w+)' +
         '|.*?MissionIntro\.lua: MissionName: (?<intro>[^\r\n]+?)\s*$' +
         # (s58, plan 40, the owner's evening runs 2026-12-07) Endless rewards, written by the mode's own script as
@@ -126,18 +145,28 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         # (s59, plan 43) The Descendia: one line each time a checkpoint is claimed, "CommitInventoryCheckpointToDB(1, 6, 0)"
         # (the floor claimed, as AlecaFrame's next copy confirmed in DescentRewards' FloorClaimed).
         '|.*?CommitInventoryCheckpointToDB\((?<cpa>\d+), *(?<cpfloor>\d+), *(?<cpc>\d+)\)' +
+        # (2026-12-25) A Nightwave act finished: the game's line for a finished challenge, with the act's own key at its end
+        # ("NotifyWorldStateChallengeCompleted for ... /SeasonDailyPlayEmote"). Read after the loop.
+        '|.*?NotifyWorldStateChallengeCompleted for [^\r\n]*?/(?<nwact>Season[A-Za-z0-9_]+)(?![A-Za-z0-9_/])' +
         # (s59) Buying from a vendor: the conversation option that opened the shop ("Conversation option selected:
         # /Lotus/Language/CircleOfHell/BrowseCosmetics"), the shop screen, the item the purchase window shows
         # ("ThemedDetailedPurchaseDialog.lua: PopulateInfo-><store item>"), the confirmation ("PurchaseInProgress") and
         # the game's purchased screen ("Created /Lotus/Interface/PurchaseCelebration.swf"). Seen 2026-12-09; read after the loop.
         '|.*?Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))' +
         '|.*?Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf' +
-        '|.*?PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/(?:Types/)?StoreItems/[A-Za-z0-9_/]+)' +
-        '|.*?Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?<pcur>[^\r\n?]{1,40}?) x (?<pamt>[0-9,]{1,9})\?' +
+        # (parser 32) the Market's window (2 and more: open) and a shop's own
+        '|.*?ItemBrowsing\.lua: DBG: HudVis (?<vmark>\d+)' +
+        '|.*?GenericVendor\.lua: DBG: HudVis (?<vgen>\d+)' +
+        '|.*?PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/[A-Za-z0-9_/]+)' +
+        '|.*?Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?:(?<pcur>[^\r\n?]{1,40}?) x |(?<picon>[^ -~\r\n?]{1,3}))(?<pamt>[0-9,]{1,9})\?' +
         '|.*?description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)' +
-        '|.*?Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards)\.swf' +
+        '|.*?Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf' +
         # the shop's list loading names the shop: "Resloader 0x... (/Lotus/Syndicates/SteelMeridianManifest) starting"
         '|.*?Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting' +
+        # (2026-12-25) The vendor who speaks as the shop opens ("EventVendor.lua: Queuing new transmission:
+        # DPeelyPixOpenStore0350Kaya", "DHunhowOpenWares0310Hunhow"): the letters after the line's number.
+        # (parser 28) Baro Ki'Teer greets by his own script ("VoidTrader.lua: Queuing new transmission: DGreetPoorBaro").
+        '|.*?(?:EventVendor\.lua: Queuing new transmission: \w*\d|VoidTrader\.lua: Queuing new transmission: \w*?(?=Baro\s*$))(?<vwho>[A-Z][A-Za-z]{2,30})(?=\s*$)' +
         # (s59) The Dark Refractory's Recall missions (MT_TAU_WAR), as the game's mission script writes them (seen
         # 2026-12-09 in a Recall): the script starting ("TauBattleMission.lua: MasterInit!"), its
         # states ("ModeState = TIMER_START (TauMission)", SELECT_OBJECTIVE, DEFEAT_PRIME, TIMER_EXPIRED, FINALE,
@@ -159,11 +188,11 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         '|.*?OnAgentCreated /Npc/(?<tauprime>[A-Za-z]+Prime)(?<tauprimek>TMW|Boss)Agent\d+' +
         # (2026-12-12) Every other creature a mission makes, by type ("OnAgentCreated /Npc/HMTauDaxArcherAgent45 Live 30
         # ..."): the mission's enemies (companions and mounts too), counted per type. The host's log has all of them.
-        '|.*?OnAgentCreated /Npc/(?<agent>[A-Za-z_]+?)(?:Agent(?<agentv>[A-Z])?)?\d*\s' +
+        '|.*?OnAgentCreated /Npc/(?<agent>[A-Za-z_][A-Za-z0-9_]*?)(?:Agent(?<agentv>[A-Z])?)?\d*\s' +
         # (parser 20) A Defense mission's wave script names each creature it queues, with its level ("WaveDefend.lua: Next
         # spawn (enemy #51, attempt #1, spawnTable[51]): L131 Elite Lancer EXIMUS"; the creature is made right after); a
         # converted Lich or Sister ("SetupNemesis.lua: ally encounter" after its creature); Kuva siphons in a Kuva Survival.
-        '|.*?WaveDefend\.lua: Next spawn \([^)\r\n]*\): L(?<nslv>\d+) (?<nsname>[^\r\n]+?)(?<nsex> EXIMUS)?[ \t\r]*$' +
+        '|.*?WaveDefend\.lua: Next spawn \(enemy #(?<nsno>\d+)[^)\r\n]*\): L(?<nslv>\d+) (?<nsname>[^\r\n]+?)(?<nsex> EXIMUS)?[ \t\r]*$' +
         '|.*?SetupNemesis\.lua: (?<nemally>ally encounter)' +
         '|.*?Survival: Kuva: Extractor (?<siphon>setup started|defense completed|destroyed)' +
         # (s59) Bounties (seen 2026-12-09 in a Fortuna bounty): the job chosen at the board ("Active jobId set to
@@ -213,7 +242,7 @@ $script:EeScanLines = New-Object System.Collections.Hashtable   # word -> where 
 
 function Get-PantheonEeRules {
     # A line pattern taken apart: @{ head; alts; tail; altWords; words; gap; rx }, or $null when it cannot be (it is
-    # then tried on every line). The pattern must begin "(?m)^\s*(\d+\.\d+)" (or "(?ms)") and go on with either one rule,
+    # then tried on every line). The pattern must begin "(?m)^\s*(\d+\.\d+)" (or "(?ms)"; "!?" may stand before the time) and go on with either one rule,
     # or steps that end in "(?:rule|rule|...)". head + the rules joined by "|" + tail is the pattern again, letter for
     # letter.
     #   words     the fixed texts searched for; altWords[n] says which of them rule n needs (one of them, at least)
@@ -228,7 +257,7 @@ function Get-PantheonEeRules {
     if ($script:EeRules.ContainsKey($Pattern)) { return $script:EeRules[$Pattern] }
     $rules = $null
     try {
-        $start = [regex]::Match($Pattern, '^\(\?(m|ms|sm)\)\^\\s\*\(\\d\+\\\.\\d\+\)')
+        $start = [regex]::Match($Pattern, '^\(\?(m|ms|sm)\)\^\\s\*(?:!\?)?\(\\d\+\\\.\\d\+\)')
         if (-not $start.Success) { throw 'not a line pattern' }
         $dotAll = $start.Groups[1].Value.Contains('s')   # "." then stands for a line feed too
         $rest = $Pattern.Substring($start.Length)
@@ -436,8 +465,11 @@ function Get-PantheonEeWordLines {
 # where it was read, cannot be decoded in parts, or the parser changed.
 $script:EeLogKept = $null   # @{ path; bytes (read up to the last line feed); head; tail (the bytes there); text; cut (characters up to the last line feed); version }
 $script:EeLogScan = $null   # @{ text; settled (where its whole lines end); lines (word -> line starts); matches (pattern -> what was found up to a cut); base (the same of the reading before) }
+$script:EeLastRead = $null   # (2026-12-27) the last reading that went well: how far it came and what it told (Test-PantheonEeLogNothingNew)
+$script:EeKindsTo = $null    # (2026-12-27) how far the log was looked at since, with nothing new in it
 $script:EeParseKept = $null   # (2026-12-18, step 2) the parse's state where the last reading stopped (ConvertFrom-PantheonEeLog)
 $script:EeParseStats = @{ resumed = 0; whole = 0 }; $script:EeParseLast = ''; $script:EeParseWhy = ''; $script:EeCopyFast = $null; $script:EeCopyFail = ''
+$script:EeLogBytes = [long]0   # (2026-12-25) the log's size at the last reading
 $script:EeLogScanId = 0   # (2026-12-18, step 2) each text read gets a number: a parse kept from one text is resumed only on the text read after it
 $script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0; again = 0; kindsKept = 0; kindsRead = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed, searches answered from the reading's own (2026-12-19)
 $script:EeReach = [System.Collections.Hashtable]::new()
@@ -456,7 +488,7 @@ function Get-PantheonEeReach {
     if ($script:EeReach.ContainsKey($Pattern)) { return $script:EeReach[$Pattern] }
     $reach = $null
     try {
-        $start = [regex]::Match($Pattern, '^\(\?(m|ms|sm)\)\^\\s\*\(\\d\+\\\.\\d\+\)')
+        $start = [regex]::Match($Pattern, '^\(\?(m|ms|sm)\)\^\\s\*(?:!\?)?\(\\d\+\\\.\\d\+\)')
         if (-not $start.Success) { throw 'not a line pattern' }
         $dotAll = $start.Groups[1].Value.Contains('s')
         $toks = @($script:EeRuleStepRx.Matches($Pattern.Substring($start.Length)) | ForEach-Object { $_.Value })
@@ -826,33 +858,19 @@ function Get-PantheonEeJsonBlockEnd {
     return $j
 }
 
-function ConvertFrom-PantheonEeValue {
-    param([string]$Value)
-    return (ConvertFrom-PantheonEeValueText $Value)
-}
-# (2026-12-18, the session-records rework) The same, as a static step that costs no PowerShell call (a call is about
-# 30 KB made; a settings block has a value on most of its lines): a whole number, a decimal, true or false, else the
-# text. A number too large for a whole number stays text, as it did when the conversion failed in the call.
+# (2026-12-18, the session-records rework) A settings value is read where it stands, with no PowerShell call (a call is
+# about 30 KB made; a settings block has a value on most of its lines): a whole number, a decimal, true or false, else
+# the text. A number too large for a whole number stays text.
 $script:EeIntRx = New-Object regex '^-?\d+$', 'IgnoreCase'
 $script:EeDecRx = New-Object regex '^-?\d+\.\d+$', 'IgnoreCase'
 $script:EeInv = [Globalization.CultureInfo]::InvariantCulture
-function ConvertFrom-PantheonEeValueText {
-    param([string]$Value)
-    $v = $Value.Trim().TrimEnd(',').Trim()
-    if ($script:EeIntRx.IsMatch($v)) { $n = [long]0; if ([long]::TryParse($v, [Globalization.NumberStyles]::Integer, $script:EeInv, [ref]$n)) { return $n } }
-    elseif ($script:EeDecRx.IsMatch($v)) { $d = [double]0; if ([double]::TryParse($v, [Globalization.NumberStyles]'Float, AllowThousands', $script:EeInv, [ref]$d)) { return $d } }
-    if ($v -eq 'true') { return $true }
-    if ($v -eq 'false') { return $false }
-    return $v
-}
-
 # (parser 23, 2026-12-18) A squad member's settings after "Client loaded {...} with MissionInfo:" are a JSON object
 # ("{", then "    "missionType" : "MT_MOBILE_DEFENSE",", ..., "}"), not the host's "info={ ... }" (seen on the
 # owner's log: a Steel Path mission he joined). Read as JSON and written back in the host's form with only the keys
 # the parser uses, so the reader and the evidence extract take it as they take a host's (and nothing else of it,
 # such as a key's owner id, is kept). '' when the line is not followed by such an object.
 $script:EeJsonInfoStartRx = [regex]'\G[^\r\n]*with MissionInfo:[ \t]*\r?\n\{[ \t]*\r?\n'
-$script:EeJsonInfoKeys = @('missionType', 'faction', 'gameRules', 'difficulty', 'location', 'levelOverride', 'minEnemyLevel', 'maxEnemyLevel', 'maxWaveNum', 'tier', 'nightmare', 'levelAuras', 'invasionId', 'alertId', 'alertTag', 'enemySpec', 'extraEnemySpec', 'vipAgent')
+$script:EeJsonInfoKeys = @('missionType', 'faction', 'gameRules', 'difficulty', 'location', 'levelOverride', 'minEnemyLevel', 'maxEnemyLevel', 'maxWaveNum', 'tier', 'nightmare', 'levelAuras', 'invasionId', 'alertId', 'alertTag', 'enemySpec', 'extraEnemySpec', 'vipAgent', 'goalTag', 'sortieId', 'sortieTag')
 function ConvertFrom-PantheonEeJsonInfo {
     param([string]$Text, [int]$From)
     $s = $script:EeJsonInfoStartRx.Match($Text, $From)
@@ -953,16 +971,20 @@ function Get-PantheonEeInfoBlock {
         $ln = $raw.Trim()
         if (-not $ln) { continue }
         if ($ln -match '^([A-Za-z0-9_]+)=\{$') { $child = [ordered]@{ keys = [ordered]@{}; items = [System.Collections.ArrayList]::new() }; $node.keys[$Matches[1]] = $child; $stack.Push($node); $names.Push($Matches[1]); $node = $child; continue }
+        # (parser 34) A list's own blocks have no name: "countedItems={", then "{ ItemCount=1 ItemType=... }," for each
+        # item. Read into the list's block they overwrote one another, and an alert's reward kept its first item only.
+        if ($ln -eq '{') { $child = [ordered]@{ keys = [ordered]@{}; items = [System.Collections.ArrayList]::new() }; $stack.Push($node); $names.Push(''); $node = $child; continue }
         if ($ln -match '^\},?$') {
             if ($stack.Count) {
                 $parent = $stack.Pop(); $nm = $names.Pop()
-                if ($node.keys.Count -eq 0) { $c = $node.items.Count; $parent.keys[$nm] = $(if ($c -eq 0) { $null } elseif ($c -eq 1) { $node.items[0] } else { $node.items.ToArray() }) }
+                if (-not $nm) { [void]$parent.items.Add($(if ($node.keys.Count) { $node.keys } else { $node.items.ToArray() })) }
+                elseif ($node.keys.Count -eq 0) { $c = $node.items.Count; $parent.keys[$nm] = $(if ($c -eq 0) { $null } elseif ($c -eq 1) { $node.items[0] } else { $node.items.ToArray() }) }
                 else { $parent.keys[$nm] = $node.keys }
                 $node = $parent
             }
             continue
         }
-        # The value, read in place (ConvertFrom-PantheonEeValue's steps): no call for each line.
+        # The value, read in place: no call for each line.
         $vk = $null; $raw = $ln
         if ($ln -match '^([A-Za-z0-9_]+)=(.*)$') { $vk = $Matches[1]; $raw = $Matches[2] }
         $v = $raw.Trim().TrimEnd(',').Trim(); $val = $v
@@ -974,7 +996,8 @@ function Get-PantheonEeInfoBlock {
     # blocks the text left open: closed here, the innermost first
     while ($stack.Count) {
         $parent = $stack.Pop(); $nm = $names.Pop()
-        if ($node.keys.Count -eq 0) { $c = $node.items.Count; $parent.keys[$nm] = $(if ($c -eq 0) { $null } elseif ($c -eq 1) { $node.items[0] } else { $node.items.ToArray() }) }
+        if (-not $nm) { [void]$parent.items.Add($(if ($node.keys.Count) { $node.keys } else { $node.items.ToArray() })) }
+        elseif ($node.keys.Count -eq 0) { $c = $node.items.Count; $parent.keys[$nm] = $(if ($c -eq 0) { $null } elseif ($c -eq 1) { $node.items[0] } else { $node.items.ToArray() }) }
         else { $parent.keys[$nm] = $node.keys }
         $node = $parent
     }
@@ -996,13 +1019,13 @@ function ConvertFrom-PantheonEeConquests {
     param([string]$Text, [long]$StartMs, [switch]$EveryLine)
     $out = [System.Collections.ArrayList]::new()
     if (-not $Text) { return @() }
-    $rx = [regex]'(?m)^\s*(\d+\.\d+)\s+Script \[Info\]: ConquestSetup\.lua: Selected weapon buffs for player [^\r\n]*?\(seed:[^)\r\n]*\):\s*([A-Za-z ]*?)\s*$'
-    $chainRx = [regex]'(?m)^\s*\d+\.\d+\s+Script \[Info\]: ConquestSetup\.lua: Mission Chain:\s*\r?\n((?:\t[^\r\n]*\r?\n?)+)'
+    $rx = $script:EeConquestRx
+    $chainRx = [regex]'(?m)^\s*!?\d+\.\d+\s+Script \[Info\]: ConquestSetup\.lua: Mission Chain:\s*\r?\n((?:\t[^\r\n]*\r?\n?)+)'
     $ids = { param([string]$s) @(($s -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^/Lotus/[A-Za-z0-9_/]+$' } | ForEach-Object { $_ -replace '^/Lotus/StoreItems/', '/Lotus/' }) }
-    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx.ToString() -EveryLine:$EveryLine)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx -EveryLine:$EveryLine)) {
         $c = $chainRx.Match($Text, $m.Index + $m.Length)
         # The chain follows within a few lines (Temporal writes its faction swaps first).
-        if (-not $c.Success -or ($c.Index - ($m.Index + $m.Length)) -gt 2000) { continue }
+        if (-not $c.Success -or ($c.Index - ($m.Index + $m.Length)) -gt $script:EeConquestReach) { continue }
         $rec = [ordered]@{ at = ($StartMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)); kind = $null
             buffs = @($m.Groups[2].Value -split '\s+' | Where-Object { $_ -match '^[A-Za-z]+$' }); suits = @(); pistols = @(); longGuns = @(); melee = @(); missions = @(); variables = @() }
         $missions = [System.Collections.ArrayList]::new()
@@ -1068,12 +1091,118 @@ function Read-PantheonEeBytes {
     return , $buf
 }
 
+# (2026-12-25, the reader's memory) The patterns of the other readers of a log beside $script:EeLineRx and EeTradeRx, in one
+# place: the lines a reading keeps are told from them (Get-PantheonEeLinePicker).
+$script:EeConquestRx = '(?m)^\s*!?(\d+\.\d+)\s+Script \[Info\]: ConquestSetup\.lua: Selected weapon buffs for player [^\r\n]*?\(seed:[^)\r\n]*\):\s*([A-Za-z ]*?)\s*$'
+$script:EeConquestReach = 2000   # characters from a setup's first line within which its chain is looked for
+$script:EeCheckpointRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?CommitInventoryCheckpointToDB\((\d+), *(\d+), *(\d+)\)'
+$script:EeActRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?NotifyWorldStateChallengeCompleted for [^\r\n]*?/(Season[A-Za-z0-9_]+)(?![A-Za-z0-9_/])'   # (the key, not the folder Seasons before it)
+$script:EeTauRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:TauBattleMission\.lua: (?<tauinit>MasterInit)!|TauBattleMission\.lua: ModeState = (?<taustate>[A-Z_]+) \(TauMission\)|TauBattleMission\.lua: Objective started: (?<tauobj>/[A-Za-z0-9_/]+)|TauBattleMission\.lua: (?<taudone>Objective Complete)|TauBattleMission\.lua: NetVar FocusUpgradesRewarded set to (?<taufocus>\d+)|TauBattleMission\.lua: Added focus upgrade (?<tauupg>/Lotus/Upgrades/Tau/[A-Za-z0-9_]+) to |TauBattleMissionFinale, selected boss battle tag: (?<taufin>[A-Za-z0-9_]+)|(?<tauarenas>[A-Za-z]+)ArenaScript\.lua: New Arena State: +(?<tauarena>[A-Z0-9][A-Z0-9 ]*[A-Z0-9])|OnAgentCreated /Npc/(?<tauprime>[A-Za-z]+Prime)(?<tauprimek>TMW|Boss)Agent\d+)'
+$script:EeJobRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:Active jobId set to (?<jobid>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+)|EidolonMissions\.lua - Starting job (?<jobname>[^\r\n]+?)\s*$|EidolonMissions\.lua -- (?<jobstage>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+) Job primed|ENCMGR: Encounter (?<jobenc>/Lotus/Types/Gameplay/[A-Za-z0-9_/]*Dynamic[A-Za-z0-9_]*) started at [^\r\n]*parent hint|ENCMGR: PrimedMission status change on hint \S+ to status (?<jobst>ES_[A-Z_]+)|QualifiedForBountyBonus = (?<jobbonus>true|false)|SyndicateXP base for mission: (?<synd>\d+)|EndOfMatch\.lua: Mission (?<outcome>Succeeded|Failed|Aborted))'
+$script:EePurchaseRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))|Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf|ItemBrowsing\.lua: DBG: HudVis (?<vmark>\d+)|GenericVendor\.lua: DBG: HudVis (?<vgen>\d+)|PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/[A-Za-z0-9_/]+)|Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?:(?<pcur>[^\r\n?]{1,40}?) x |(?<picon>[^ -~\r\n?]{1,3}))(?<pamt>[0-9,]{1,9})\?|description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)|Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf|Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting|(?:EventVendor\.lua: Queuing new transmission: \w*\d|VoidTrader\.lua: Queuing new transmission: \w*?(?=Baro\s*$))(?<vwho>[A-Z][A-Za-z]{2,30})(?=\s*$))'
+$script:EeTradeOutWords = @('The trade was successful', 'The trade failed', 'The trade was cancelled', 'The trade was canceled', 'accept this trade?')
+
+# (2026-12-25, the reader's memory) Which lines of the log a reading keeps. A reading took the whole log as text: on a
+# made-up 40 MB evening log 80 MB, kept between readings and made again, whole, at each of them, which was most of what
+# the helper's memory grew by between collections. The readers use few of the lines, so the log's bytes are now read a
+# piece at a time and only these lines become text (helper/PantheonLogLines.cs says which, and why leaving the others out
+# changes nothing the readers find). The words are the ones each pattern needs on its line (Get-PantheonEeRules, which
+# Get-PantheonEeMatches searches by) and the few the readers look for by themselves. $null, and the whole log is read as
+# before, when the step cannot be compiled, a pattern has no word, a word is not plain text, or a match could read on
+# over lines in a way the step does not allow for (Get-PantheonEeReach: only a quoted text may; a trade's question holds
+# its lines together itself, see EeTradeRx).
+$script:EePickLines = $true    # $false: every reading takes the whole log (the test suite compares the two)
+$script:EeLinePicker = $null; $script:EeLinePickerWhy = ''; $script:EeLinePickerTried = $false
+$script:EeLinePatterns = @()
+# (2026-12-27, memory in play) Words that stand on many lines no pattern takes: the game loads something, or makes a screen.
+# On the ship they were most of the lines with a word. Every pattern with one of them reads its own line only.
+$script:EeCommonWords = @('Resloader 0x', 'Created /Lotus/Interface/')
+
+function Get-PantheonEeLinePicker {
+    if (-not $script:EePickLines) { return $null }
+    if ($script:EeLinePickerTried) { return $script:EeLinePicker }
+    $script:EeLinePickerTried = $true
+    try {
+        $patterns = @($script:EeLineRx, $script:EeTradeRx, $script:EeConquestRx, $script:EeCheckpointRx, $script:EeActRx, $script:EeTauRx, $script:EeJobRx, $script:EePurchaseRx)
+        $words = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($p in $patterns) {
+            $rules = Get-PantheonEeRules -Pattern $p
+            if (-not $rules) { throw 'a pattern without words' }
+            foreach ($w in $rules.words) { [void]$words.Add([string]$w) }
+            if ($p -ceq $script:EeTradeRx) { continue }
+            $reach = Get-PantheonEeReach -Pattern $p
+            if (-not $reach) { throw 'a pattern whose reach is not known' }
+            foreach ($x in @($reach.stops)) { if ($x -cne '"') { throw 'a pattern that reads on over lines' } }
+        }
+        # what the readers look for without a line pattern: the log's start and build, the login, the hubs' names, a trade's outcome, a setup's chain
+        foreach ($w in @('Current time: ', 'Build Label: ', 'Logged in ', 'Cached mission name=', 'ConquestSetup.lua: Mission Chain:') + $script:EeTradeOutWords) { [void]$words.Add($w) }
+        foreach ($w in $words) { if ($w -cnotmatch '^[\x20-\x7E]{3,}$') { throw 'a word that is not plain text' } }
+        if (-not ('Pantheon.LogLines' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonLogLines.cs'), $script:EeUtf8)) -Language CSharp }
+        # (the hold counts bytes, at most 4 for a character)
+        $script:EeLinePicker = [Pantheon.LogLines]::new([string[]]@($words), 'Selected weapon buffs for player', [long](4 * $script:EeConquestReach + 4096), [string[]]$script:EeCommonWords)
+        $script:EeLinePatterns = $patterns
+    } catch { $script:EeLinePicker = $null; $script:EeLinePickerWhy = $_.Exception.Message }
+    return $script:EeLinePicker
+}
+
+function Test-PantheonEeLogNothingNew {
+    # (2026-12-27, memory in play) Whether the log has only grown by lines no reader uses since the reading -Kept tells of
+    # (Update-PantheonEeLogRead): the session, its extract and everything told from them would come out the same. On the
+    # ship the game writes all the time, and every half minute the whole reading was made again for it, over 100 MB
+    # thrown away each time. Told by the line picker (PantheonLogLines.cs, Used). What the last reading kept is left as it
+    # is, so the next one that finds something reads these lines again, as if this look had not been. $false whenever it
+    # cannot tell, and once the last whole reading is ten minutes old (the session's own time of reading stays near).
+    param($Settings, [string]$Path, $Kept, [long]$NowMs)
+    $k = $script:EeLogKept
+    if (-not $Kept -or -not $k -or -not $k['lines'] -or $k.path -cne $Path -or $k.version -ne $script:EeParserVersion) { return $false }
+    if ($Kept.root -cne [string]$Settings.DataRoot -or $Kept.bytes -ne $k.bytes -or $NowMs -lt $Kept.at -or ($NowMs - $Kept.at) -gt 600000 -or -not [IO.File]::Exists($Kept.file)) { return $false }
+    $picker = Get-PantheonEeLinePicker
+    if (-not $picker) { return $false }
+    try {
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+        try {
+            $len = $fs.Length
+            if ($len -lt $k.bytes -or $len -gt $script:EeMaxBytes) { return $false }
+            if ([Convert]::ToBase64String((Read-PantheonEeBytes -Stream $fs -At 0 -Count $k.head.Length)) -cne [Convert]::ToBase64String($k.head)) { return $false }
+            if ([Convert]::ToBase64String((Read-PantheonEeBytes -Stream $fs -At ($k.bytes - $k.tail.Length) -Count $k.tail.Length)) -cne [Convert]::ToBase64String($k.tail)) { return $false }
+            $r = $picker.Read($fs, [long]$k.bytes, $len, $k.lines)
+            if ($r.Used -ne 0) { return $false }
+            # (a line of the common words alone: used when any pattern takes it)
+            foreach ($l in $r.Maybe) { foreach ($p in $script:EeLinePatterns) { if ([regex]::IsMatch($l, $p)) { return $false } } }
+            # the count of the line kinds goes this far all the same (Update-PantheonEeLineKindsNow)
+            $tl = [int][Math]::Min(4096, $r.Bytes)
+            $script:EeKindsTo = @{ of = [long]$k.bytes; bytes = [long]$r.Bytes; tail = (Read-PantheonEeBytes -Stream $fs -At ($r.Bytes - $tl) -Count $tl) }
+            $script:EeLogBytes = [long]$len
+            return $true
+        } finally { $fs.Dispose() }
+    } catch { return $false }   # the reading itself tells of a log it cannot read
+}
+
+function Test-PantheonEeLinesEnough {
+    # Whether the reading just made of picked lines searched only for patterns the picker knows. $false when a reader
+    # used another (a pattern added and not listed in Get-PantheonEeLinePicker): the lines are then picked no more in
+    # this runspace, and the log is read again whole.
+    $scan = $script:EeLogScan
+    if (-not $scan -or -not $script:EeLogKept -or -not $script:EeLogKept['lines']) { return $true }
+    foreach ($p in @($scan.found.Keys)) {
+        if ($script:EeLinePatterns -ccontains $p) { continue }
+        $script:EeLinePicker = $null; $script:EeLinePickerWhy = 'a pattern not listed'
+        $script:EeLogKept = $null; $script:EeLogScan = $null; $script:EeParseKept = $null
+        return $false
+    }
+    return $true
+}
+
 function Read-PantheonEeLogTextKept {
     # (2026-12-18, incremental reading) EE.log as Read-PantheonEeLogText gives it, the same text, reading from the file
     # only what was added since the last reading of the same log (see $script:EeLogKept). The searches of the text it
     # gives keep what they found before (Get-PantheonEeMatches). $null when missing or unreadable.
-    param([string]$Path)
+    # (2026-12-25) -Lines: only the lines the readers use (Get-PantheonEeLinePicker), as the readings for the session
+    # records take it; the whole text when they cannot be picked. A text kept one way is never gone on from the other way.
+    param([string]$Path, [switch]$Lines)
+    $picker = $(if ($Lines) { Get-PantheonEeLinePicker } else { $null })
     $k = $script:EeLogKept; $script:EeLogKept = $null
+    if ($k -and [bool]$k['lines'] -ne [bool]$picker) { $k = $null }
     $prev = $script:EeLogScan; $script:EeLogScan = $null
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     $text = $null; $same = $false; $keep = $null
@@ -1086,7 +1215,31 @@ function Read-PantheonEeLogTextKept {
                 $same = ([Convert]::ToBase64String((Read-PantheonEeBytes -Stream $fs -At 0 -Count $k.head.Length)) -ceq [Convert]::ToBase64String($k.head)) -and
                     ([Convert]::ToBase64String((Read-PantheonEeBytes -Stream $fs -At ($k.bytes - $k.tail.Length) -Count $k.tail.Length)) -ceq [Convert]::ToBase64String($k.tail))
             }
-            if ($same) {
+            $picked = $null
+            if ($same -and $picker) {
+                # only the lines picked from what was added, put after those kept
+                $r = $picker.Read($fs, [long]$k.bytes, $len, $k.lines)
+                $text = [string]::Concat($(if ($k.text.Length -eq $k.cut) { $k.text } else { $k.text.Substring(0, $k.cut) }), $r.Text)
+                $tl = [int][Math]::Min(4096, $r.Bytes)
+                $keep = @{ bytes = [long]$r.Bytes; head = $k.head; lines = $r.Next; tail = $(if ($r.Bytes -eq $k.bytes) { $k.tail } else { Read-PantheonEeBytes -Stream $fs -At ($r.Bytes - $tl) -Count $tl }) }
+                $script:EeLogStats.part++; $picked = $r
+            } elseif ($picker -and -not $same) {
+                # the first bytes tell UTF-8, with its mark or without, as below; another mark: the whole log, below
+                $h = Read-PantheonEeBytes -Stream $fs -At 0 -Count ([int][Math]::Min(4, $len))
+                $off = $(if ($h.Length -ge 3 -and $h[0] -eq 0xEF -and $h[1] -eq 0xBB -and $h[2] -eq 0xBF) { 3 } else { 0 })
+                $marked = ($h.Length -ge 2 -and (($h[0] -eq 0xFE -and $h[1] -eq 0xFF) -or ($h[0] -eq 0xFF -and $h[1] -eq 0xFE))) -or ($h.Length -ge 4 -and $h[0] -eq 0 -and $h[1] -eq 0 -and $h[2] -eq 0xFE -and $h[3] -eq 0xFF)
+                if (-not $marked) {
+                    $r = $picker.Read($fs, [long]$off, $len, $null)
+                    $text = $r.Text
+                    if ($r.Bytes -gt $off) {
+                        $hl = [int][Math]::Min(4096, $r.Bytes)
+                        $keep = @{ bytes = [long]$r.Bytes; head = (Read-PantheonEeBytes -Stream $fs -At 0 -Count $hl); lines = $r.Next; tail = (Read-PantheonEeBytes -Stream $fs -At ($r.Bytes - $hl) -Count $hl) }
+                    }
+                    $script:EeLogStats.full++; $picked = $r
+                }
+            }
+            if ($picked) {
+            } elseif ($same) {
                 $more = Read-PantheonEeBytes -Stream $fs -At $k.bytes -Count ([int]($len - $k.bytes))
                 $rest = $script:EeUtf8.GetString($more)   # it begins after a line feed: on a character's first byte
                 # (2026-12-18, helper memory) Joined straight into the one new text: a StringBuilder the log's size and then
@@ -1129,22 +1282,80 @@ function Read-PantheonEeLogTextKept {
                 $script:EeLogStats.full++
             }
         } finally { $fs.Dispose() }
+        $script:EeLogBytes = [long]$len
     } catch { return $null }
     $cut = $text.LastIndexOf([char]"`n") + 1
     if ($keep) { $keep.path = $Path; $keep.text = $text; $keep.cut = $cut; $keep.version = $script:EeParserVersion; $script:EeLogKept = $keep }
     $base = $null
-    if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches; evidence = $prev.evidence } }
+    if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches; evidence = $prev.evidence; hubs = $(if ($prev.ContainsKey('hubs')) { $prev.hubs } else { $null }) } }
     $script:EeLogScanId++
-    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{}; evidence = $null
+    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{}; evidence = $null; hubs = $null
         found = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal) }
     return $text
+}
+
+# (2026-12-23, the reader's tail, step 2) Each hub's name and planet as the log names them first ("Cached mission
+# name=Elder Rustgarden (FORNAX) (FornaxJunkyardHub2)"): name -> @(name, planet). Before, the whole text was searched
+# at every reading. On the text as the log was last read (Read-PantheonEeLogTextKept), the names found on the whole
+# lines of the reading before are kept (EeLogScan.hubs) and only the text from where those lines ended is searched:
+# a match lies on one line (no step of the pattern takes in a line feed; "$" is a line's end), so the matches on those
+# lines are what they were, and the first name of each hub stays the first. Another text, or -EveryLine: the whole
+# text, as before. With the test suite's table (Pantheon.EeLog.BothWays) the whole text is searched too and compared.
+$script:EeHubNameRx = [regex]::new('Cached mission name=(.+?) \(([^)\r\n]+)\) \(([A-Za-z][A-Za-z0-9_]*)\)\r?$', 'Multiline')
+function Get-PantheonEeLogPlaceNames {
+    param([string]$Text, [switch]$EveryLine)
+    $names = @{}
+    if (-not $Text) { return $names }
+    $log = $script:EeLogScan
+    $onScan = (-not $EveryLine) -and $log -and [object]::ReferenceEquals($Text, $log.text)
+    $from = 0; $kept = $null
+    if ($onScan) {
+        $was = $(if ($log.base -and $log.base.ContainsKey('hubs')) { $log.base.hubs } else { $null })
+        if ($was -and [int]$was.upTo -eq [int]$log.base.settled -and [int]$was.upTo -le $Text.Length) {
+            $from = [int]$was.upTo
+            foreach ($k in $was.names.Keys) { $names[$k] = $was.names[$k] }
+        }
+        $kept = @{ upTo = [int]$log.settled; names = @{} }
+        foreach ($k in $names.Keys) { $kept.names[$k] = $names[$k] }
+    }
+    foreach ($pm in $script:EeHubNameRx.Matches($Text, $from)) {
+        $k = $pm.Groups[3].Value
+        if ($names.ContainsKey($k)) { continue }
+        $v = @($pm.Groups[1].Value.Trim(), $pm.Groups[2].Value.Trim())
+        $names[$k] = $v
+        if ($kept -and $pm.Index -lt $kept.upTo) { $kept.names[$k] = $v }
+    }
+    if ($onScan) {
+        $log['hubs'] = $kept
+        $both = $(if ($from -gt 0) { [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays') } else { $null })
+        if ($both) {
+            $whole = @{}
+            foreach ($pm in $script:EeHubNameRx.Matches($Text)) { $k = $pm.Groups[3].Value; if (-not $whole.ContainsKey($k)) { $whole[$k] = @($pm.Groups[1].Value.Trim(), $pm.Groups[2].Value.Trim()) } }
+            $what = $null
+            if ($whole.Count -ne $names.Count) { $what = "$($names.Count) hub names kept and searched on, $($whole.Count) from the whole text" }
+            else { foreach ($k in $whole.Keys) { if (-not $names.ContainsKey($k) -or ((@($names[$k]) -join "`n") -cne (@($whole[$k]) -join "`n"))) { $what = "the hub name '$k' is not the same kept and searched on as from the whole text"; break } } }
+            Add-PantheonEeBothWaysNote -Store $both -What $what
+        }
+    }
+    return $names
+}
+
+function Add-PantheonEeBothWaysNote {
+    # (2026-12-23) For the test suite: one comparison of something kept with the same made whole, noted in the table
+    # as Compare-PantheonEeBothWays notes its own (-What: the difference, or empty when the two are the same).
+    param($Store, [string]$What)
+    [System.Threading.Monitor]::Enter($Store)
+    try {
+        $Store['compared'] = [int]$Store['compared'] + 1
+        if ($What) { [void]$Store['different'].Add($What) }
+    } finally { [System.Threading.Monitor]::Exit($Store) }
 }
 
 function Get-PantheonEeLogReadStats {
     # (2026-12-18) For the test suite: how the log was read so far in this runspace (see $script:EeLogStats). -Reset
     # also forgets the log kept.
     param([switch]$Reset)
-    if ($Reset) { $script:EeLogKept = $null; $script:EeLogScan = $null; $script:EeParseKept = $null; $script:EeParseStats.resumed = 0; $script:EeParseStats.whole = 0; foreach ($n in @($script:EeLogStats.Keys)) { $script:EeLogStats[$n] = 0 } }
+    if ($Reset) { $script:EeLogKept = $null; $script:EeLastRead = $null; $script:EeLogScan = $null; $script:EeParseKept = $null; $script:EeParseStats.resumed = 0; $script:EeParseStats.whole = 0; foreach ($n in @($script:EeLogStats.Keys)) { $script:EeLogStats[$n] = 0 } }
     # (2026-12-18, step 2) resumed: parses that went on from the last reading's; whole: parses that had one kept and read
     # it all (why: the last reason, or why no state could be kept)
     return [pscustomobject]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed; again = $script:EeLogStats.again; kindsKept = $script:EeLogStats.kindsKept; kindsRead = $script:EeLogStats.kindsRead
@@ -1165,7 +1376,7 @@ function ConvertFrom-PantheonEeTradeItems {
     $byKey = @{}
     $plat = [long]0; $credits = [long]0
     foreach ($raw in ($Block -split "`r?`n")) {
-        $line = ($raw -replace '^\s*\d+\.\d+\s+\S+\s+\[\w+\]:\s*', '')
+        $line = ($raw -replace '^\s*!?\d+\.\d+\s+\S+\s+\[\w+\]:\s*', '')
         $line = ($line -replace '[\uE000-\uF8FF]', '' -replace '\u00EE[\u0080-\u00BF][\u0080-\u00BF]', '').Trim().TrimEnd(',').Trim()
         if (-not $line -or $line -match '^:$') { continue }
         $name = $line; $count = [long]1; $rank = $null
@@ -1199,7 +1410,7 @@ function ConvertFrom-PantheonEeTradeItems {
 # (2026-12-23) A trade's question: its time's line, then lines that are not log lines up to ", leftItem=". The lists
 # stop at a line that starts as a log line does ("<time> <Word> [<Level>]:"), so a question that never ends that way
 # costs its own lines, not the rest of the log.
-$script:EeTradeRx = '(?ms)^\s*(\d+\.\d+)[^\r\n]*?Dialog::CreateOkCancel\(description=Are you sure you want to accept this trade\?\s*You are offering:?((?:(?![\r]?[\n]\s*\d+\.\d+ [A-Za-z]+ \[[A-Za-z]+\]:).)*?)and will receive from (?<who>[^\r\n]*?) the following:?((?:(?![\r]?[\n]\s*\d+\.\d+ [A-Za-z]+ \[[A-Za-z]+\]:).)*?),\s*(?:title=[^\r\n,]*?\s*)?leftItem='
+$script:EeTradeRx = '(?ms)^\s*!?(\d+\.\d+)[^\r\n]*?Dialog::CreateOkCancel\(description=Are you sure you want to accept this trade\?\s*You are offering:?((?:(?![\r]?[\n]\s*!?\d+\.\d+ [A-Za-z]+ \[[A-Za-z]+\]:).)*?)and will receive from (?<who>[^\r\n]*?) the following:?((?:(?![\r]?[\n]\s*!?\d+\.\d+ [A-Za-z]+ \[[A-Za-z]+\]:).)*?),\s*(?:title=[^\r\n,]*?\s*)?leftItem='
 function ConvertFrom-PantheonEeTrades {
     param([string]$Text, [long]$StartMs, [switch]$EveryLine)
     $at = { param([string]$secs) return ($StartMs + [long][Math]::Round([double]::Parse($secs, [Globalization.CultureInfo]::InvariantCulture) * 1000)) }
@@ -1211,8 +1422,8 @@ function ConvertFrom-PantheonEeTrades {
     # (2026-12-23) The outcome: the first line after the question that holds the time and one of these. Tried only on
     # the lines a plain search finds them on, in order (this pattern tried on every line, to the end of a 38 M character
     # log, took 15 s for a trade with no outcome and no question after it); only its two groups are read.
-    $outRx = [regex]'(?m)\G^\s*(\d+\.\d+)[^\r\n]*?(The trade was successful|The trade failed|The trade was cancell?ed|accept this trade\?)'
-    $outWords = @('The trade was successful', 'The trade failed', 'The trade was cancelled', 'The trade was canceled', 'accept this trade?')
+    $outRx = [regex]'(?m)\G^\s*!?(\d+\.\d+)[^\r\n]*?(The trade was successful|The trade failed|The trade was cancell?ed|accept this trade\?)'
+    $outWords = $script:EeTradeOutWords
     $lineOf = {
         # where the first line at or after $at that holds $w starts (-1: none)
         param([string]$w, [int]$at)
@@ -1259,30 +1470,46 @@ function ConvertFrom-PantheonEePurchases {
     #    count and the price are not in the log (the price is looked up in the shop table);
     #  - a plain question names the item, the price and its currency ("Dialog::CreateOkCancel(description=Purchase <item>
     #    for <currency> x <amount>?", as Eleanor's Coda weapons): kept as name, priceCurrency, priceAmount.
+    #    (2026-12-25) Or the currency is an icon right before the amount ("Purchase additional appearance config slot for
+    #    this item for <icon>20?", seen 2026-12-21 and 24). The icon is a private-use character and another one in each
+    #    log, so it names no currency: priceCurrency stays null, but for config slots, which the game sells for platinum.
     # Either is confirmed ("PurchaseInProgress") and followed by the game's purchased screen, or for packs by their card
     # reveals (DialogWithCards), one screen a pack (checked against the packs bought, 2026-12-09, and Loid's arcane packs bought 10 at a time: one confirmation, 10 screens, 2026-12-10): outcome 'done', and
-    # `count` is the number of card screens (1 otherwise). Confirmed but never followed by it (the next window opened,
+    # `count` is the number of card screens (1 otherwise). (parser 28) Baro's sealed box (Void Surplus) shows TreasureBoxReveal.
+    # Confirmed but never followed by it (the next window opened,
     # or the log ended): 'unconfirmed' (a failed purchase is not seen in the log yet [?]). A window closed without
     # confirming is no purchase. The vendor (`via`) is whichever came last before it: a conversation option (a game
     # path, as /Lotus/Language/CircleOfHell/BrowseCosmetics, or the option's own words, as the Tau vendors write them:
     # "Trade for Fornax Alliance Portau Cards", parser 15) or a shop's list loading (/Lotus/Syndicates/<X>Manifest).
     $purchases = [System.Collections.ArrayList]::new()
-    $pRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))|Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf|PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/(?:Types/)?StoreItems/[A-Za-z0-9_/]+)|Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?<pcur>[^\r\n?]{1,40}?) x (?<pamt>[0-9,]{1,9})\?|description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)|Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards)\.swf|Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting)'
-    $conv = $null; $screen = $null; $open = $null; $cards = $null
+    $pRx = $script:EePurchaseRx
+    # (2026-12-25) `vendor` is who spoke as the shop opened, for shops whose option names nobody (Kaya's
+    # "OstronCrafting/Crafting_Favors", Hunhow's "JS2MHunhowShop"); $null when the log does not say.
+    $conv = $null; $screen = $null; $open = $null; $cards = $null; $vendor = $null
+    # (parser 32, 2026-12-26: an Omni Forma Bundle bought in the Market was kept as Nightwave's) In the Market no shop's list
+    # names the shop, unless the shop's own window opens within 2 s of it.
+    $market = $false; $list = $null; $listAt = [long]0
     $close = { param($o, [string]$How) $o.outcome = $How; [void]$purchases.Add($o) }
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $pRx -EveryLine:$EveryLine)) {
         $pt = $StartMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         # (s59, parser 15) Another vendor talked to (a conversation option): a purchase window left without confirming was closed without buying (it
         # must not take the next vendor's confirmation, seen 2026-12-09 at the Tau vendors).
-        if ($m.Groups['conv'].Success) { $conv = [string]$m.Groups['conv'].Value; $cards = $null; if ($open -and -not $open.confirmedAt) { $open = $null }; continue }
-        if ($m.Groups['vman'].Success) { $conv = [string]$m.Groups['vman'].Value; $cards = $null; continue }   # a shop list also loads in the background (Nightwave's RadioLegionVendorScreenLauncher whenever the market opens): it closes no window
+        if ($m.Groups['conv'].Success) { $conv = [string]$m.Groups['conv'].Value; $vendor = $null; $cards = $null; if ($open -and -not $open.confirmedAt) { $open = $null }; continue }
+        if ($m.Groups['vmark'].Success) {
+            $market = [int]$m.Groups['vmark'].Value -ge 2
+            if ($market) { $conv = $null; $vendor = $null; $screen = $null }
+            continue
+        }
+        if ($m.Groups['vgen'].Success) { if ([int]$m.Groups['vgen'].Value -ge 1 -and $list -and ($pt - $listAt) -le 2000) { $conv = $list; $market = $false }; continue }
+        if ($m.Groups['vman'].Success) { $list = [string]$m.Groups['vman'].Value; $listAt = $pt; if (-not $market) { $conv = $list }; $cards = $null; continue }   # a shop list also loads in the background (Nightwave's RadioLegionVendorScreenLauncher whenever the market opens): it closes no window
+        if ($m.Groups['vwho'].Success) { $vendor = [string]$m.Groups['vwho'].Value; if ($open -and -not $open.confirmedAt) { $open.vendor = $vendor }; continue }
         if ($m.Groups['vscreen'].Success) { $screen = [string]$m.Groups['vscreen'].Value; continue }
         if ($m.Groups['pitem'].Success -or $m.Groups['pask'].Success) {
             $cards = $null
             if ($open -and $open.confirmedAt) { & $close $open 'unconfirmed' }
-            $open = [ordered]@{ at = $pt; item = $null; name = $null; priceCurrency = $null; priceAmount = $null; count = 1; via = $conv; screen = $screen; confirmedAt = $null; outcome = $null }
+            $open = [ordered]@{ at = $pt; item = $null; name = $null; priceCurrency = $null; priceAmount = $null; count = 1; via = $conv; vendor = $vendor; screen = $screen; confirmedAt = $null; outcome = $null }
             if ($m.Groups['pitem'].Success) { $open.item = [string]$m.Groups['pitem'].Value }
-            else { $open.name = $m.Groups['pask'].Value.Trim(); $open.priceCurrency = $m.Groups['pcur'].Value.Trim(); $open.priceAmount = [long]($m.Groups['pamt'].Value -replace ',', '') }
+            else { $open.name = $m.Groups['pask'].Value.Trim(); $open.priceCurrency = $(if ($m.Groups['pcur'].Success) { $m.Groups['pcur'].Value.Trim() } elseif ($open.name -match ' config slot ') { 'Platinum' } else { $null }); $open.priceAmount = [long]($m.Groups['pamt'].Value -replace ',', '') }
             continue
         }
         if ($m.Groups['pprog'].Success) { if ($open -and -not $open.confirmedAt) { $open.confirmedAt = $pt }; continue }
@@ -1311,7 +1538,7 @@ function ConvertFrom-PantheonEeLog {
     $at = { param([string]$secs) return ($startMs + [long][Math]::Round([double]::Parse($secs, [Globalization.CultureInfo]::InvariantCulture) * 1000)) }
 
     $build = $null; $b = ([regex]::new('Build Label: (\S+)')).Match($Text); if ($b.Success) { $build = $b.Groups[1].Value }
-    $who = $null; $w = ([regex]::new('(?m)^\s*\d+\.\d+ Sys \[Info\]: Logged in (\S+)\s*$')).Match($Text); if ($w.Success) { $who = $w.Groups[1].Value }
+    $who = $null; $w = ([regex]::new('(?m)^\s*!?\d+\.\d+ Sys \[Info\]: Logged in (\S+)\s*$')).Match($Text); if ($w.Success) { $who = $w.Groups[1].Value }
 
     # Activity timeline: every level the game loads starts a new activity (orbiter, hub, dojo, Railjack, open
     # world, Duviri, quest, mission). Identity lines written just before a load ("Mission name: X (Planet)",
@@ -1333,10 +1560,7 @@ function ConvertFrom-PantheonEeLog {
     $noPick = @{ side = $null; alertNode = $false; hosted = $false }
     # (s59) Each hub's name and planet as the game names them anywhere in this log ("Cached mission name=Elder
     # Rustgarden (FORNAX) (FornaxJunkyardHub2)"), for a hub reached by a Ringway ride, which names nothing.
-    $placeNames = @{}
-    foreach ($pm in ([regex]::new('Cached mission name=(.+?) \(([^)\r\n]+)\) \(([A-Za-z][A-Za-z0-9_]*)\)\r?$', 'Multiline')).Matches($Text)) {
-        if (-not $placeNames.ContainsKey($pm.Groups[3].Value)) { $placeNames[$pm.Groups[3].Value] = @($pm.Groups[1].Value.Trim(), $pm.Groups[2].Value.Trim()) }
-    }
+    $placeNames = Get-PantheonEeLogPlaceNames -Text $Text -EveryLine:$EveryLine
     foreach ($k in $script:EeHubNames.Keys) { if (-not $placeNames.ContainsKey($k)) { $placeNames[$k] = $script:EeHubNames[$k] } }   # the log's own name first
     $rx = $script:EeLineRx
     $close = {
@@ -1364,6 +1588,11 @@ function ConvertFrom-PantheonEeLog {
                 $spec = $specParts.ToArray() -join ' '
                 $fm = [regex]::Match($spec, '(?i)(Grineer|Corpus|Infested|Corrupted|Orokin|Sentient|Narmer|Murmur|Scaldra|Techrot|Anarch)')
                 if ($fm.Success) { $c.faction = [Globalization.CultureInfo]::CurrentCulture.TextInfo.ToTitleCase($fm.Groups[1].Value.ToLowerInvariant()) }
+            }
+            # (parser 26) A Crossfire: one of the two kinds of enemy is Grineer, the other Corpus (no line has the word).
+            if ($info.Contains('enemySpec') -and $info.Contains('extraEnemySpec')) {
+                $two = "$($info['enemySpec']) | $($info['extraEnemySpec'])"
+                if ($two -match 'Grineer[^|]*\|[^|]*Corpus' -or $two -match 'Corpus[^|]*\|[^|]*Grineer') { $c.faction = 'Grineer and Corpus' }
             }
             $mr = $(if ($info.Contains('missionReward') -and $info['missionReward'] -is [System.Collections.IDictionary]) { $info['missionReward'] } else { $null })
             if ($mr -and $mr.Contains('randomizedItems')) { $c.rewardDeck = [string]$mr['randomizedItems'] }
@@ -1436,7 +1665,7 @@ function ConvertFrom-PantheonEeLog {
             steelPath = $null; steelPathEvidence = @(); info = $null
             alert = $null; fixedReward = $null; maxWaves = $null; mode = $null; invasion = $null; quest = $null
             outcome = $null; outcomeAt = $null; creditsReward = $null; standingXp = $null; used = @(); squadMax = $squadNow
-            inMissionMs = [long]0; missionStartedAt = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
+            inMissionMs = [long]0; missionStartedAt = $null; spawnedAt = $null; extractPos = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
     }
     # (parser 21) A place a level load made from a pick, which its own lines show to be a drive: the pick was for
     # another mission. (Seen 2026-12-13: a mission picked at the board and not entered, then several legs of the
@@ -1537,6 +1766,31 @@ function ConvertFrom-PantheonEeLog {
             # happens to be named like a hub never splits a running mission.
             $fam = $null; if (-not $script:EeFamilyOf.TryGetValue($lvl, [ref]$fam)) { $fam = Get-PantheonEePlaceFamily -Level $lvl; if ($script:EeFamilyOf.Count -gt 20000) { $script:EeFamilyOf.Clear() }; $script:EeFamilyOf[$lvl] = $fam }
             $moves = $cur -and @('hub', 'drydock', 'openworld') -contains $fam -and $fam -ne $cur.family -and ($cur.family -ne 'mission' -or $cur.ended)
+            # (parser 31, 2026-12-26) The host left and the same mission goes on: the game writes its name and node again and
+            # loads its level again (the owner's Coral was kept as two missions). A success written before it was a reward
+            # round's.
+            # (parser 33) Lines kept by an older version don't have the change of host, and the log itself is gone once the
+            # game has started again. There the same is told from the rest: joined as a squad member, the very same level
+            # again with no place between, no new mission's settings, and the mission neither lost, left nor saved. A success
+            # counts as not saved only where the log has shown the saving before.
+            $sameAgain = $cur -and $cur.family -eq 'mission' -and $cur.level -eq $lvl -and (-not $pending.node -or -not $cur.node -or $pending.node -eq $cur.node) -and -not $cur['savedAt']
+            if ($sameAgain -and -not $pending['migratedAt']) {
+                $sameAgain = $cur['asClient'] -and -not $pending.hosted -and ($pending.name -or $pending.node) -and @('failed', 'aborted') -notcontains $cur.outcome
+                if ($sameAgain -and $cur.outcome) { $sameAgain = $false; foreach ($sa in $activities) { if ($sa['savedAt']) { $sameAgain = $true; break } } }
+            }
+            elseif ($sameAgain) { $sameAgain = ($t - [long]$pending['migratedAt']) -le 60000 }
+            if ($sameAgain) {
+                $cur.outcome = $null; $cur.outcomeAt = $null; $cur.ended = $false
+                if ($cur.missionStartedAt) { $cur.inMissionMs += ($t - $cur.missionStartedAt); $cur.missionStartedAt = $null }
+                foreach ($e in @($pending.sp)) { if ($e -and @($cur.steelPathEvidence) -notcontains $e) { $cur.steelPathEvidence += $e; $cur.steelPath = $true } }
+                if (-not $cur.name) { $cur.name = $pending.name; $cur.planet = $pending.planet }
+                $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false; hosted = $false }
+                continue
+            }
+            # (parser 31) An Icebind run is begun in its relay with no name or node written: its level says it (three runs were
+            # kept as one hour in the relay).
+            $icebind = $cur -and $cur.family -eq 'hub' -and $lvl -match '/Levels/Proc/KuvaPath/KP'
+            if ($icebind) { $pending.name = 'Icebind' }
             $goes = (-not $cur) -or $pending.name -or $pending.node -or ($fam -eq 'ship') -or ($fam -eq 'dojo') -or $moves
             if (-not $goes) {
                 if ($cur.levels -notcontains $lvl) { $cur.levels += $lvl }
@@ -1558,9 +1812,10 @@ function ConvertFrom-PantheonEeLog {
                 steelPath = $null; steelPathEvidence = @($pending.sp); info = $info
                 alert = $null; fixedReward = $null; maxWaves = $null; mode = $pending.mode; invasion = $null; quest = $pending.quest
                 outcome = $null; outcomeAt = $null; creditsReward = $null; standingXp = $null; used = @(); squadMax = $squadNow
-                inMissionMs = [long]0; missionStartedAt = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
+                inMissionMs = [long]0; missionStartedAt = $null; spawnedAt = $null; extractPos = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
             & $applyInfo $cur $info $pending
             if ($pending.joined) { $cur.joinedInProgress = $true }
+            if ($pending['client']) { $cur['asClient'] = $true }
             [void]$activities.Add($cur)
             # (parser 21) A drive that had its outcome before the hub's level loaded has arrived with this load.
             if ($drive -and [object]::ReferenceEquals($leftPlace, $drive.ride)) { if ($fam -eq 'hub') { $drive.to = $cur }; $drive = $null }
@@ -1591,7 +1846,7 @@ function ConvertFrom-PantheonEeLog {
                     steelPath = $null; steelPathEvidence = @(); info = $null
                     alert = $null; fixedReward = $null; maxWaves = $null; mode = $null; invasion = $null; quest = $null
                     outcome = $null; outcomeAt = $null; creditsReward = $null; standingXp = $null; used = @(); squadMax = $squadNow
-                    inMissionMs = [long]0; missionStartedAt = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
+                    inMissionMs = [long]0; missionStartedAt = $null; spawnedAt = $null; extractPos = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
                 [void]$activities.Add($cur)
                 if ($arrived) {
                     $ix = 0; foreach ($key in @($cur.Keys)) { $ix++; if ($key -eq 'info') { break } }
@@ -1620,7 +1875,7 @@ function ConvertFrom-PantheonEeLog {
                         steelPath = $null; steelPathEvidence = @(); info = $null; viaRingway = $true
                         alert = $null; fixedReward = $null; maxWaves = $null; mode = $null; invasion = $null; quest = $null
                         outcome = $null; outcomeAt = $null; creditsReward = $null; standingXp = $null; used = @(); squadMax = $squadNow
-                        inMissionMs = [long]0; missionStartedAt = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
+                        inMissionMs = [long]0; missionStartedAt = $null; spawnedAt = $null; extractPos = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
                     [void]$activities.Add($cur)
                 }
             }
@@ -1658,6 +1913,7 @@ function ConvertFrom-PantheonEeLog {
             if ($m.Groups['quest'].Success -and $m.Groups['quest'].Value.Trim()) { $pending.quest = $m.Groups['quest'].Value.Trim() }
             # The mission's settings block written right after this line: "info={ ... }" (nested blocks inside).
             $pending.info = Get-PantheonEeInfoBlock -Text $Text -From $m.Groups['host'].Index
+            $pending['client'] = $m.Groups['client'].Success
             $pending.hosted = $true   # (parser 21) the mission's start was read: with no Steel Path sign it is a normal run
             # s58: a squad member (not the host) gets "Client loaded {...} with MissionInfo:" instead of "Host
             # loading" (WFHelper's tests from real logs; on the owner's log first on 2026-12-18, its settings JSON, see
@@ -1671,6 +1927,7 @@ function ConvertFrom-PantheonEeLog {
                 foreach ($e in @($pending.sp)) { if ($e -and @($cur.steelPathEvidence) -notcontains $e) { $cur.steelPathEvidence += $e } }
                 $cur.info = $pending.info
                 if ($pending.joined) { $cur.joinedInProgress = $true }
+                $cur['asClient'] = $true
                 & $applyInfo $cur $pending.info $pending
                 $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false; hosted = $false }
             }
@@ -1709,8 +1966,13 @@ function ConvertFrom-PantheonEeLog {
             }
             # The settings go to the mission that has just loaded (as a squad member's "Client loaded" settings do),
             # when they are for its place (in all 15 jobs seen the settings' location is the picked node).
+            # (parser 30) A Deep Archimedea is picked under one node and its first mission played at another (picked
+            # SolNode722, settings SolNode715, the owner's log of 2026-12-25): the goalTag says the settings are the
+            # Archimedea's, and the type, when it is known, must be the same. Before, that mission lost its place, its
+            # enemy levels and its faction, and with the place its kills and downs.
+            $plainsRun = $plainsInfo.Contains('goalTag') -and [string]$plainsInfo['goalTag'] -cmatch '^(Lab|Hex)Conquest(_|$)' -and (-not $cur.missionType -or [string]$cur.missionType -eq $plainsType)
             if (@('mission', 'openworld') -contains $cur.family -and -not $cur.ended -and -not $cur.info -and ($t - $cur.startedAt) -le 120000 -and
-                (-not $plainsLoc -or -not $cur.node -or (([string]$cur.node -replace '_[A-Za-z][A-Za-z0-9_]*$', '') -eq $plainsLoc))) {
+                ($plainsRun -or -not $plainsLoc -or -not $cur.node -or (([string]$cur.node -replace '_[A-Za-z][A-Za-z0-9_]*$', '') -eq $plainsLoc))) {
                 $cur.info = $plainsInfo
                 & $applyInfo $cur $plainsInfo $noPick
             }
@@ -1750,7 +2012,7 @@ function ConvertFrom-PantheonEeLog {
             continue
         }
         if ($m.Groups['inv'].Success) { [void]$refreshes.Add($t); continue }
-        if ($m.Groups['cpfloor'].Success) { continue }   # (s59) the Descendia's checkpoints are read after the loop
+        if ($m.Groups['cpfloor'].Success -or $m.Groups['nwact'].Success) { continue }   # (s59) the Descendia's checkpoints, and Nightwave acts, are read after the loop
         # (s59) the Recalls' objectives, Primes and finale are read after the loop
         if ($m.Groups['tauinit'].Success -or $m.Groups['taustate'].Success -or $m.Groups['tauobj'].Success -or $m.Groups['taudone'].Success -or $m.Groups['taufocus'].Success -or
             $m.Groups['tauupg'].Success -or $m.Groups['taufin'].Success -or $m.Groups['tauarena'].Success -or $m.Groups['tauprime'].Success) {
@@ -1760,7 +2022,7 @@ function ConvertFrom-PantheonEeLog {
         }
         # (s59) the bounties' stages are read after the loop
         if ($m.Groups['jobid'].Success -or $m.Groups['jobname'].Success -or $m.Groups['jobstage'].Success -or $m.Groups['jobenc'].Success -or $m.Groups['jobst'].Success -or $m.Groups['jobbonus'].Success) { continue }
-        if ($m.Groups['conv'].Success -or $m.Groups['vman'].Success -or $m.Groups['vscreen'].Success -or $m.Groups['pitem'].Success -or $m.Groups['pask'].Success -or $m.Groups['pprog'].Success -or $m.Groups['pdone'].Success) { continue }   # (s59) purchases: after the loop
+        if ($m.Groups['conv'].Success -or $m.Groups['vman'].Success -or $m.Groups['vwho'].Success -or $m.Groups['vscreen'].Success -or $m.Groups['vmark'].Success -or $m.Groups['vgen'].Success -or $m.Groups['pitem'].Success -or $m.Groups['pask'].Success -or $m.Groups['pprog'].Success -or $m.Groups['pdone'].Success) { continue }   # (s59) purchases: after the loop
         # (s58, plan 40 phase 4) The Arbitration's bonus gear: the boosts line written just before the
         # "EliteAlertMission at" line (written on login and on each return to the orbiter or a hub).
         if ($m.Groups['arbsuit'].Success) {
@@ -1790,6 +2052,13 @@ function ConvertFrom-PantheonEeLog {
             $nextSpawn = $null
             continue
         }
+        # (parser 30) Its number counts the creatures of the wave sent in so far (a creature that found no place is tried
+        # again under the same number). "Starting wave" announces a few more than come: 411 for 406 and 282 for 263 on
+        # the owner's logs of 2026-12-25. The highest number is what the wave came to.
+        if ($m.Groups['nsname'].Success -and $cur -and $cur.objective -and $cur.objective.kind -eq 'defense' -and $cur.objective.waveNow) {
+            $no = [int]$m.Groups['nsno'].Value; $wk = $cur.objective.waveNow
+            if ($no -gt [int]$cur.objective.waveSent[$wk]) { $cur.objective.waveSent[$wk] = $no }
+        }
         if ($m.Groups['nsname'].Success) { $nextSpawn = @{ name = $m.Groups['nsname'].Value; level = [int]$m.Groups['nslv'].Value; eximus = $m.Groups['nsex'].Success }; continue }
         if ($m.Groups['nemally'].Success) {
             if ($cur -and $lastAgent -and $cur.Contains('enemies') -and [int]$cur['enemies'][$lastAgent] -gt 0) {
@@ -1812,7 +2081,11 @@ function ConvertFrom-PantheonEeLog {
         # an abort away from the orbiter, hubs, dry dock and dojo, and not "in hub", makes a mission aborted, and
         # only when the mission has no outcome yet.
         if ($m.Groups['abort'].Success) {
-            if (@('ship', 'hub', 'drydock', 'dojo') -notcontains $cur.family -and $m.Groups['abort'].Value -notmatch '^\s*in hub' -and -not $cur.outcome) {
+            # (parser 27) A success the game never saved is the menu's progress screen, and leaving after it is no success.
+            # Only in a log that has shown it writes the saving (lines kept by an older version do not have it).
+            $unsaved = $false
+            if ($cur.outcome -eq 'succeeded' -and -not $cur['savedAt']) { foreach ($sa in $activities) { if ($sa['savedAt']) { $unsaved = $true; break } } }
+            if (@('ship', 'hub', 'drydock', 'dojo') -notcontains $cur.family -and $m.Groups['abort'].Value -notmatch '^\s*in hub' -and (-not $cur.outcome -or $unsaved)) {
                 $cur.outcome = 'aborted'; $cur.outcomeAt = $t; $cur.ended = $true; $cur.resultLines++
             }
             continue
@@ -1825,13 +2098,37 @@ function ConvertFrom-PantheonEeLog {
         # outcomeAt: the last outcome line (Galatea's capture wrote "Mission Succeeded" twice, the second at the
         # extraction; Tuvul Commons wrote it again on the end screen in the Chrysalith). AlecaFrame writes its
         # snapshot within seconds of it, so it marks a mission's "after" (P2).
+        if ($m.Groups['outcome'].Value -eq 'Failed' -and $res.extractPos) { $res.extractAt = $null; $res.extractPos = $null }   # (parser 24) a failed mission was not walked out of
         if ($m.Groups['outcome'].Success) { $res.outcome = $m.Groups['outcome'].Value.ToLowerInvariant(); $res.outcomeAt = $t; $res.ended = $true; $res.resultLines++; continue }
+        # (parser 29) Written soon after the mission's level has loaded (12 of 12 starts in the owner's logs).
+        if ($m.Groups['cqn'].Success) { if (@('ship', 'hub', 'drydock', 'dojo') -notcontains $cur.family -and -not $cur.ended) { $cur['conquest'] = [ordered]@{ kind = $(if ($m.Groups['cqk'].Value -eq 'Lab') { 'CT_LAB' } else { 'CT_HEX' }); n = [int]$m.Groups['cqn'].Value + 1 } }; continue }
+        if ($m.Groups['migr'].Success) { $pending['migratedAt'] = $t; continue }
+        if ($m.Groups['saved'].Success) {
+            if ($res.outcomeAt -and ($t - [long]$res.outcomeAt) -le 5000) {
+                $res['savedAt'] = $t
+                # (parser 31) A mission with no extraction to stand in (Tau's Defense and Survival, or one player left outside)
+                # writes no "All players extracting": its end is the success the game saves at once (3 ms apart where both are).
+                if ($res.outcome -eq 'succeeded' -and $res.family -eq 'mission' -and ($t - [long]$res.outcomeAt) -le 1000 -and (-not $res.extractAt -or $res['endByResult'])) { $res.extractAt = $res.outcomeAt; $res['endByResult'] = $true }
+            }
+            continue
+        }
         # (s58, plan 40) "EndOfMatch.lua: GiveMissionRewards. success=true": the game committed the rewards (written
         # right after "Mission Succeeded" on all three of the owner's missions). Kept as its own fact; it does not
         # set the outcome.
         if ($m.Groups['given'].Success) { $res.rewardsGiven = ($m.Groups['given'].Value -eq 'true'); $res.resultLines++; continue }
         # "ExtractionTimer.lua: EOM: All players extracting": the squad reached extraction (before the end screen).
         if ($m.Groups['extract'].Success) { if ($null -eq $res.extractAt) { $res.extractAt = $t }; continue }
+        # (parser 24) Walked out: the latest time the hub's layer 0 came in, with the place. The player gone back into the
+        # mission (another layer) takes it back.
+        if ($m.Groups['layer'].Success) {
+            if (-not $cur.extractAt -or $cur.extractPos -or $cur['endByResult']) {
+                if ($cur['endByResult']) { if ($m.Groups['layer'].Value -ne '0') { continue }; $cur.Remove('endByResult') }
+                $pos = $(if ($m.Groups['layer'].Value -eq '0') { ConvertFrom-PantheonEeVector $m.Groups['layerpos'].Value } else { $null })
+                $cur.extractAt = $(if ($pos) { $t } else { $null }); $cur.extractPos = $pos
+            }
+            continue
+        }
+        if ($m.Groups['filmend'].Success) { if ($cur.missionStartedAt -and ($t - $cur.missionStartedAt) -le $script:EeIntroFilmMs) { $cur.spawnedAt = $t }; continue }
         if ($m.Groups['credits'].Success) { $res.creditsReward = [long]$m.Groups['credits'].Value; $res.resultLines++; continue }
         # (parser 21) The last figure. The game writes the standing so far at each reward stop and again at the end
         # (3 to 9 lines a mission on the owner's logs of 2026-12-13 to 15, rising, the last one often after the
@@ -1852,6 +2149,10 @@ function ConvertFrom-PantheonEeLog {
         }
         if ($m.Groups['mtype'].Success) {
             $typeNow = $m.Groups['mtype'].Value; $locNow = $m.Groups['loc'].Value
+            # (2026-12-25) "for mission MT_RAILJACK with location CrewShipGenericTunnel": the ship leaves. The player's place
+            # is still the one it was picked in (a hub, the dojo), whose type this is not; the mission's place begins with
+            # the tunnel's level, some seconds on. (Pontis Tower's stay became a mission by it, 2026-12-24.)
+            if ($locNow -eq 'CrewShipGenericTunnel' -and $cur -and @('ship', 'hub', 'drydock', 'dojo') -contains $cur.family) { continue }
             # (parser 21) In a hub the game has set up, the type of a drive begins the drive (see $startFromHub): it
             # is all that a kept extract from before parser 21 has of one, and what a squad member's settings [?]
             # wait for. Any other type goes to the stay as it always did. A place made from a pick that this line
@@ -1874,7 +2175,7 @@ function ConvertFrom-PantheonEeLog {
         if ($m.Groups['hub'].Success) { $cur.hub = $m.Groups['hub'].Value; continue }
         # (s58, plan 40) "OnStateStarted, mission type=MT_X" (every mission on the owner's log, just after "for
         # mission MT_X with location N"): only fills a type nothing else gave.
-        if ($m.Groups['smtype'].Success) { if (-not $cur.missionType) { $cur.missionType = $m.Groups['smtype'].Value }; continue }
+        if ($m.Groups['smtype'].Success) { if (-not $cur.missionType -and -not ($m.Groups['smtype'].Value -eq 'MT_RAILJACK' -and @('ship', 'hub', 'drydock', 'dojo') -contains $cur.family)) { $cur.missionType = $m.Groups['smtype'].Value }; continue }
         # "MissionIntro.lua: MissionName: DARK SECTOR COBA": the node's name in capitals, only when no other line
         # named the mission (relays write it too; only missions and open worlds take it).
         if ($m.Groups['intro'].Success) {
@@ -1883,12 +2184,13 @@ function ConvertFrom-PantheonEeLog {
         }
         # (s58, plan 40) The objective, while the mission runs. Only the kind seen is written.
         if ($m.Groups['dwave'].Success -or $m.Groups['dsw'].Success) {
-            if (-not $cur.objective -or $cur.objective.kind -ne 'defense') { $cur.objective = [ordered]@{ kind = 'defense'; waves = 0; enemies = 0; eximusPct = $null; waveTotals = @{} } }
+            if (-not $cur.objective -or $cur.objective.kind -ne 'defense') { $cur.objective = [ordered]@{ kind = 'defense'; waves = 0; enemies = 0; eximusPct = $null; waveTotals = @{}; waveSent = @{}; waveNow = '' } }
             $o = $cur.objective
             if ($m.Groups['dwave'].Success) { $wv = [int]$m.Groups['dwave'].Value; if ($wv -gt $o.waves) { $o.waves = $wv } }
             else {
                 $wk = $m.Groups['dsw'].Value; $wv = [int][math]::Floor([double]::Parse($wk, [Globalization.CultureInfo]::InvariantCulture)); if ($wv -gt $o.waves) { $o.waves = $wv }   # Perita writes half waves ("wave 2.5"), each its own spawn batch
                 $o.waveTotals[$wk] = [int]$m.Groups['dtotal'].Value   # a wave written twice counts once
+                $o.waveNow = $wk
                 $o.eximusPct = [double]::Parse($m.Groups['dex'].Value, [Globalization.CultureInfo]::InvariantCulture)
             }
             continue
@@ -1948,7 +2250,7 @@ function ConvertFrom-PantheonEeLog {
         }
         if ($m.Groups['state'].Success) {
             $st = $m.Groups['state'].Value
-            if ($st -eq 'SS_STARTED') { $cur.missionStartedAt = $t }
+            if ($st -eq 'SS_STARTED') { $cur.missionStartedAt = $t; if ($null -eq $cur.spawnedAt) { $cur.spawnedAt = $t } }   # (parser 24) the first one: the players are in
             elseif ($st -eq 'SS_ENDED') { $cur.ended = $true; if ($cur.missionStartedAt) { $cur.inMissionMs += ($t - $cur.missionStartedAt); $cur.missionStartedAt = $null } }
             continue
         }
@@ -1997,8 +2299,13 @@ function ConvertFrom-PantheonEeLog {
         else { $a.screens = @($a.screens.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { [ordered]@{ name = $_.Key; count = [int]$_.Value } }) }
         $a.Remove('missionStartedAt')
         if ($a.objective -and $a.objective.kind -eq 'defense') {
-            $sum = 0; foreach ($v in $a.objective.waveTotals.Values) { $sum += [int]$v }
-            $a.objective.enemies = $sum; $a.objective.Remove('waveTotals')
+            # (parser 30) what each wave sent in; what it announced where the log has no numbers (Perita's Defense, a
+            # squad member's log, an extract kept before parser 30, which wrote every number as 0)
+            # (parser 32) enemiesAnnounced marks a sum with an announced number in it: the page says "announced" then.
+            $sum = 0; $said = $false
+            foreach ($wk in $a.objective.waveTotals.Keys) { $sent = [int]$a.objective.waveSent[$wk]; if ($sent -gt 0) { $sum += $sent } else { $sum += [int]$a.objective.waveTotals[$wk]; $said = $true } }
+            $a.objective.enemies = $sum; if ($said -and $sum -gt 0) { $a.objective['enemiesAnnounced'] = $true }
+            foreach ($wk in 'waveTotals', 'waveSent', 'waveNow') { $a.objective.Remove($wk) }
         }
     }
     # Layer 2: the checks every read runs over its own result, correcting what the evidence settles and
@@ -2007,7 +2314,7 @@ function ConvertFrom-PantheonEeLog {
     # (s59) Every hub writes "for mission MT_PVP" when the game sets it up: that is not the stay's mission type.
     foreach ($a in $activities) { $a.Remove('ended'); $a.Remove('resultLines'); if ($a.kind -eq 'hub' -and $a.missionType -eq 'MT_PVP') { $a.missionType = $null }
         # (s59) A hub stay the game did not name (after a mission, a Ringway ride, a return from the star chart): this log's name, or the Tau table's.
-        if ($a.kind -eq 'hub' -and -not $a.name -and $a.node) { $nm = $placeNames[([string]$a.node -replace '_HUB$', '')]; if ($nm) { $a.name = $nm[0]; $a.planet = $nm[1] } } }
+        if ($a.kind -eq 'hub' -and -not $a.name -and $a.node) { $hubCode = [string]$a.node -replace '_HUB$', ''; if ($hubCode -eq 'DeimosHub' -and [string]$a.level -match '/EntratiLabHub') { $hubCode = 'EntratiLabHub' }; $nm = $placeNames[$hubCode]; if ($nm) { $a.name = $nm[0]; $a.planet = $nm[1] } } }
     # (parser 21) A drive is named after the two hubs its road joins ("Manifold 90-BF to Lastbloom Lounge"). It has no
     # node on the star chart (the owner, 2026-12-15: "They are 'missions', but they traverse players between hubs on
     # Fornax"; DE's region list has none either) and the game writes no name for it; `node` holds the road's own id
@@ -2040,10 +2347,26 @@ function ConvertFrom-PantheonEeLog {
     # (s59, plan 43) The Descendia's checkpoints: when, the floor, and whether the run it belongs to (the last
     # MT_DESCENT mission started before it) was on the Steel Path. The line's other two numbers are kept as written [?].
     $checkpoints = [System.Collections.ArrayList]::new()
-    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern '(?m)^\s*(\d+\.\d+)[^\r\n]*?CommitInventoryCheckpointToDB\((\d+), *(\d+), *(\d+)\)' -EveryLine:$EveryLine)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $script:EeCheckpointRx -EveryLine:$EveryLine)) {
+        # (parser 26) Kind 8 is a crown given in a mission, most likely for a Solaris prisoner on a Corpus ship: it counts for
+        # the mission, and is no floor of the Descendia.
+        $crown = $m.Groups[2].Value -eq '8'
         $cpAt = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         $run = $null
-        foreach ($a in $activities) { if ($a['missionType'] -eq 'MT_DESCENT' -and $null -ne $a['startedAt'] -and [long]$a['startedAt'] -le $cpAt) { $run = $a } }
+        if ($crown) {
+            foreach ($a in $missions) { if ($null -ne $a['startedAt'] -and [long]$a['startedAt'] -le $cpAt -and (-not $a['endedAt'] -or $cpAt -le [long]$a['endedAt'])) { $run = $a } }
+            if ($run) { $run['prisonersFreed'] = [int]$run['prisonersFreed'] + 1 }
+            continue
+        }
+        # (parser 27) Other missions save their own way (kind 6 in Railjack, 2026-12-24): the Descendia's kind is 1; another
+        # kind counts only when the last mission begun is a Descendia run.
+        $lastBegun = $null
+        foreach ($a in $activities) {
+            if ($null -eq $a['startedAt'] -or [long]$a['startedAt'] -gt $cpAt) { continue }
+            if ($a['missionType'] -eq 'MT_DESCENT') { $run = $a }
+            if ($script:EeMissionKinds -contains $a.kind) { $lastBegun = $a }
+        }
+        if ($m.Groups[2].Value -ne '1' -and (-not $lastBegun -or $lastBegun['missionType'] -ne 'MT_DESCENT')) { continue }
         [void]$checkpoints.Add([ordered]@{ at = $cpAt; floor = [int]$m.Groups[3].Value; a = [int]$m.Groups[2].Value; c = [int]$m.Groups[4].Value
             steelPath = $(if ($run) { [bool]$run['steelPath'] } else { $null }) })
     }
@@ -2056,7 +2379,7 @@ function ConvertFrom-PantheonEeLog {
     # Each run is then laid on the mission it happened in (`tau` on the activity).
     $recallRuns = [System.Collections.ArrayList]::new()
     $run = $null; $obj = $null; $round = $null
-    $tauRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:TauBattleMission\.lua: (?<tauinit>MasterInit)!|TauBattleMission\.lua: ModeState = (?<taustate>[A-Z_]+) \(TauMission\)|TauBattleMission\.lua: Objective started: (?<tauobj>/[A-Za-z0-9_/]+)|TauBattleMission\.lua: (?<taudone>Objective Complete)|TauBattleMission\.lua: NetVar FocusUpgradesRewarded set to (?<taufocus>\d+)|TauBattleMission\.lua: Added focus upgrade (?<tauupg>/Lotus/Upgrades/Tau/[A-Za-z0-9_]+) to |TauBattleMissionFinale, selected boss battle tag: (?<taufin>[A-Za-z0-9_]+)|(?<tauarenas>[A-Za-z]+)ArenaScript\.lua: New Arena State: +(?<tauarena>[A-Z0-9][A-Z0-9 ]*[A-Z0-9])|OnAgentCreated /Npc/(?<tauprime>[A-Za-z]+Prime)(?<tauprimek>TMW|Boss)Agent\d+)'
+    $tauRx = $script:EeTauRx
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $tauRx -EveryLine:$EveryLine)) {
         $tt = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         if ($m.Groups['tauinit'].Success) {
@@ -2116,7 +2439,7 @@ function ConvertFrom-PantheonEeLog {
     # The bounty's total is the standing line after its mission's end (or its last stage's): a later mission's own
     # standing lines must not change it (0.1.34 let an Archon Hunt played after a bounty overwrite its total).
     $job = $null; $stage = $null; $chosen = $null; $ending = $false; $ended = $false
-    $jobRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:Active jobId set to (?<jobid>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+)|EidolonMissions\.lua - Starting job (?<jobname>[^\r\n]+?)\s*$|EidolonMissions\.lua -- (?<jobstage>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+) Job primed|ENCMGR: Encounter (?<jobenc>/Lotus/Types/Gameplay/[A-Za-z0-9_/]*Dynamic[A-Za-z0-9_]*) started at [^\r\n]*parent hint|ENCMGR: PrimedMission status change on hint \S+ to status (?<jobst>ES_[A-Z_]+)|QualifiedForBountyBonus = (?<jobbonus>true|false)|SyndicateXP base for mission: (?<synd>\d+)|EndOfMatch\.lua: Mission (?<outcome>Succeeded|Failed|Aborted))'
+    $jobRx = $script:EeJobRx
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $jobRx -EveryLine:$EveryLine)) {
         $jt = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         if ($m.Groups['jobid'].Success) {
@@ -2168,11 +2491,17 @@ function ConvertFrom-PantheonEeLog {
     foreach ($a in $activities) { if ($a.Contains('jobs') -and $a['jobs']) { $a['jobs'] = @($a['jobs']) } }
 
     $purchases = @(ConvertFrom-PantheonEePurchases -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
+    # (2026-12-25) The Nightwave acts finished: { key (SeasonDailyPlayEmote), at }, for Kairos's checklist until the
+    # account's next copy has them.
+    $acts = [System.Collections.ArrayList]::new()
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $script:EeActRx -EveryLine:$EveryLine)) {
+        [void]$acts.Add([ordered]@{ key = $m.Groups[2].Value; at = ($startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)) })
+    }
 
     return [pscustomobject]@{ startedAt = $startMs; endedAt = $lastT; build = $build; displayName = $who; inventoryRefreshes = @($refreshes); activities = @($activities); missions = @($missions); trades = @($trades)
         parserVersion = $script:EeParserVersion; checks = $checkSummary; arbitration = $arbitration
         conquests = @(ConvertFrom-PantheonEeConquests -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
-        checkpoints = @($checkpoints); purchases = @($purchases); recalls = @($recallRuns); bounties = @($bounties) }
+        checkpoints = @($checkpoints); purchases = @($purchases); recalls = @($recallRuns); bounties = @($bounties); acts = @($acts) }
 }
 
 # (s59) The Tau hubs' names and planets as the game writes them in "Cached mission name=Elder Rustgarden (FORNAX)
@@ -2192,13 +2521,19 @@ function Get-PantheonEeHubLabel {
 $script:EeHubNames = @{}
 try {
     $eeLabels = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\app\data\labels.json'), [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json).names
-    $script:EeHubNames = @{ FornaxDocksHub1 = @((Get-PantheonEeHubLabel $eeLabels 'FornaxDocksHub1'), 'FORNAX'); FornaxJunkyardHub2 = @((Get-PantheonEeHubLabel $eeLabels 'FornaxJunkyardHub2'), 'FORNAX'); FornaxCasinoHub = @((Get-PantheonEeHubLabel $eeLabels 'FornaxCasinoHub'), 'FORNAX'); PeritaHub = @((Get-PantheonEeHubLabel $eeLabels 'PeritaHub'), 'Perita'); PraghasaHUB3 = @((Get-PantheonEeHubLabel $eeLabels 'PraghasaHUB3'), 'Fornax') }
+    $script:EeHubNames = @{ FornaxDocksHub1 = @((Get-PantheonEeHubLabel $eeLabels 'FornaxDocksHub1'), 'FORNAX'); FornaxJunkyardHub2 = @((Get-PantheonEeHubLabel $eeLabels 'FornaxJunkyardHub2'), 'FORNAX'); FornaxCasinoHub = @((Get-PantheonEeHubLabel $eeLabels 'FornaxCasinoHub'), 'FORNAX'); PeritaHub = @((Get-PantheonEeHubLabel $eeLabels 'PeritaHub'), 'Perita'); PraghasaHUB3 = @((Get-PantheonEeHubLabel $eeLabels 'PraghasaHUB3'), 'Fornax')
+        # (2026-12-25) Hubs whose stays were kept without a name when come back to after a mission; the log gives no planet then.
+        ZarimanHub = @((Get-PantheonEeHubLabel $eeLabels 'ZarimanHub'), $null); EntratiLabHub = @((Get-PantheonEeHubLabel $eeLabels 'EntratiLabHub'), 'Deimos'); '1999Hub' = @((Get-PantheonEeHubLabel $eeLabels '1999Hub'), $null); JadeShadows2HUB = @((Get-PantheonEeHubLabel $eeLabels 'JadeShadows2HUB'), 'Uranus') }
     foreach ($k in @($script:EeHubNames.Keys)) { if (-not $script:EeHubNames[$k][0]) { $script:EeHubNames.Remove($k) } }
 } catch { $script:EeHubNames = @{} }
 Remove-Variable -Name eeLabels -Scope Script -ErrorAction SilentlyContinue
-$script:EeParserVersion = 23         # 23 (2026-12-18): a squad member's "Client finished loading" is a level load (a joined mission was time on the ship). 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
+$script:EeParserVersion = 34         # 34 (2026-12-27): every item of an alert's fixed reward, not the first alone; a purchase whose item is written without /StoreItems/ (Kuva at the Circuit's shop). 33 (2026-12-26): a Defense's enemies are marked when they are the announced number; a squad member's mission whose host left is joined from the kept lines too, where they don't name the change of host. 32 (2026-12-26): what is bought in the Market is no longer given to the shop whose list loads behind it. 31 (2026-12-26): a mission whose host left stays one mission; each Icebind run is a mission; the end of a mission with no extraction line; lines that begin with "!" are read. 30 (2026-12-26): a Deep Archimedea's first mission takes its settings though it was picked under another node; a Defense's enemies are those sent in, not those announced. 29 (2026-12-26): a Deep or Temporal Archimedea mission's run and its place in it (conquest), and an Archon Hunt's step (sortieTag). 28 (2026-12-25): Baro Ki'Teer's sealed box ends with its own screen (TreasureBoxReveal) and is a purchase done; Baro is named as the vendor. 27 (2026-12-25): a mission left after the menu's progress screen wrote "Mission Succeeded" is aborted, and a Railjack mission's saves are no Descendia floors. 26 (2026-12-25): a Crossfire names both factions (Grineer and Corpus); a crown given for a prisoner is counted (prisonersFreed) and is no Descendia floor. 25 (2026-12-25): a Railjack mission's warp tunnel is no dojo, and enemy types with a number in their name (JS2MIceCaveMaw) are counted; a purchase's vendor when the log has only the voice line that opens the shop; the Chrysalith, the Sanctum Anatomica, the Hollvania mall and Pontis Tower named when come back to. 24 (2026-12-25): when the players were in the mission (spawnedAt: the first SS_STARTED, or the intro film's end) and a mission left on foot (extractAt, extractPos), for the map. 23 (2026-12-18): a squad member's "Client finished loading" is a level load (a joined mission was time on the ship). 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
+$script:EeIntroFilmMs = 16000       # (parser 24) an intro film ends this soon after SS_STARTED at the latest (14.8 s seen)
 $script:EeResultsGraceMs = 180000   # results written up to 3 minutes after leaving a mission still belong to it
 $script:EeMissionKinds = @('mission', 'open world', 'railjack', 'duviri', 'quest', 'nightwalk')
+# (2026-12-25) A Railjack mission starts in its warp tunnel, "/Lotus/Levels/Railjack/TC19Demo/VoidRMWarpTunnelDojo":
+# no dojo (the mission was kept as one, and its result given to the hub before it).
+$script:EeDojoLevelRx = '(?i)/Clan|(?<!WarpTunnel)Dojo'
 $script:EeHubLevelRx = '/Hub/|HUB|Hub\.level|LabHub|(?i)/[A-Za-z]*Hub/'
 $script:EeNotHubLevelRx = '(?i)/Hub/Prefabs/|SolarMap'   # the orbiter's dioramas and star chart load from /Levels/Hub/
 
@@ -2212,7 +2547,7 @@ function Get-PantheonEePlaceFamily {
     param([string]$Level)
     $l = [string]$Level
     if ($l -match '/PlayerShip/') { return 'ship' }
-    if ($l -match '(?i)/Clan|Dojo') { return 'dojo' }
+    if ($l -match $script:EeDojoLevelRx) { return 'dojo' }
     if ($l -match '(?i)DryDock') { return 'drydock' }
     if ($l -match $script:EeHubLevelRx -and $l -notmatch $script:EeNotHubLevelRx) { return 'hub' }
     if ($l -match '(?i)Landscape|Eidolon|OrbVallis|CambionDrift|ZarimanOpen') { return 'openworld' }
@@ -2357,7 +2692,7 @@ function Get-PantheonEeActivityKind {
     param([string]$Level, [string]$Node, [string]$MissionType, [string]$Hub, [bool]$Evidence = $false)
     $l = [string]$Level
     if ($l -match '/PlayerShip/') { return 'orbiter' }
-    if ($l -match '(?i)/Clan|Dojo') { return 'dojo' }
+    if ($l -match $script:EeDojoLevelRx) { return 'dojo' }
     if ($l -match '(?i)Duviri' -or $Node -match '(?i)Duviri') { return 'duviri' }
     if ($Node -match '(?i)^CrewBattleNode') { return 'railjack' }
     # (parser 22, the owner: a Nightwalk is "Not Steel Path") The road between two Fornax hubs walked with Laika, no
@@ -2675,9 +3010,12 @@ function Get-PantheonEeEvidence {
         elseif ($g['hub'].Success) { $line = "$s Sys [Info]: LotusHub HMSG_JOIN: location=$($g['hub'].Value)" }
         elseif ($g['town'].Success) { $line = "$s Game [Info]: Init town game rules - hub level name: $($g['town'].Value)" }
         elseif ($g['state'].Success) { $line = "$s Net [Info]: GameRulesImpl - changing state from SS_X to $($g['state'].Value)" }
+        elseif ($g['cqn'].Success) { $line = "$s Script [Info]: $($g['cqk'].Value)Conquest.lua: Host - Setting Netvar CurrentMissionCount: $($g['cqn'].Value)" }
         elseif ($g['inv'].Success) { $line = "$s Sys [Info]: OnInventoryResults" }
         elseif ($g['iface'].Success) { $line = "$s Input [Info]: Subscribing for /Lotus/Interface/$($g['iface'].Value).swf" }
         elseif ($g['outcome'].Success) { $line = "$s Script [Info]: EndOfMatch.lua: Mission $($g['outcome'].Value)" }
+        elseif ($g['migr'].Success) { $line = "$s AI [Info]: NpcManager::InitializeHostMigration" }
+        elseif ($g['saved'].Success) { $line = "$s Script [Info]: EndOfMatch.lua: DbUpdateComplete" }
         elseif ($g['abort'].Success) { $line = "$s Script [Info]: TopMenu.lua: Abort: $($g['abort'].Value)" }
         elseif ($g['cname'].Success) { $line = "$s Script [Info]: ThemedSquadOverlay.lua: Cached mission name=$($g['cname'].Value) ($($g['cplanet'].Value))" + $(if ($g['csuffix'].Success) { ' - ' + $g['csuffix'].Value } else { '' }) + " ($($g['cnode'].Value))" }
         elseif ($g['joinnode'].Success) { $line = "$s Script [Info]: ThemedSquadOverlay.lua: LoadLevelMsg received. Client joining mission in-progress: {""name"":""$($g['joinnode'].Value)""}" }
@@ -2694,6 +3032,8 @@ function Get-PantheonEeEvidence {
         elseif ($g['spytotal'].Success) { $line = "$s Script [Info]: Intel.lua: Spy: Vault Status: $($g['spytotal'].Value) total, $($g['spycracked'].Value) cracked, $($g['spyfailed'].Value) failed." }
         elseif ($g['given'].Success) { $line = "$s Script [Info]: EndOfMatch.lua: EndOfMatch.lua: GiveMissionRewards. success=$($g['given'].Value)" }
         elseif ($g['extract'].Success) { $line = "$s Script [Info]: ExtractionTimer.lua: EOM: All players extracting" }
+        elseif ($g['layer'].Success) { $line = "$s Script [Info]: EidolonMP.lua: EIDOLONMP: Start streaming to layer $($g['layer'].Value), player position: Vector($($g['layerpos'].Value))" }
+        elseif ($g['filmend'].Success) { $line = "$s Sys [Info]: Cinematic cleared" }
         elseif ($g['smtype'].Success) { $line = "$s Game [Info]: OnStateStarted, mission type=$($g['smtype'].Value)" }
         elseif ($g['intro'].Success) { $line = "$s Script [Info]: MissionIntro.lua: MissionName: $($g['intro'].Value)" }
         elseif ($g['endn'].Success) { $line = "$s Script [Info]: Mission.lua: Gave reward tier $($g['endn'].Value)" + $(if ($g['endsec'].Success) { ' at ' + $g['endsec'].Value } elseif ($g['endround'].Success) { ' after Round ' + $g['endround'].Value } else { '' }) }
@@ -2706,14 +3046,18 @@ function Get-PantheonEeEvidence {
         # (the player's name in the boosts line is not kept)
         elseif ($g['arbsuit'].Success) { $line = "$s Script [Info]: Background.lua: EliteAlert: generated boosts for player: suitType=$($g['arbsuit'].Value) wepTypes=$($g['arbweps'].Value)" }
         elseif ($g['arbnode'].Success) { $line = "$s Script [Info]: Background.lua: EliteAlertMission at $($g['arbnode'].Value) ($($g['arbname'].Value))" }
+        elseif ($g['nwact'].Success) { $line = "$s Sys [Info]: LotusProfileData::NotifyWorldStateChallengeCompleted for a challenge /$($g['nwact'].Value)" }
         elseif ($g['cpfloor'].Success) { $line = "$s Sys [Info]: CommitInventoryCheckpointToDB($($g['cpa'].Value), $($g['cpfloor'].Value), $($g['cpc'].Value))" }
         # (s59) purchases: game paths only
         elseif ($g['conv'].Success) { $line = "$s Script [Info]: Conversation.lua: Conversation option selected: $($g['conv'].Value)" }
+        elseif ($g['vmark'].Success) { $line = "$s Script [Info]: ItemBrowsing.lua: DBG: HudVis $($g['vmark'].Value)" }
+        elseif ($g['vgen'].Success) { $line = "$s Script [Info]: GenericVendor.lua: DBG: HudVis $($g['vgen'].Value)" }
         elseif ($g['vscreen'].Success) { $line = "$s Sys [Info]: Created /Lotus/Interface/$($g['vscreen'].Value).swf" }
         elseif ($g['pitem'].Success) { $line = "$s Script [Info]: ThemedDetailedPurchaseDialog.lua: PopulateInfo->$($g['pitem'].Value)" }
-        elseif ($g['pask'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Purchase $($g['pask'].Value) for $($g['pcur'].Value) x $($g['pamt'].Value)?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)" }
+        elseif ($g['pask'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Purchase $($g['pask'].Value) for $(if ($g['picon'].Success) { $g['picon'].Value } else { $g['pcur'].Value + ' x ' })$($g['pamt'].Value)?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)" }
         elseif ($g['pprog'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/PurchaseInProgress, title= leftItem=nil, rightItem=nil)" }
         elseif ($g['pdone'].Success) { $line = "$s Sys [Info]: Created /Lotus/Interface/$($g['pdone'].Value).swf" }
+        elseif ($g['vwho'].Success) { $line = "$s Script [Info]: EventVendor.lua: Queuing new transmission: D0$($g['vwho'].Value)" }
         elseif ($g['vman'].Success) { $line = "$s Sys [Info]: Resloader 0x0 ($($g['vman'].Value)) starting" }
         # (s59) the Recalls: game paths and states only; the player's name in the upgrade line is not kept
         elseif ($g['tauinit'].Success) { $line = "$s Script [Info]: TauBattleMission.lua: MasterInit!" }
@@ -2725,7 +3069,7 @@ function Get-PantheonEeEvidence {
         elseif ($g['taufin'].Success) { $line = "$s Script [Info]: LiminalBossArenaScript.lua: TauBattleMissionFinale, selected boss battle tag: $($g['taufin'].Value)" }
         elseif ($g['tauarena'].Success) { $line = "$s Script [Info]: $($g['tauarenas'].Value)ArenaScript.lua: New Arena State:  $($g['tauarena'].Value)" }
         elseif ($g['agent'].Success) { $line = "$s AI [Info]: OnAgentCreated /Npc/$($g['agent'].Value)Agent$($g['agentv'].Value)0 Live 0" }
-        elseif ($g['nsname'].Success) { $line = "$s Script [Info]: WaveDefend.lua: Next spawn (enemy #0, attempt #1, spawnTable[0]): L$($g['nslv'].Value) $($g['nsname'].Value)" + $(if ($g['nsex'].Success) { ' EXIMUS' } else { '' }) }
+        elseif ($g['nsname'].Success) { $line = "$s Script [Info]: WaveDefend.lua: Next spawn (enemy #$($g['nsno'].Value), attempt #1, spawnTable[0]): L$($g['nslv'].Value) $($g['nsname'].Value)" + $(if ($g['nsex'].Success) { ' EXIMUS' } else { '' }) }
         elseif ($g['nemally'].Success) { $line = "$s Script [Info]: SetupNemesis.lua: ally encounter" }
         elseif ($g['siphon'].Success) { $line = "$s Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor $($g['siphon'].Value)" }
         elseif ($g['tauprime'].Success) { $line = "$s AI [Info]: OnAgentCreated /Npc/$($g['tauprime'].Value)$($g['tauprimek'].Value)Agent0 Live 0" }
@@ -2872,6 +3216,7 @@ function Save-PantheonEeSession {
         conquests = @(Get-PantheonEeField $Session 'conquests' | Where-Object { $_ })   # s58: the week's Archimedea setup
         checkpoints = @(Get-PantheonEeField $Session 'checkpoints' | Where-Object { $_ })   # s59 (plan 43): the Descendia's checkpoints
         purchases = @(Get-PantheonEeField $Session 'purchases' | Where-Object { $_ })   # s59: purchases from vendors
+        acts = @(Get-PantheonEeField $Session 'acts' | Where-Object { $_ })   # 2026-12-25: Nightwave acts finished
         recalls = @(Get-PantheonEeField $Session 'recalls' | Where-Object { $_ })   # s59: the Recalls' objectives and finale (also on their missions as `tau`)
         bounties = @(Get-PantheonEeField $Session 'bounties' | Where-Object { $_ }) }   # s59: the bounties' stages (also on their missions as `jobs`)
     # ConvertTo-Json, not the .NET serializer: pipeline output here is wrapped in PSObject, which that one cannot write.
@@ -2889,8 +3234,7 @@ function Save-PantheonEeSession {
         $evPath = Join-Path $evDir ([string]$Session.startedAt + '.txt')
         $part = $evPath + '.part'
         [IO.File]::WriteAllText($part, $Evidence, $script:EeUtf8)
-        if (Test-Path -LiteralPath $evPath) { Remove-Item -LiteralPath $evPath -Force }
-        Move-Item -LiteralPath $part -Destination $evPath
+        try { Move-PantheonFileOver -From $part -To $evPath } catch { Write-Host "EE.log: a session's evidence was not saved, the one before stays: $($_.Exception.Message)" }   # (the session itself is saved)
     }
     $index.sessions[[string]$Session.startedAt] = @{ name = [string]$Session.displayName; key = [string]$AccountKey; file = [string]$AccountKey; broken = $false }
     # (step 2a) The newest 50 kept for each account, and 50 of the sessions no account is known for yet (before, 50 in
@@ -3023,7 +3367,7 @@ function Initialize-PantheonEeSessionJson {
             # process) is used as before.
             $script:EeSessionReadFile = $null -ne [Pantheon.SessionJson].GetMethod('ReadFile')
             if (-not ('Pantheon.SaveJson' -as [type])) { $script:EeSaveInPs = $true }
-        } catch { }
+        } catch { Add-PantheonFault -Step 'EE.log: the fast session reader' -Err $_ }
     }
     return [bool]$script:EeSessionJson
 }
@@ -3043,6 +3387,9 @@ function Get-PantheonEeSessions {
     # answer. Every file is then read afresh: what is kept by a file's size and time of writing is not used, because a
     # file written again with the same size in the same instant must count as changed there. Each entry also gets the
     # session read from its file (`data`). With -TellOnly the files are read and told but not taken apart.
+    # (2026-12-25, memory) With -TellOnly a file whose bytes were met before (its mark, taken from the file a piece at a
+    # time) is told with the digest kept for it (`digest`, Get-PantheonEeKnownDigest) and without its bytes: before, every
+    # kept session's file was held in memory whole at every reading of EE.log, twice when the ledger was worked out.
     # (2026-12-19, step 2a) -Key: that account's newest -Limit sessions (Get-PantheonEeSessionFileList), not the newest of all.
     param($Settings, [int]$Limit = 50, $Told = $null, [switch]$TellOnly, [string]$Key = '')
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
@@ -3052,6 +3399,12 @@ function Get-PantheonEeSessions {
     $seen = @{}
     foreach ($f in @(Get-PantheonEeSessionFileList -Settings $Settings -Key $Key -Limit $Limit)) {
         if ($null -ne $Told) {
+            if ($TellOnly -and $script:EeSessionDigests.Count) {
+                $one = [System.Collections.ArrayList]::new()
+                [void](Read-PantheonJsonFile -Path $f.FullName -Told $one -MarkOnly)
+                $digest = Get-PantheonEeKnownDigest -Mark ([string]$one[0].mark)
+                if ($digest) { $one[0].digest = $digest; [void]$Told.Add($one[0]); $seen[$f.FullName] = $true; continue }
+            }
             $data = Read-PantheonJsonFile -Path $f.FullName -Told $Told -TellOnly:$TellOnly
             $Told[$Told.Count - 1].data = $data
             $seen[$f.FullName] = $true
@@ -3094,7 +3447,7 @@ function Get-PantheonEeCacheCounts {
     $kept = $script:EeLogKept
     return [ordered]@{
         sessionFiles = $script:EeSessionFiles.Count; sessionsCurrent = $script:EeSessionCurrent.Count; sessionDigests = $script:EeSessionDigests.Count
-        ledgerRowLines = $script:EeLedgerRowJson.Count; ledgerRowsAccounts = $script:EeLedgerRows.Count
+        ledgerRowLines = $(if ($script:EeMissionRows) { $script:EeMissionRows.Count } else { 0 }); ledgerRowsAccounts = $script:EeLedgerRows.Count
         logKeptChars = $(if ($kept -and $kept['text']) { [long]([string]$kept['text']).Length } else { [long]0 })
         parseKept = [bool]$script:EeParseKept; indexKept = [bool]$script:EeIndexCache
     }
@@ -3195,8 +3548,17 @@ function Update-PantheonEeLineKindsNow {
         # counted next time, from where this count ends). Read again from the file only when none is kept (no reading
         # yet, the idle clear, a log not in UTF-8): before, each count read the whole file again (a whole-log string,
         # 2 bytes a byte of the log, on the large object heap).
-        $kept = $script:EeLogKept; $text = $null
-        if ($kept -and $kept.text -and $kept.version -eq $script:EeParserVersion -and [string]::Equals([string]$kept.path, [string]$due.log, [StringComparison]::OrdinalIgnoreCase)) {
+        # (2026-12-25) A reading that kept only the lines the readers use: the count reads what the reading saw from the file,
+        # a piece at a time, and only from where the last count ended (Update-PantheonEeLineKinds -Log).
+        $kept = $script:EeLogKept; $text = $null; $logRead = $null
+        $keptIt = [bool]($kept -and $kept.text -and $kept.version -eq $script:EeParserVersion -and [string]::Equals([string]$kept.path, [string]$due.log, [StringComparison]::OrdinalIgnoreCase))
+        if ($keptIt -and $kept['lines']) {
+            $to = $script:EeKindsTo; if (-not $to -or $to.of -ne $kept.bytes) { $to = $kept }   # (2026-12-27) and what was looked at since
+            $logRead = Update-PantheonEeLineKinds -Settings $Settings -Log @{ path = [string]$kept.path; bytes = [long]$to.bytes; head = $kept.head; tail = $to.tail } -Build ([string]$due.build) -KnownWords @($due.words) -Names @($due.names) -NowMs ([long]$due.readAt)
+            if ($logRead) { $script:EeLogStats.kindsKept++ }
+        }
+        if ($logRead) { $kept = $null; Complete-PantheonEeLineKindsDue -Settings $Settings -Due $due; return $logRead }
+        if ($keptIt -and -not $kept['lines']) {
             $text = $kept.text; $script:EeLogStats.kindsKept++
         } else {
             $text = Read-PantheonEeLogText -Path ([string]$due.log); $script:EeLogStats.kindsRead++
@@ -3225,6 +3587,33 @@ function Clear-PantheonEeRegexTexts {
 }
 $script:EeRegexNames = $null
 
+function Compare-PantheonEeLinesPicked {
+    # (2026-12-25) For the test suite, as Compare-PantheonEeBothWays: what a reading made of the picked lines (-Session,
+    # -Evidence) against the same made of the whole log, taken from the file up to where that reading's lines ended.
+    param($Store, [string]$Path, $Session, [string]$Evidence)
+    $scan = $script:EeLogScan; $parse = $script:EeParseKept; $last = $script:EeParseLast; $why = $script:EeParseWhy
+    $what = $null
+    try {
+        $script:EeLogScan = $null
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+        try { $all = Read-PantheonEeBytes -Stream $fs -At 0 -Count ([int]$script:EeLogBytes) } finally { $fs.Dispose() }
+        $whole = (New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(, $all)), $script:EeUtf8)).ReadToEnd()
+        $s2 = ConvertFrom-PantheonEeLog -Text $whole
+        # (screens used equally often come in either order when a parse goes on from the last one's: put by name here)
+        $flat = {
+            param($o)
+            $o = (ConvertTo-Json -InputObject $o -Depth 12 -Compress) | ConvertFrom-Json
+            foreach ($x in @($o.activities) + @($o.missions)) { if ($x -and $x.PSObject.Properties['screens']) { $x.screens = @($x.screens | Sort-Object { [string]$_.name }) } }
+            ConvertTo-Json -InputObject $o -Depth 12 -Compress
+        }
+        if ((ConvertTo-Json -InputObject $Session -Depth 12 -Compress) -cne (ConvertTo-Json -InputObject $s2 -Depth 12 -Compress) -and (& $flat $Session) -cne (& $flat $s2)) { $what = 'the session read from the picked lines is not the whole log''s' }
+        elseif ($Evidence -cne (Get-PantheonEeEvidence -Text $whole)) { $what = 'the evidence extract of the picked lines is not the whole log''s' }
+    } catch { $what = 'the whole log read beside the picked lines failed: ' + $_.Exception.Message }
+    finally { $script:EeLogScan = $scan; $script:EeParseKept = $parse; $script:EeParseLast = $last; $script:EeParseWhy = $why }
+    $Store['linesCompared'] = [int]$Store['linesCompared'] + 1
+    Add-PantheonEeBothWaysNote -Store $Store -What $what
+}
+
 function Update-PantheonEeLogRead {
     # Reads EE.log now and stores its session. Returns @{ ok; startedAt; missions; trades; problem }.
     param($Settings, [long]$NowMs = 0)
@@ -3238,11 +3627,42 @@ function Update-PantheonEeLogRead {
     $mb = [ordered]@{}; $mbOn = [AppDomain]::MonitoringIsEnabled; $mbAt = $(if ($mbOn) { [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize } else { 0 })
     $mbStep = { param([string]$n) if ($mbOn) { $x = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize; $mb[$n] = [math]::Round(($x - $mbAt) / 1MB, 1); $mbAt = $x } }
     $path = Get-PantheonEeLogPath
-    $text = Read-PantheonEeLogTextKept -Path $path   # (2026-12-18) only what was added since the last reading is read
+    # (2026-12-27, memory in play) Nothing a reader uses was added since the last reading that went well: its session stands.
+    # What does not come from the log (whose session it is, one to read again, the ledger's other sources) is looked at as ever.
+    $was = $script:EeLastRead
+    if (Test-PantheonEeLogNothingNew -Settings $Settings -Path $path -Kept $was -NowMs $now) {
+        $ms.read = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'read'
+        $ms.parse = 0; $mb.parse = 0
+        try { [void](Update-PantheonEeSessionAccounts -Settings $Settings) } catch { Add-PantheonFault -Step 'EE.log: whose session it was' -Err $_ }
+        $ms.save = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'save'
+        try { Set-PantheonEeLineKindsDue -Settings $Settings -LogPath $path -Build $was.build -KnownWords (Get-PantheonEeKnownWords) -Names @($was.name) -ReadAt $now } catch { Add-PantheonFault -Step 'EE.log: the line kinds' -Err $_ }
+        $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'kinds'
+        $reread = Update-PantheonEeReread -Settings $Settings
+        $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'reread'
+        $ledger = Update-PantheonMissionLedger -Settings $Settings
+        $ms.ledger = $sw.ElapsedMilliseconds; . $mbStep 'ledger'
+        $how = [ordered]@{ chars = $was.chars; read = 'none'; bytes = $script:EeLogBytes; parse = 'nothing new'; parseWhy = ''; keptNext = 'kept'
+            ledgerDid = [string]$(if ($script:EeLedgerLast) { @($script:EeLedgerLast.did) -join ',' } else { '' }); ledgerWhy = [string]$(if ($script:EeLedgerLast) { ([string]$script:EeLedgerLast.why -split ': ', 2)[0] } else { '' }); kept = 0; missed = 0; again = 0; ms = $ms }
+        if ($mbOn) { $how.mb = $mb }
+        return [pscustomobject]@{ ok = $true; startedAt = $was.startedAt; missions = $was.missions; trades = $was.trades; ledgerMissions = $ledger; problem = ''; saveProblem = ''; rereadProblem = $script:EeRereadProblem
+            checks = $was.checks; reread = $reread; how = $how }
+    }
+    $script:EeLastRead = $null; $script:EeKindsTo = $null
+    $text = Read-PantheonEeLogTextKept -Path $path -Lines   # (2026-12-18) only what was added since the last reading is read; (2026-12-25) and only the lines the readers use
     $ms.read = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'read'
     if ($null -eq $text) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log was not found or could not be read' } }
-    $how = [ordered]@{ chars = $text.Length; read = $(if ($script:EeLogStats.full -gt $st0.full) { 'whole' } elseif ($script:EeLogStats.part -gt $st0.part) { 'part' } else { 'none' }) }
+    $how = [ordered]@{ chars = $text.Length; read = $(if ($script:EeLogStats.full -gt $st0.full) { 'whole' } elseif ($script:EeLogStats.part -gt $st0.part) { 'part' } else { 'none' }); bytes = $script:EeLogBytes }
     $session = ConvertFrom-PantheonEeLog -Text $text
+    $evidence = $(if ($session) { Get-PantheonEeEvidence -Text $text } else { '' })
+    if (-not (Test-PantheonEeLinesEnough)) {
+        # (2026-12-25) a reader searched for something the picked lines were not picked for: the whole log then
+        $text = Read-PantheonEeLogTextKept -Path $path -Lines
+        if ($null -eq $text) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log was not found or could not be read' } }
+        $how.chars = $text.Length; $session = ConvertFrom-PantheonEeLog -Text $text
+        $evidence = $(if ($session) { Get-PantheonEeEvidence -Text $text } else { '' })
+    }
+    $bothRead = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')   # only the test suite puts a table there
+    if ($bothRead -and $script:EeLogKept -and $script:EeLogKept['lines']) { Compare-PantheonEeLinesPicked -Store $bothRead -Path $path -Session $session -Evidence $evidence }
     $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'parse'
     $how.parse = $(if ($script:EeParseLast -eq 'resumed') { 'resumed' } else { 'whole' })   # (step 2) the parse went on from the last reading's, or read it all
     # (2026-12-18) why it read it all ('' when it went on, or for a first reading): the last reading's state refused
@@ -3256,14 +3676,14 @@ function Update-PantheonEeLogRead {
     # in the helper) and the reading goes on. The index is written only after the session file, so it never says read
     # for a session not saved, and the helper reads the log again at its next watch, saving the session then.
     $saveProblem = ''
-    try { Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text) }
+    try { Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence $evidence }
     catch { $saveProblem = 'the session could not be saved: ' + $_.Exception.Message }
     # (2026-12-19, step 2a) kept sessions an account can now be told for carry its key from now on
-    try { [void](Update-PantheonEeSessionAccounts -Settings $Settings) } catch { }
+    try { [void](Update-PantheonEeSessionAccounts -Settings $Settings) } catch { Add-PantheonFault -Step 'EE.log: whose session it was' -Err $_ }
     $ms.save = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'save'
     # (0.1.89, line kinds off the reading's path) the count is left for a quiet moment, or for when the page asks
     # (Update-PantheonEeLineKindsNow): a note of what it goes by
-    try { Set-PantheonEeLineKindsDue -Settings $Settings -LogPath $path -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -ReadAt $now } catch { }
+    try { Set-PantheonEeLineKindsDue -Settings $Settings -LogPath $path -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -ReadAt $now } catch { Add-PantheonFault -Step 'EE.log: the line kinds' -Err $_ }
     $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'kinds'
     $reread = Update-PantheonEeReread -Settings $Settings
     $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'reread'
@@ -3276,6 +3696,10 @@ function Update-PantheonEeLogRead {
     $how.ledgerWhy = [string]$(if ($lgLast) { ([string]$lgLast.why -split ': ', 2)[0] } else { '' })
     $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.again = $script:EeLogStats.again - $st0.again; $how.ms = $ms
     if ($mbOn) { $how.mb = $mb }
+    if (-not $saveProblem -and $script:EeLogKept) {
+        $script:EeLastRead = @{ root = [string]$Settings.DataRoot; at = $now; bytes = [long]$script:EeLogKept.bytes; chars = $text.Length; build = [string]$session.build; name = [string]$session.displayName; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; checks = $session.checks
+            file = (Join-Path (Get-PantheonEeSessionsDir -Settings $Settings) ([string]$session.startedAt + '.json')) }
+    }
     Clear-PantheonEeRegexTexts   # (0.1.89) the regexes kept let go of this reading's text
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''; saveProblem = $saveProblem; rereadProblem = $script:EeRereadProblem
         checks = $session.checks; reread = $reread; how = $how }
@@ -3390,6 +3814,28 @@ function Set-PantheonMissionInvasionReward {
     $inv | Add-Member -NotePropertyName reward -NotePropertyValue ([pscustomobject]@{ items = @($items | ForEach-Object { [pscustomobject]$_ }); readAt = $NowMs }) -Force
 }
 
+function ConvertFrom-PantheonEeVector {
+    # "-40, -1.5, 3" (inside the game's "Vector(...)") as three numbers, or $null.
+    param([string]$Text)
+    $n = @([regex]::Matches($Text, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | ForEach-Object { [math]::Round([double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture), 2) })
+    if ($n.Count -ne 3) { return $null }
+    return , $n
+}
+
+function Get-PantheonEeEndTiles {
+    # (2026-12-25) The tiles a mission begins and ends in, as the log names them, or $null for each it does not tell. The
+    # log never lists a level's tiles (13 logs looked through), and a tileset loaded fresh names pieces this level does not
+    # have ("HMSpawn01", "HMSpawn02" and "HMExit01" together), so such names are not used. Two places tell it surely:
+    #  - a road on Fornax: its level names both ends ("DocksToCasinoSpy": LandmarkDocks to LandmarkCasino);
+    #  - the Zariman left on foot: the lift to the hub (HubMissionsElevator, 3 units from the player in 3 of 3).
+    param($Activity)
+    $level = [string](Get-PantheonEeField $Activity 'level')
+    $road = [regex]::Match($level, '/TauFornax/(?<a>Docks|Junkyard|Casino)To(?<b>Docks|Junkyard|Casino)[A-Z]')
+    if ($road.Success) { return @{ spawn = 'Landmark' + $road.Groups['a'].Value; extract = 'Landmark' + $road.Groups['b'].Value } }
+    if ($level -match '/Zariman/' -and (Get-PantheonEeField $Activity 'extractPos')) { return @{ spawn = $null; extract = 'HubMissionsElevator' } }
+    return $null
+}
+
 function ConvertTo-PantheonMissionRecord {
     param($Session, $Activity)
     $variant = $(if ($Activity.gameRules) { Split-Path ([string]$Activity.gameRules) -Leaf } elseif ($Activity.alert) { 'alert' } elseif ($Activity.mode -and $Activity.mode -ne 'THE STEEL PATH') { ([string]$Activity.mode).ToLowerInvariant() } else { 'normal' })
@@ -3405,7 +3851,11 @@ function ConvertTo-PantheonMissionRecord {
         invasion = (Get-PantheonEeField $Activity 'invasion'); quest = (Get-PantheonEeField $Activity 'quest')
         joinedInProgress = [bool](Get-PantheonEeField $Activity 'joinedInProgress')   # s58: joined a squad mid-mission
         # s58 (plan 40): what the objective came to (defense / disruption / spy), the rewards committed, extraction
+        prisonersFreed = (Get-PantheonEeField $Activity 'prisonersFreed')   # (parser 26)
         objective = (Get-PantheonEeField $Activity 'objective'); rewardsGiven = (Get-PantheonEeField $Activity 'rewardsGiven'); extractAt = (Get-PantheonEeField $Activity 'extractAt')
+        spawnedAt = (Get-PantheonEeField $Activity 'spawnedAt')   # parser 24: the player can move (startedAt is its level loading)
+        extractPos = (Get-PantheonEeField $Activity 'extractPos')   # parser 24: where the player walked out ([x, y, z], the game's units), $null when not written
+        spawnTile = $(if ($ends = Get-PantheonEeEndTiles -Activity $Activity) { $ends.spawn } else { $null }); extractTile = $(if ($ends) { $ends.extract } else { $null })
         # s58 (plan 40): endless rewards paid out with their rotations; a fissure's relics, relic rounds and own rewards
         endless = (Get-PantheonEeField $Activity 'endless'); fissure = (Get-PantheonEeField $Activity 'fissure')
         tau = (Get-PantheonEeField $Activity 'tau')   # s59: a Recall's objectives, Primes, Focus upgrades and finale
@@ -3418,11 +3868,29 @@ function ConvertTo-PantheonMissionRecord {
         # (data convergence, step 3) The weekly and daily missions the account record lays over the copy (plan 43): a
         # sortie's or Archon Hunt's id ("<node>_<id>"), a periodic mission's tag and cooldown (seconds), from the settings.
         periodic = (Get-PantheonMissionPeriodic -Activity $Activity)
+        archimedea = (Get-PantheonMissionArchimedea -Activity $Activity)   # parser 29: which Archimedea run it belongs to, and its place in it
     }
 }
 
+function Get-PantheonMissionArchimedea {
+    # A Deep or Temporal Archimedea mission: { kind CT_LAB | CT_HEX; deviation; n }, $null for any other. (2026-12-26, the
+    # owner: the three missions "tracked together as a group"; app/js/engine/mission-groups.js puts them together.)
+    # kind and deviation from the settings' goalTag ("LabConquest_<deviation>"), which every mission of a run has its own
+    # of; n (1 to 3) from the host's count line, $null when it was not written (a squad member's log may lack it).
+    param($Activity)
+    $info = Get-PantheonEeField $Activity 'info'; $count = Get-PantheonEeField $Activity 'conquest'
+    $goal = $(if ($null -ne $info) { Get-PantheonEeField $info 'goalTag' } else { $null })
+    $tag = [regex]::Match("$goal", '^(?<k>Lab|Hex)Conquest(?:_(?<d>[A-Za-z0-9_]{1,60}))?$')
+    $kind = $(if ($tag.Success) { $(if ($tag.Groups['k'].Value -eq 'Lab') { 'CT_LAB' } else { 'CT_HEX' }) } elseif ($null -ne $count) { [string](Get-PantheonEeField $count 'kind') } else { '' })
+    if ($kind -ne 'CT_LAB' -and $kind -ne 'CT_HEX') { return $null }
+    $n = $(if ($null -ne $count) { [int](Get-PantheonEeField $count 'n') } else { 0 })
+    return [ordered]@{ kind = $kind; deviation = $(if ($tag.Success -and $tag.Groups['d'].Success) { $tag.Groups['d'].Value } else { $null }); n = $(if ($n -ge 1 -and $n -le 9) { $n } else { $null }) }
+}
+
 function Get-PantheonMissionPeriodic {
-    # A mission's sortie id and periodic tag from its settings ($null when it has neither): { sortieId; tag; cooldown }.
+    # A mission's sortie id and periodic tag from its settings ($null when it has neither): { sortieId; step; tag; cooldown }.
+    # step (parser 29): which of the sortie's or Archon Hunt's three it is, from its sortieTag (Mission1, Mission2, Final:
+    # 10 Archon Hunt missions in the owner's logs), else $null.
     param($Activity)
     $info = Get-PantheonEeField $Activity 'info'
     if ($null -eq $info) { return $null }
@@ -3431,7 +3899,8 @@ function Get-PantheonMissionPeriodic {
     if ($tag -notmatch '^[A-Za-z0-9_]{1,40}$') { $tag = '' }
     if (-not $sid -and -not $tag) { return $null }
     $cd = [long]0; $c0 = Get-PantheonEeField $info 'periodicMissionCooldown'; if ($null -ne $c0) { [void][long]::TryParse([string]$c0, [ref]$cd) }
-    return [ordered]@{ sortieId = $(if ($sid) { $sid } else { $null }); tag = $(if ($tag) { $tag } else { $null }); cooldown = $cd }
+    $step = $(if ($sid) { switch ([string](Get-PantheonEeField $info 'sortieTag')) { 'Mission1' { 1 } 'Mission2' { 2 } 'Final' { 3 } default { $null } } } else { $null })
+    return [ordered]@{ sortieId = $(if ($sid) { $sid } else { $null }); step = $step; tag = $(if ($tag) { $tag } else { $null }); cooldown = $cd }
 }
 
 function Copy-PantheonMissionKept {
@@ -3483,13 +3952,35 @@ function Read-PantheonMissionLedgerLines {
     # that belongs to the third or a later catch clause of a try is given to the clause before it (tried on twelve
     # shapes of try and five kinds of failure, 2026-12-15; one or two clauses were right every time). The suite
     # holds every script of the project to two clauses.
-    param([string]$Path, [int]$Tries = 0)
+    # (2026-12-25, memory) -Told: a table that is told the mark of the file's bytes ('none' when there is no ledger), taken
+    # a piece at a time while nobody can write the file; the lines given are of those very bytes. -Known: @{ mark; lines }
+    # of an earlier reading, whose lines are given when the mark is the same. -MarkOnly, with -Told: the mark, no lines.
+    param([string]$Path, [int]$Tries = 0, $Told = $null, $Known = $null, [switch]$MarkOnly)
     if ($Tries -le 0) { $Tries = [int]$script:EeLedgerTries }
+    if ($null -ne $Told) { $Told['mark'] = 'none' }
     $why = ''
     for ($try = 1; $try -le $Tries; $try++) {
         if (-not [IO.File]::Exists($Path)) { return $null }
-        try { $read = [IO.File]::ReadAllLines($Path, $script:EeUtf8); return ,$read }
-        catch {
+        try {
+            if ($null -eq $Told) { $read = [IO.File]::ReadAllLines($Path, $script:EeUtf8); return ,$read }
+            $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 16384)
+            try {
+                $mark = Get-PantheonStreamMark -Stream $stream
+                $read = $null
+                if (-not $MarkOnly) {
+                    if ($null -ne $Known -and $null -ne $Known['lines'] -and [string]$Known['mark'] -ceq $mark) { $read = $Known['lines'] }
+                    else {
+                        $list = [System.Collections.Generic.List[string]]::new()
+                        $stream.Position = 0
+                        $reader = New-Object System.IO.StreamReader($stream, $script:EeUtf8, $true)
+                        while ($null -ne ($one = $reader.ReadLine())) { $list.Add($one) }
+                        $read = $list.ToArray()
+                    }
+                }
+            } finally { $stream.Dispose() }
+            $Told['mark'] = $mark
+            return ,$read
+        } catch {
             $met = $_.Exception.GetBaseException()
             if ($met -is [System.IO.FileNotFoundException] -or $met -is [System.IO.DirectoryNotFoundException]) { return $null }
             $why = $met.GetType().Name
@@ -3502,15 +3993,24 @@ function Read-PantheonMissionLedgerLines {
 function Save-PantheonMissionLedgerText {
     # Puts -Text in the ledger's place, whole or not at all (see above). Throws when it could not: the ledger is
     # then as it was, and nothing is left beside it.
-    param([string]$Path, [string]$Text)
+    # (2026-12-25, memory) -Lines instead: the lines, each with a line end after it, written one at a time (the same
+    # bytes as their text in one piece, which took three copies of the whole ledger). -Told: a table told the mark of the
+    # bytes written, as Read-PantheonMissionLedgerLines -Told tells it.
+    param([string]$Path, [string]$Text, $Lines = $null, $Told = $null)
     $dir = Split-Path $Path
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $part = $Path + '.' + [guid]::NewGuid().ToString('N') + '.part'   # the EE.log and AlecaFrame jobs both write it
     $moved = $false; $why = ''
     try {
-        $bytes = $script:EeUtf8.GetBytes($Text)
-        $stream = New-Object System.IO.FileStream($part, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
-        try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        $stream = New-Object System.IO.FileStream($part, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None, 16384)
+        try {
+            if ($null -ne $Lines) {
+                foreach ($one in $Lines) { $bytes = $script:EeUtf8.GetBytes([string]$one + "`n"); $stream.Write($bytes, 0, $bytes.Length) }
+            } else { $bytes = $script:EeUtf8.GetBytes($Text); $stream.Write($bytes, 0, $bytes.Length) }
+            $bytes = $null
+            $stream.Flush($true)
+            if ($null -ne $Told) { $stream.Position = 0; $Told['mark'] = Get-PantheonStreamMark -Stream $stream }
+        } finally { $stream.Dispose() }
         for ($try = 1; $try -le [int]$script:EeLedgerTries -and -not $moved; $try++) {
             try { [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($part, $Path, $true); $moved = $true }
             catch { $why = $_.Exception.GetBaseException().GetType().Name; if ($try -lt [int]$script:EeLedgerTries) { Start-Sleep -Milliseconds ([int]$script:EeLedgerWaitMs) } }
@@ -3531,7 +4031,7 @@ function Save-PantheonMissionLedgerText {
 # list), and ConvertTo-Json -Depth 10 writes it there as it writes the item alone with -Depth 8 (the test suite
 # compares the two ways).
 $script:EeJsonOfItem = [System.Runtime.CompilerServices.ConditionalWeakTable[object,string]]::new()
-$script:EeLedgerRowJson = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+$script:EeMissionRows = $null   # (2026-12-25) the ledger rows' JSON, kept as bytes by line (Pantheon.MissionRows, see Get-PantheonMissionsBody); $false: could not be compiled
 $script:EeJsonStats = @{ made = 0; kept = 0 }   # items whose JSON was made, and taken as kept (the suite looks)
 
 function ConvertTo-PantheonEeAnswerJson {
@@ -3657,7 +4157,7 @@ function Save-PantheonEePartFile {
         if (-not [System.IO.Directory]::Exists($dir)) { [void][System.IO.Directory]::CreateDirectory($dir) }
         $tmp = $Path + '.tmp'
         [System.IO.File]::WriteAllText($tmp, ([string]::Join([string][char]10, [string[]]$lines) + [char]10), $script:EeUtf8)
-        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop   # (bug hunt 8) its failure did not stop it: no catch, the error written out
+        Move-PantheonFileOver -From $tmp -To $Path
     } catch {
         # (Bug hunt 8) A write that failed (the disk full) leaves no .tmp behind: nothing else would ever take it away.
         if ($tmp) { try { [System.IO.File]::Delete($tmp) } catch { } }
@@ -3827,36 +4327,41 @@ function Get-PantheonEePlacesJson {
     return (ConvertTo-Json -InputObject ([ordered]@{ activities = $acts }) -Compress -Depth 8)
 }
 
-function Get-PantheonMissionsJson {
-    # /api/missions' answer: the JSON of [ordered]@{ missions = @(Get-PantheonMissions ...) } as ConvertTo-Json
-    # -Compress -Depth 10 gives it, each row's JSON kept with its ledger line (a line is a row, and the same line the
-    # same row). The rows are put in order by the same sort as Get-PantheonMissions' on the same keys in the same order,
-    # so they come out in its order.
+function Get-PantheonMissionsBody {
+    # /api/missions' answer, as its UTF-8 bytes: the JSON of [ordered]@{ missions = @(Get-PantheonMissions ...) } as
+    # ConvertTo-Json -Compress -Depth 10 gives it, each row's JSON kept with its ledger line (a line is a row, and the same
+    # line the same row). (2026-12-25, the helper's memory) The rows are kept, put in order and joined as bytes by
+    # helper/PantheonMissionRows.cs; without it (it cannot be compiled) the answer is made whole each time.
     param($Settings, [string]$Key, [int]$Limit = 0)
-    if ($Key -notmatch '^[0-9a-f]{64}$') { return '{"missions":[]}' }
-    $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
-    $ledgerLines = Read-PantheonMissionLedgerLines -Path $path -Tries 4
-    if ($null -eq $ledgerLines) { return '{"missions":[]}' }
-    if ($script:EeLedgerRowJson.Count -gt 100000) { $script:EeLedgerRowJson.Clear() }
-    $items = [System.Collections.ArrayList]::new()
-    foreach ($line in @($ledgerLines)) {
-        if (-not $line.Trim()) { continue }
-        $got = $null
-        if ($script:EeLedgerRowJson.TryGetValue($line, [ref]$got)) { $script:EeJsonStats.kept++ }
-        else {
-            # the line read as Get-PantheonMissions reads it (a line that is not JSON, or reads as nothing, is no row)
-            $rows = @($line | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ })
-            $got = @(foreach ($r in $rows) { [pscustomobject]@{ startedAt = $(if ($r.PSObject.Properties['startedAt']) { $r.startedAt } else { $null }); json = (ConvertTo-Json -InputObject $r -Compress -Depth 8) } })
-            $script:EeLedgerRowJson[$line] = $got; $script:EeJsonStats.made++
-        }
-        foreach ($g in $got) { [void]$items.Add($g) }
+    $none = $script:EeUtf8.GetBytes('{"missions":[]}')
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return , $none }
+    if ($null -eq $script:EeMissionRows) {
+        try {
+            if (-not ('Pantheon.MissionRows' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonMissionRows.cs'), $script:EeUtf8)) -Language CSharp }
+            $script:EeMissionRows = [Pantheon.MissionRows]::new()
+        } catch { $script:EeMissionRows = $false }
     }
-    $sorted = @($items | Sort-Object { [long]$_.startedAt } -Descending)
-    if ($Limit -gt 0) { $sorted = @($sorted | Select-Object -First $Limit) }
-    $sb = [System.Text.StringBuilder]::new(); [void]$sb.Append('{"missions":[')
-    for ($i = 0; $i -lt $sorted.Count; $i++) { if ($i) { [void]$sb.Append(',') }; [void]$sb.Append($sorted[$i].json) }
-    [void]$sb.Append(']}')
-    return $sb.ToString()
+    $kept = $script:EeMissionRows
+    if (-not $kept) { return , $script:EeUtf8.GetBytes((ConvertTo-Json -InputObject ([ordered]@{ missions = @(Get-PantheonMissions -Settings $Settings -Key $Key -Limit $Limit) }) -Compress -Depth 10)) }
+    $ledgerLines = Read-PantheonMissionLedgerLines -Path (Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key) -Tries 4
+    if ($null -eq $ledgerLines) { return , $none }
+    if ($kept.Count -gt 100000) { $kept.Clear() }
+    $lines = [string[]]@($ledgerLines)
+    $missing = $kept.Ask($lines)
+    foreach ($i in $missing) {
+        # the line read as Get-PantheonMissions reads it (a line that is blank, is not JSON, or reads as nothing, is no row)
+        $rows = @($(if ($lines[$i].Trim()) { $lines[$i] | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ } }))
+        $at = [long[]]@(foreach ($r in $rows) { $t = $(if ($r.PSObject.Properties['startedAt']) { $r.startedAt } else { $null }); try { [long]$t } catch { [long]::MinValue } })
+        $kept.Keep($i, $at, [string[]]@(foreach ($r in $rows) { ConvertTo-Json -InputObject $r -Compress -Depth 8 }))
+    }
+    $script:EeJsonStats.made += $missing.Length; $script:EeJsonStats.kept += $lines.Length - $missing.Length
+    return , $kept.Answer($Limit)
+}
+
+function Get-PantheonMissionsJson {
+    # The same answer as text.
+    param($Settings, [string]$Key, [int]$Limit = 0)
+    return $script:EeUtf8.GetString((Get-PantheonMissionsBody -Settings $Settings -Key $Key -Limit $Limit))
 }
 
 function Get-PantheonMissions {
@@ -3868,7 +4373,10 @@ function Get-PantheonMissions {
     $ledgerLines = Read-PantheonMissionLedgerLines -Path $path -Tries 4
     if ($null -eq $ledgerLines) { return @() }
     $rows = @($ledgerLines | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ })
-    $rows = @($rows | Sort-Object { [long]$_.startedAt } -Descending)
+    # (2026-12-25) Missions that started at the same moment stay in the ledger's order, as in Get-PantheonMissionsBody: Windows
+    # PowerShell's Sort-Object puts equal ones in either order, so their place in the ledger is the second key.
+    $place = @(0)
+    $rows = @($rows | Sort-Object -Property @{ Expression = { [long]$_.startedAt }; Descending = $true }, @{ Expression = { ($place[0]++) }; Descending = $false })
     if ($Limit -gt 0) { $rows = @($rows | Select-Object -First $Limit) }
     return $rows
 }
@@ -3932,6 +4440,11 @@ function Get-PantheonSnapshotTimeline {
                     $script:EeHistoryKept[$hf.FullName] = @{ stamp = $hStamp; rec = $r; mark = [string]$hOne[0].mark }
                 }
             }
+        } elseif ($null -ne $Told) {
+            # (2026-12-25, memory) told only: the kept record's mark by the same rule as above, else the mark alone
+            $hf = $files[$i]; $hKept = $script:EeHistoryKept[$hf.FullName]
+            if ($hKept -and $hKept.stamp -ceq ([string]$hf.Length + ':' + [string]$hf.LastWriteTimeUtc.Ticks)) { [void]$Told.Add(@{ path = $hf.FullName; mark = $hKept.mark; bytes = $null; data = $null }) }
+            else { [void](Read-PantheonJsonFile -Path $hf.FullName -Told $Told -MarkOnly) }
         } else { $r = Read-PantheonJsonFile -Path $files[$i].FullName -Told $Told -TellOnly:$TellOnly }
         if (-not $r) { continue }
         $t = $(if ($r.PSObject.Properties['sourceTime'] -and [long]$r.sourceTime -gt 0) { [long]$r.sourceTime } else { [long]$r.at })
@@ -3964,8 +4477,8 @@ function Get-PantheonSnapshotTimeline {
     return @($out | Sort-Object t)
 }
 
-# (0.1.89) What went wrong in the ledger's workings-out that it worked round (the booster log not read), the last 50,
-# each also told to the event notes (Write-PantheonEventNote) when those are loaded.
+# (0.1.89) What went wrong in the ledger's workings-out that it worked round (the booster log not read), the last 50
+# (the suite reads them), each also told to the event notes (Write-PantheonEventNote) when those are loaded.
 $script:EeLedgerNotes = New-Object System.Collections.ArrayList
 
 function Add-PantheonMissionLedgerNote {
@@ -3976,8 +4489,6 @@ function Add-PantheonMissionLedgerNote {
     if ($ev) { try { [void](& $ev ('Mission ledger: ' + $Text)) } catch { } }
     Write-Host "Mission ledger: $Text"
 }
-
-function Get-PantheonMissionLedgerNotes { return @($script:EeLedgerNotes) }
 
 function Get-PantheonMissionJudging {
     # Which missions Set-PantheonMissionAttribution works out (again) at -NowMs: new missions (no `confidence`), recent
@@ -4039,6 +4550,12 @@ function Set-PantheonMissionAttribution {
         $Kept['now'] = $NowMs; $Kept['judged'] = $todo.Count; $Kept['until'] = $judgingNow.until
     }
     $endOf ={ param($m) $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { [long]$m.startedAt }) }
+    # (2026-12-26, the check of a night's missions) From when on a snapshot holds a mission's rewards: the same moment its
+    # own "after" snapshot is looked for from. The game's inventory time is cut to the whole second and is often just
+    # before the result line (in about half of all missions, by less than a second). The count of a window's missions went by the
+    # result alone, so the mission before, whose rewards were already in the window's first snapshot, was counted into the
+    # next one: most missions of that night were said to share their rewards, when few did.
+    $rewardedFrom = { param($m, [long]$began) [Math]::Max($began, $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { $began }) - $script:AfterSlackMs) }
     # The loadout as a mission keeps it, from a history record that holds one ({ t, loadout }); matched against the
     # Warframe EE.log says was used.
     $loadoutOf = {
@@ -4063,7 +4580,11 @@ function Set-PantheonMissionAttribution {
     # owner: "Yes restore them"). One that finds none is marked `loadoutLookedBack` and not looked at again, so the
     # history is read only while such a mission is there. Nothing else of the mission changes.
     # (2026-12-18) the same tests, the one that goes through every mission judged last
-    $back = @($all | Where-Object { -not (Get-PantheonEeField $_ 'loadout') -and -not (Get-PantheonEeField $_ 'loadoutLookedBack') -and $todo -notcontains $_ })
+    # (2026-12-25, memory) a loop that reads the two fields off each mission, not a script block with two calls for each
+    $back = @(foreach ($m in $all) {
+        $p = $m.PSObject.Properties; $lo = $p['loadout']; $lb = $p['loadoutLookedBack']
+        if (-not ($lo -and $lo.Value) -and -not ($lb -and $lb.Value) -and $todo -notcontains $m) { $m }
+    })
     if ($back.Count) {
         $withLo = [System.Collections.ArrayList]::new()
         $histDir = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'history'
@@ -4090,6 +4611,21 @@ function Set-PantheonMissionAttribution {
             elseif ($lo.Count) { $m | Add-Member -NotePropertyName 'loadout' -NotePropertyValue (& $loadoutOf $m $lo[0]) }
             else { $m | Add-Member -NotePropertyName 'loadoutLookedBack' -NotePropertyValue $true -Force }
         }
+    }
+    # (2026-12-26) Older missions, not judged again, that were counted together by that mistake: their window counted once
+    # more from the missions themselves (no history is read). One alone in its window has it for itself; the others keep
+    # what they have. Those put right are 'full' from then on, so a later working-out finds nothing to change. A row left
+    # as it was (a stand-in, which has pantheonStill) was looked at when it was last made the whole way.
+    # The missions stand in the order they began: one is alone when the next began after its window and none before it
+    # has rewards that came after the window's first snapshot (the latest such moment so far is carried along).
+    $lastFrom = [long]::MinValue
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        $m = $all[$i]; $p = $m.PSObject.Properties; $earlier = $lastFrom
+        $from = & $rewardedFrom $m ([long]$m.startedAt); if ($from -gt $lastFrom) { $lastFrom = $from }
+        if (-not $p['confidence'] -or $m.confidence -ne 'shared-window' -or $p['pantheonStill'] -or -not $p['snapshots'] -or -not $m.snapshots) { continue }
+        $b = $m.snapshots.before; $e = $m.snapshots.after
+        if (-not $b -or -not $e -or $earlier -gt [long]$b -or ($i + 1 -lt $all.Count -and [long]$all[$i + 1].startedAt -lt [long]$e) -or $todo -contains $m) { continue }
+        $m.confidence = 'full'; $m.windowMissions = 1
     }
     if ($todo.Count -eq 0) { return }
     $since = [long](($todo | ForEach-Object { [long]$_.startedAt } | Measure-Object -Minimum).Minimum)
@@ -4144,7 +4680,7 @@ function Set-PantheonMissionAttribution {
                 $inCount = 0
                 for ($wi = 0; $wi -lt $all.Count; $wi++) {
                     if ($windowStarts[$wi] -lt $e) {
-                        if ($null -eq $windowEnds[$wi]) { $windowEnds[$wi] = & $endOf $all[$wi] }
+                        if ($null -eq $windowEnds[$wi]) { $windowEnds[$wi] = & $rewardedFrom $all[$wi] $windowStarts[$wi] }
                         if ($windowEnds[$wi] -gt $b) { $inCount++ }
                     }
                 }
@@ -4278,7 +4814,7 @@ function Get-PantheonMissionBoosts {
 # - the session files, by what the ledger takes from each (the login name, the session's start, each mission's id
 #   and record as JSON: Get-PantheonEeSessionMark), so the running session's file, written again at every reading,
 #   counts as the same while its missions are; what a file gave is kept by the mark of its bytes;
-# - the ledger's lines;
+# - the ledger's file, by its bytes;
 # - the history files the snapshot timeline is read from and the booster log, by their bytes;
 # - the clock: only until the moment a mission would leave the ones judged again (Set-PantheonMissionAttribution
 #   tells it), because a mission that leaves them has its line written anew;
@@ -4332,14 +4868,6 @@ function Get-PantheonEeToldMark {
     return (Get-PantheonEeTextMark -Text $sb.ToString())
 }
 
-function Get-PantheonEeLinesMark {
-    # One mark for the ledger's lines as read ($null: there is no ledger file).
-    param($Lines)
-    if ($null -eq $Lines) { return 'none' }
-    $list = [string[]]@($Lines)
-    return (Get-PantheonEeTextMark -Text ([string]$list.Length + "`n" + [string]::Join("`n", $list)))
-}
-
 function Get-PantheonEeSessionMark {
     # A mark of everything the mission ledger takes from one session (as read from its file): the login name the
     # account is found by, the session's start, and of each mission its id and its record as JSON, made with the
@@ -4381,7 +4909,7 @@ function Get-PantheonEeMissionTexts {
         try {
             if (-not ('Pantheon.JsonSlice' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonSlice.cs'), $script:EeUtf8)) -Language CSharp }
             $script:EeSliceReady = $true
-        } catch { }
+        } catch { }   # (told by nobody: the slower way below gives the same)
     }
     if (-not $script:EeSliceReady) { return $null }
     # the text as Read-PantheonJsonFile takes it from the bytes (Get-PantheonBytesText in Pantheon.Account: a byte order
@@ -4571,10 +5099,23 @@ function Get-PantheonEeSessionDigest {
 # for the path that holds another reading's key is not bad, only behind: a miss, left for the write to replace. A file
 # that cannot be opened (busy: another runspace moving one into place) is a miss and left as it is; only a file that was
 # read and is not as written is deleted.
-$script:EeDigestRules = @{ n = 3; code = 'b74f01e4cf0a73f6' }
+$script:EeDigestRules = @{ n = 6; code = '91a5a2b57e060813' }
 $script:EeDigestMark = 'digest rules ' + [string]$script:EeDigestRules.n + '|' + [string]$PSVersionTable.PSVersion
 $script:EeDigestDir = $null
 $script:EeDigestStats = @{ read = 0; written = 0; bad = 0; pruned = 0; behind = 0; busy = 0 }
+
+function Get-PantheonEeKnownDigest {
+    # (2026-12-25, memory) The digest kept in this runspace for a session file with these bytes (-Mark), as
+    # Get-PantheonEeSessionDigest finds it: under the file's own mark, or under that of the file it differs from only in
+    # its time of reading. $null when none is kept. Apart from that function, so that the digests' code stays as it is
+    # (Get-PantheonEeDigestCode).
+    param([string]$Mark)
+    if ($Mark -ceq 'none' -or $Mark.StartsWith('unread:')) { return $null }
+    $culture = '|' + [Globalization.CultureInfo]::CurrentCulture.Name
+    $digest = $script:EeSessionDigests[$Mark + $culture]
+    if (-not $digest -and $script:EeSessionSameAs.ContainsKey($Mark)) { $digest = $script:EeSessionDigests[[string]$script:EeSessionSameAs[$Mark] + $culture] }
+    return $digest
+}
 
 function Get-PantheonEeDigestCode {
     # The mark of the code a digest is made and kept by (for the test suite; never called on the way): the text of the
@@ -4773,7 +5314,7 @@ function Limit-PantheonEeDigestFiles {
 
 function Get-PantheonEeSessionDigests {
     # The kept sessions as Get-PantheonEeSessions -Told reads them (the same files, newest first, -Limit; -Told is
-    # told each file and keeps its bytes), each as its digest (Get-PantheonEeSessionDigest). Files that gave no
+    # told each file and keeps its bytes, or its digest when that is known), each as its digest (Get-PantheonEeSessionDigest). Files that gave no
     # session are left out, as there.
     param($Settings, [int]$Limit = 50, $Told = $null, [string]$Key = '')
     if ($null -eq $Told) { $Told = [System.Collections.ArrayList]::new() }
@@ -4781,7 +5322,7 @@ function Get-PantheonEeSessionDigests {
     [void](Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $Told -TellOnly -Key $Key)
     $out = [System.Collections.ArrayList]::new()
     for ($i = $from; $i -lt $Told.Count; $i++) {
-        $digest = Get-PantheonEeSessionDigest -One $Told[$i]
+        $digest = $(if ($Told[$i]['digest']) { $Told[$i]['digest'] } else { Get-PantheonEeSessionDigest -One $Told[$i] })
         if ($digest) { [void]$out.Add($digest) }
     }
     return @($out)
@@ -4804,7 +5345,7 @@ function Get-PantheonEeSessionsMark {
         if ($fileMark.StartsWith('unread:')) { $m = $fileMark }
         if (-not $m) {
             # (2026-12-18) by the file's digest, which the working-out itself then uses (Get-PantheonEeSessionDigest)
-            $digest = Get-PantheonEeSessionDigest -One $one
+            $digest = $(if ($one['digest']) { $one['digest'] } else { Get-PantheonEeSessionDigest -One $one })
             $m = $(if ($digest) { [string]$digest.mark } else { 'none' })
             if ($known) { $Call.fresh[$fileMark] = $m }
         }
@@ -4878,9 +5419,9 @@ function Get-PantheonLedgerKept {
             $Call.why = ''; return 0
         }
         $Call.why = 'the ledger''s lines'
-        $lines = $null
-        $lines = Read-PantheonMissionLedgerLines -Path $path
-        if ((Get-PantheonEeLinesMark -Lines $lines) -cne [string]$rec['ledger']) { return $null }
+        $ledgerTold = @{}
+        [void](Read-PantheonMissionLedgerLines -Path $path -Told $ledgerTold -MarkOnly)   # (2026-12-25) by the file's bytes
+        if ([string]$ledgerTold['mark'] -cne [string]$rec['ledger']) { return $null }
         if ($rec['judged'] -gt 0) {
             $Call.why = 'the snapshots'
             $list = [System.Collections.ArrayList]::new()
@@ -4899,7 +5440,7 @@ function Get-PantheonLedgerKept {
             }
         }
         # The booster step as the whole way has it at this place; whatever comes after, it is not run again in this call.
-        try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $Key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { }
+        try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $Key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { Add-PantheonFault -Step 'EE.log: the boosters' -Err $_ }
         $Call.boosted[$Key] = $true
         $Call.why = 'the clock'
         $now = Get-PantheonLedgerNow
@@ -4920,7 +5461,7 @@ function Set-PantheonLedgerKept {
     # After an account's ledger was worked out the whole way: when nothing was written, a record of what that went
     # by is made for the call's end to keep; otherwise the account's record is forgotten. -None: the account had no
     # session. Never throws: without a record the next call works the account out again.
-    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, $Lines = $null, [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None)
+    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, [string]$LedgerMark = '', [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None)
     $path = $null
     try {
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
@@ -4948,8 +5489,8 @@ function Set-PantheonLedgerKept {
         $rec['sessions'] = [string](Get-PantheonEeSessionsMark -Call $Call -Told $Told['sessions'])
         $rec['none'] = [bool]$None
         if (-not $None) {
-            if ($null -eq $Judging['until'] -or $null -eq $Judging['now']) { return }
-            $rec['ledger'] = [string](Get-PantheonEeLinesMark -Lines $Lines)
+            if ($null -eq $Judging['until'] -or $null -eq $Judging['now'] -or -not $LedgerMark) { return }
+            $rec['ledger'] = $LedgerMark
             $rec['count'] = [int]$Count
             $rec['waiting'] = @($Waiting | ForEach-Object { , ([string[]]@([string]$_[0], [string]$_[1])) })
             $rec['now'] = [long]$Judging['now']; $rec['until'] = [long]$Judging['until']; $rec['judged'] = [int]$Judging['judged']
@@ -4973,18 +5514,18 @@ function Set-PantheonLedgerKeptAfterWrite {
     # mission and every AlecaFrame import). The record stands for "the whole way now would write nothing": it holds
     # when the working-out just done is one a second would leave as it is, which the test suite's comparison of every
     # kept answer met with the whole way checks (Set-PantheonLedgerKept, -Compare).
-    # What differs from a record after a working-out that wrote nothing: the ledger's lines are the ones written
-    # (-Lines, in their order; Read-PantheonMissionLedgerLines gives them back so), and the missions the next would
+    # What differs from a record after a working-out that wrote nothing: the ledger's mark is that of the bytes written
+    # (-LedgerMark, of -Lines: Save-PantheonMissionLedgerText -Told), and the missions the next would
     # work out again are found among the rows written (-Missions) by the same filter (Get-PantheonMissionJudging), at
     # the same clock (-NowMs). Their snapshots and booster log are told again when they start elsewhere than this
     # working-out's did. No record when an error was met on the way, when invasion missions wait for a reward (the world
     # state changes outside the files), or when anything is not as expected. Never throws.
-    param($Call, $Settings, [string]$Key, $Told, $Judging, [string[]]$Lines, $Missions, [long]$NowMs, $Waiting)
+    param($Call, $Settings, [string]$Key, $Told, $Judging, [string[]]$Lines, [string]$LedgerMark, $Missions, [long]$NowMs, $Waiting)
     $path = $null
     try {
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
         $Call.records[$path] = $null
-        if ($null -eq $Judging -or $null -eq $Lines) { return }
+        if ($null -eq $Judging -or $null -eq $Lines -or -not $LedgerMark) { return }
         if (@($Waiting).Count -gt 0) { return }
         if (-not (Test-PantheonEeErrorMark -Mark $Call.errors)) { return }
         if ($null -eq $Call.accountsMark) { $Call.accountsMark = Get-PantheonEeToldMark -Told $Call.accounts }
@@ -5004,7 +5545,7 @@ function Set-PantheonLedgerKeptAfterWrite {
         $rec['sessions'] = [string](Get-PantheonEeSessionsMark -Call $Call -Told $Told['sessions'])
         $rec['none'] = $false
         $rec['from'] = 'write'
-        $rec['ledger'] = [string](Get-PantheonEeLinesMark -Lines $Lines)
+        $rec['ledger'] = $LedgerMark
         $rec['count'] = [int]@($Lines).Count
         $rec['waiting'] = @()
         $rec['now'] = [long]$NowMs; $rec['until'] = [long]$next.until; $rec['judged'] = [int]@($next.todo).Count
@@ -5086,16 +5627,35 @@ function Save-PantheonLedgerCall {
 # is. After the steps each stand-in is checked: nothing was laid on it, its orphan flag is as it was, and its credits
 # check is the same; when one is not, the account is worked out again the whole way. In this process only; -Whole
 # never uses it. ---
-$script:EeLedgerRows = @{}   # ledger path -> @{ idOf (line -> id); rows (id -> stand-in); rec (id -> its session record's JSON) }
+# ledger path -> @{ idOf (line -> id); rows (id -> stand-in); rec (id -> its session record's JSON); mark, lines (the file as it
+# was left: its bytes' mark and its lines, mostly the very texts of idOf, so that it is not read again while it is the same) }
+$script:EeLedgerRows = @{}
 $script:EeLedgerRowsStats = @{ left = 0; made = 0; again = 0 }
 $script:EeLedgerClockMs = 0   # the test suite and the proofs only: the clock a working-out goes by (0: the real one)
-$script:EeLedgerRowFields = 15   # the fields of a stand-in (New-PantheonLedgerRowStandIn)
+$script:EeLedgerRowFields = 16   # the fields of a stand-in (New-PantheonLedgerRowStandIn)
 
 function Get-PantheonLedgerNow {
     # The clock, read once for a working-out of an account (its rows, its invasions and its attribution go by the same
     # moment) and for the kept answer's clock; $script:EeLedgerClockMs instead when a test sets it.
     if ($script:EeLedgerClockMs -gt 0) { return [long]$script:EeLedgerClockMs }
     return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+}
+
+function Test-PantheonMissionReplaced {
+    # (2026-12-26) Whether a stored mission that its session, read again, no longer lists (-Row) is part of one that it
+    # does list (-Listed, the session's own missions), or holds one: more than half of the shorter one's time is the
+    # other's too. So it was when a parser fix put two halves of a mission together (the squad's host had left) or took
+    # one long stay apart into its missions (Icebind): the old row stood beside the new ones and counted twice.
+    param($Row, $Listed)
+    $span = { param($m) $from = [long](Get-PantheonEeField $m 'startedAt'); $to = [long](Get-PantheonEeField $m 'endedAt'); if (-not $to) { $to = [long](Get-PantheonEeField $m 'outcomeAt') }; @($from, [Math]::Max($from, $to)) }
+    $a = & $span $Row
+    foreach ($m in @($Listed)) {
+        if ($null -eq $m) { continue }
+        $b = & $span $m
+        $shared = [Math]::Min($a[1], $b[1]) - [Math]::Max($a[0], $b[0])
+        if ($shared -gt 0 -and 2 * $shared -gt [Math]::Min($a[1] - $a[0], $b[1] - $b[0])) { return $true }
+    }
+    return $false
 }
 
 function New-PantheonLedgerRowStandIn {
@@ -5111,15 +5671,15 @@ function New-PantheonLedgerRowStandIn {
     $cc = $null
     $ch = $f['changes']
     if ($null -ne $ch) { $x = $ch.PSObject.Properties['cur:RegularCredits']; if ($x -and $null -ne $x.Value) { $cc = [pscustomobject]@{ 'cur:RegularCredits' = $x.Value } } }
-    $orphan = $false; $cred = ''
-    foreach ($c in @($f['checks'])) { if ($c -and $c.rule -eq 'orphan' -and $c.action -eq 'doubt') { $orphan = $true }; if ($c -and $c.rule -eq 'credits') { $cred = [string]$c.text } }
+    $orphan = $false; $cred = ''; $replaced = $false
+    foreach ($c in @($f['checks'])) { if ($c -and $c.rule -eq 'orphan') { if ($c.action -eq 'doubt') { $orphan = $true } elseif ($c.action -eq 'replaced') { $replaced = $true } }; if ($c -and $c.rule -eq 'credits') { $cred = [string]$c.text } }
     $inv = $f['invasion']; $reward = $null
     if ($null -ne $inv) { $x = $inv.PSObject.Properties['reward']; if ($x) { $reward = $x.Value } }
     $still = [bool]($p['confidence'] -and ($f['loadout'] -or $f['loadoutLookedBack']) -and -not ($inv -and -not $reward))
     return [pscustomobject]@{ startedAt = $f['startedAt']; outcomeAt = $f['outcomeAt']; endedAt = $f['endedAt']
         confidence = $f['confidence']; snapshots = $f['snapshots']; outcome = $f['outcome']; creditsReward = $f['creditsReward']
         changes = $cc; loadout = $true; checks = @(); sessionStartedAt = $f['sessionStartedAt']; missionType = $f['missionType']
-        pantheonOrphan = $orphan; pantheonCredits = $cred; pantheonStill = $still }
+        pantheonOrphan = $orphan; pantheonReplaced = $replaced; pantheonCredits = $cred; pantheonStill = $still }
 }
 
 function Test-PantheonLedgerRowStill {
@@ -5137,7 +5697,7 @@ function Set-PantheonLedgerRows {
     # A row made the whole way may stand in next time only when it came out as the line read for it (what that
     # working-out laid on it is what the line held) and the attribution had already let it go: then the same line,
     # the same record and the same checks make it come out the same again.
-    param([string]$Path, $ById, $Objs, $StandIns, $RecOf, $ReadLine, [long]$NowMs, $Kept)
+    param([string]$Path, $ById, $Objs, $StandIns, $RecOf, $ReadLine, [long]$NowMs, $Kept, [string]$Mark = '', $Lines = $null)
     try {
         $idOf = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
         $rows = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
@@ -5159,7 +5719,7 @@ function Set-PantheonLedgerRows {
             $rec[$id] = $(if ($RecOf.ContainsKey($id)) { [string]$RecOf[$id] } else { '' })   # '': made from no record
         }
         if ($script:EeLedgerRows.Count -ge 8 -and -not $script:EeLedgerRows.ContainsKey($Path)) { $script:EeLedgerRows.Clear() }
-        $script:EeLedgerRows[$Path] = @{ idOf = $idOf; rows = $rows; rec = $rec }
+        $script:EeLedgerRows[$Path] = @{ idOf = $idOf; rows = $rows; rec = $rec; mark = $Mark; lines = $Lines }
     } catch { $script:EeLedgerRows.Remove($Path) }
 }
 
@@ -5221,8 +5781,8 @@ function Update-PantheonMissionLedger {
         $objs = [ordered]@{}
         $standIns = @{}; $recOf = @{}; $readLine = @{}; $redo = $false
         $nowRows = Get-PantheonLedgerNow
-        $ledgerRead = $null   # kept answer: the lines as read
-        $ledgerRead = Read-PantheonMissionLedgerLines -Path $path   # (2026-12-15) $null: no ledger yet; throws when it is there and cannot be read
+        $ledgerTold = @{}   # kept answer: the mark of the bytes the lines were read from
+        $ledgerRead = Read-PantheonMissionLedgerLines -Path $path -Told $ledgerTold -Known $rowsKept   # (2026-12-15) $null: no ledger yet; throws when it is there and cannot be read
         if ($null -ne $ledgerRead) {
             foreach ($line in $ledgerRead) {
                 if (-not $line.Trim()) { continue }
@@ -5276,12 +5836,19 @@ function Update-PantheonMissionLedger {
             $inSession[$s.start] = @($s.ids)
             $hubStarts[$s.start] = @($s.hubStarts)
         }
+        # (2026-12-26) Such a row that is part of a mission the session does list (or holds one) is kept too, marked
+        # 'replaced' instead of a doubt: no count has it (Test-PantheonMissionReplaced; the page: engine/play.js, apart).
+        $replaced = @{}
         foreach ($id in @($objs.Keys)) {
             $o = $objs[$id]; $sk = [string](Get-PantheonEeField $o 'sessionStartedAt')
             $lone = [bool]($sk -and $inSession.ContainsKey($sk) -and $inSession[$sk] -notcontains $id)
+            $isPart = $lone -and (Test-PantheonMissionReplaced -Row $o -Listed @(foreach ($lid in $inSession[$sk]) { if ($objs.Contains($lid)) { $objs[$lid] } }))
+            # one whose session is no longer kept stays marked as it was
+            if (-not $lone -and $sk -and -not $inSession.ContainsKey($sk)) { $isPart = $(if ($standIns.ContainsKey($id)) { [bool]$o.pantheonReplaced } else { [bool]@(foreach ($c in @(Get-PantheonEeField $o 'checks')) { if ($c -and $c.rule -eq 'orphan' -and $c.action -eq 'replaced') { $c } }).Count }) }
+            if ($isPart) { $replaced[$id] = $true }
             if ($standIns.ContainsKey($id)) {
                 # a row left as it was is flagged as it was (its session's lists are what they were for it), and never let go
-                if ($lone -ne [bool]$o.pantheonOrphan -or ($lone -and [string]$o.missionType -eq 'MT_HIGHWAY' -and $hubStarts[$sk] -contains [string]$o.startedAt)) { $redo = $true; break }
+                if (($lone -and -not $isPart) -ne [bool]$o.pantheonOrphan -or [bool]$isPart -ne [bool]$o.pantheonReplaced -or ($lone -and [string]$o.missionType -eq 'MT_HIGHWAY' -and $hubStarts[$sk] -contains [string]$o.startedAt)) { $redo = $true; break }
                 continue
             }
             if ($lone) {
@@ -5289,17 +5856,20 @@ function Update-PantheonMissionLedger {
                     $objs.Remove($id); if ($byId.Contains($id)) { $byId.Remove($id); $changed = $true }
                     continue
                 }
-                Set-PantheonMissionCheck -Mission $o -Rule 'orphan' -Action 'doubt' -Text 'Its play session, read again, no longer shows this mission; kept as it was first read.'
+                if ($isPart) { Set-PantheonMissionCheck -Mission $o -Rule 'credits'; Set-PantheonMissionCheck -Mission $o -Rule 'orphan' -Action 'replaced' -Text 'Its play session, read again, has this time in another mission''s record; kept, and not counted.' }
+                else { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' -Action 'doubt' -Text 'Its play session, read again, no longer shows this mission; kept as it was first read.' }
             }
-            else { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' }
+            elseif (-not $isPart) { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' }
         }
         if ($redo) { continue }
         # (s57) Event boosters and the ones entered by hand into the booster log, before the missions are judged.
         # (2026-12-15) Not a second time in one call: the kept answer's asking has run it when it got that far.
-        if (-not ($call -and $call.boosted.ContainsKey($key)) -and -not $boostedHere) { $boostedHere = $true; try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { } }
+        if (-not ($call -and $call.boosted.ContainsKey($key)) -and -not $boostedHere) { $boostedHere = $true; try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { Add-PantheonFault -Step 'EE.log: the boosters' -Err $_ } }
         foreach ($kid in @($standIns.Keys)) { $objs[$kid].checks = @() }
-        Set-PantheonMissionAttribution -Settings $Settings -Key $key -Missions @($objs.Values) -Kept $judging -NowMs $nowRows
-        Test-PantheonMissionCredits -Missions @($objs.Values)
+        # (2026-12-26) a replaced row is judged no more, and no window counts it
+        $judgedRows = @(if ($replaced.Count) { foreach ($id in @($objs.Keys)) { if (-not $replaced.ContainsKey($id)) { $objs[$id] } } } else { $objs.Values })
+        Set-PantheonMissionAttribution -Settings $Settings -Key $key -Missions $judgedRows -Kept $judging -NowMs $nowRows
+        Test-PantheonMissionCredits -Missions $judgedRows
         # each row left as it was: nothing laid on it, and its credits check as it was
         foreach ($kid in @($standIns.Keys)) {
             $si = $objs[$kid]
@@ -5328,18 +5898,19 @@ function Update-PantheonMissionLedger {
         }
         $script:EeLedgerRowsStats.left += $standIns.Count; $script:EeLedgerRowsStats.made += ($byId.Count - $standIns.Count)
         # kept answer: a record of what this working-out went by, when it wrote nothing
-        if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines $ledgerRead -Changed $changed -Count $byId.Count -Waiting $waiting }
+        if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -LedgerMark ([string]$ledgerTold['mark']) -Changed $changed -Count $byId.Count -Waiting $waiting }
         if ($changed) {
             # (2026-12-18) Each line by the start of the mission it was just written from (it was taken apart again for it):
             # every line is that object as JSON, or the stored line it matched.
             $lines = @(@($byId.Keys | ForEach-Object { [pscustomobject]@{ mission = $objs[$_]; line = $byId[$_] } }) | Sort-Object { [long]$_.mission.startedAt } | ForEach-Object { $_.line })
             # (2026-12-15) in one step; throws, the ledger as it was, when that cannot be done
-            Save-PantheonMissionLedgerText -Path $path -Text (($lines -join "`n") + "`n")
+            Save-PantheonMissionLedgerText -Path $path -Lines $lines -Told $ledgerTold
+            $ledgerRead = [string[]]$lines
             # (after 0.1.89, K) what the next working-out goes by, so that it meets the kept answer
-            if ($call) { Set-PantheonLedgerKeptAfterWrite -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines ([string[]]@($lines)) -Missions @($objs.Values) -NowMs $nowRows -Waiting $waiting }
+            if ($call) { Set-PantheonLedgerKeptAfterWrite -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines $ledgerRead -LedgerMark ([string]$ledgerTold['mark']) -Missions $judgedRows -NowMs $nowRows -Waiting $waiting }
         }
         # what the next working-out may leave as it was (never with -Whole)
-        if (-not $Whole) { Set-PantheonLedgerRows -Path $path -ById $byId -Objs $objs -StandIns $standIns -RecOf $recOf -ReadLine $readLine -NowMs $nowRows -Kept $rowsKept }
+        if (-not $Whole) { Set-PantheonLedgerRows -Path $path -ById $byId -Objs $objs -StandIns $standIns -RecOf $recOf -ReadLine $readLine -NowMs $nowRows -Kept $rowsKept -Mark ([string]$ledgerTold['mark']) -Lines $ledgerRead }
         $total += $byId.Count
     }
     if ($call) { Save-PantheonLedgerCall -Call $call }   # kept answer
@@ -5347,4 +5918,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Get-PantheonEeCacheCounts, Update-PantheonEeLineKindsNow, Clear-PantheonEeSessionFilesIdle, Get-PantheonMissionLedgerNotes, Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Get-PantheonEeCacheCounts, Get-PantheonMissionsBody, Update-PantheonEeLineKindsNow, Clear-PantheonEeSessionFilesIdle, Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

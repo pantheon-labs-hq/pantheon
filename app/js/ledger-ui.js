@@ -54,7 +54,7 @@ function ledgerTools(w, pickMode) {
     if (bench.status && typeof PantheonStatus !== 'undefined') {
       // With status effects (Omoikane's third measure): the expected-value fight Hephaestus shows, reloads included;
       // a target still standing after 30 s is measured by the damage dealt in that time (several magazines and reloads).
-      const sim = PantheonStatus.simulate(r.attacks ? r.attacks.map(p => p.result) : [r], t, wiki.damage, PantheonWeapon.typeMultiplier, { bane: v.bane, strip: Number(bench.strip) || 0, seconds: 30 });
+      const sim = PantheonStatus.simulate(r.attacks ? r.attacks.map(p => p.result) : [r], t, wiki.damage, PantheonWeapon.typeMultiplier, { bane: v.bane, strip: Number(bench.strip) || 0, tauStacks: (b.conditions || {}).tauStacks, seconds: 30 });
       return { dps: sim.ttk != null ? (t.health + t.shield) / Math.max(sim.ttk, 1e-9) : sim.total / Math.max(sim.seconds, 1e-9), result: r, status: sim };
     }
     return { dps: (t.health + t.shield) / Math.max(v.ttk, 1e-9), result: r };
@@ -117,6 +117,16 @@ function drawLedger(wrap, idx, w) {
   };
   pick.addEventListener('change', rate);
 
+  // (2026-12-25) Take this build out of the learning set, with its grade. A build saved in Hephaestus stays saved.
+  const dropBtn = mine ? el('button', { class: 'btn btn-quiet', type: 'button', 'data-sample-delete': mine.id, onclick: async () => {
+    if (!await gameConfirm('Remove this build from your rated builds?' + (mine.grade ? ' Your grade (' + mine.grade + ') goes with it.' : '') + ' This can\'t be undone. A build you saved stays saved.', 'REMOVE')) return;
+    try {
+      await postJson('/api/samples/delete', { id: mine.id });
+      if (forge.sampleId === mine.id) forge.sampleId = null;
+      await loadLedger(); drawLedger(wrap, idx, w);
+    } catch (e) { msg.textContent = 'Not removed: ' + e.message; }
+  } }, 'Remove from rated builds') : null;
+
   // Open the next unrated build (unrated equipped builds first).
   const nextBtn = el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => {
     const un = samples.filter(s => !s.grade && s.id !== sampleId);
@@ -169,7 +179,7 @@ function drawLedger(wrap, idx, w) {
 
   wrap.replaceChildren(el('h3', {}, 'Your grade for this build'),
     el('p', {}, el('b', {}, sugText)),
-    el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Your grade'), pick, nextBtn, addBtn, msg),
+    el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Your grade'), pick, dropBtn, nextBtn, addBtn, msg),
     el('p', { class: 'dim' }, thisLine),
     forgeDetails('ledger', 'Your rated builds: ' + samples.length + ' builds, ' + rated + ' rated', refTable,
       el('p', { class: 'dim' }, (sugHow ? sugHow + ' ' : '') + 'Every build is measured the same way: its first fire mode against a Heavy Gunner, Corpus Tech, Ancient Healer and Corrupted Heavy Gunner at level 50 and at level 200 on the Steel Path, with the conditions saved in the build. "Test damage a second" is the average over those. Grades are yours: Pantheon suggests one from your rated builds most like this one (plain statistics), once ' + PantheonLedger.MIN_RATED + ' are rated. Kept in %APPDATA%\\Pantheon\\samples.json.')));

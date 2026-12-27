@@ -13,6 +13,7 @@
 # in the open-source WFHelper project (MIT), services/alecaFrameInventory.ts. Credit: AlecaFrame, WFHelper.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
 
 $script:AccUtf8 = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Move-PantheonFileIntoPlace)
@@ -340,6 +341,14 @@ function Get-PantheonBytesMark {
     try { return [Convert]::ToBase64String($sha.ComputeHash($Bytes)) } finally { $sha.Dispose() }
 }
 
+function Get-PantheonStreamMark {
+    # (2026-12-25, memory) The mark Get-PantheonBytesMark gives the bytes from where -Stream stands to its end, read a
+    # piece at a time: a file's mark without the whole file in memory (arrays over 85 KB stay until a full collection).
+    param($Stream)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [Convert]::ToBase64String($sha.ComputeHash([System.IO.Stream]$Stream)) } finally { $sha.Dispose() }
+}
+
 function Get-PantheonBytesText {
     # (2026-12-15) The text [IO.File]::ReadAllText gives for a file that holds these bytes (a byte order mark is
     # honoured and left out, as there).
@@ -363,12 +372,20 @@ function Read-PantheonJsonFile {
     # them apart later). Without -Told nothing is different.
     # (2026-12-23, the file never missing) Read with Read-PantheonFileSteady: a file being put in place is waited for
     # a moment, never taken for one that is not there.
-    param([string]$Path, $Told = $null, [switch]$TellOnly)
+    # (2026-12-25, memory) -MarkOnly: told as with -TellOnly, but the mark is taken from the file a piece at a time and the
+    # bytes are not kept in the entry: for a reader that only asks whether the file is the one it met before.
+    param([string]$Path, $Told = $null, [switch]$TellOnly, [switch]$MarkOnly)
     if ($null -ne $Told) {
         $one = @{ path = $Path; mark = 'none'; bytes = $null; data = $null }
         [void]$Told.Add($one)
         if (Test-PantheonFileGone -Path $Path) { return $null }
         $one.mark = 'unread:' + [guid]::NewGuid().ToString('N')
+        if ($MarkOnly) {
+            $fileMark = $null
+            try { $fileMark = Read-PantheonFileSteady -Path $Path -Mark } catch { return $null }
+            $one.mark = $(if ($null -eq $fileMark) { 'none' } else { [string]$fileMark })
+            return $null
+        }
         $bytes = $null
         try { $bytes = Read-PantheonFileSteady -Path $Path -Bytes } catch { return $null }
         if ($null -eq $bytes) { $one.mark = 'none'; return $null }
@@ -423,15 +440,21 @@ function Test-PantheonFileGone {
 }
 
 function Read-PantheonFileSteady {
-    # The file's text (as File.ReadAllText with the module's UTF-8), or with -Bytes its bytes; $null when it is not
+    # The file's text (as File.ReadAllText with the module's UTF-8), or with -Bytes its bytes, or with -Mark the mark of
+    # its bytes (Get-PantheonBytesMark's, read a piece at a time: Get-PantheonStreamMark); $null when it is not
     # there (Test-PantheonFileGone). One that refuses the opener (32, 33; 5) is tried again JsonReadTries times,
     # JsonReadWaitMs apart, then the last error is thrown: a file that is there is never given as no file.
-    param([string]$Path, [switch]$Bytes)
+    param([string]$Path, [switch]$Bytes, [switch]$Mark)
     $tries = $(if (Test-PantheonShortWaits) { $script:JsonReadTriesShort } else { $script:JsonReadTries })
     for ($i = 1; ; $i++) {
         if (Test-PantheonFileGone -Path $Path) { return $null }
         try {
             if ($Bytes) { return , ([System.IO.File]::ReadAllBytes($Path)) }
+            if ($Mark) {
+                # opened as ReadAllBytes opens it: others may read it meanwhile, nobody may write it
+                $fs = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 16384)
+                try { return (Get-PantheonStreamMark -Stream $fs) } finally { $fs.Dispose() }
+            }
             return ([System.IO.File]::ReadAllText($Path, $script:AccUtf8))
         } catch {
             # (one catch clause, the kind asked inside: see the code rule in Test-Pantheon.ps1) Gone between the look
@@ -496,7 +519,7 @@ function Read-PantheonOldSummary {
 }
 
 $script:JsonWriteTries = 20     # (2026-12-23) a file a reader holds open is tried again this many times...
-$script:JsonWriteWaitMs = 50    # ...this far apart (a second in all), then the write fails with the reader's error
+$script:JsonWriteWaitMs = 50    # ...this far apart on average (a second in all), then the write fails with the reader's error
 $script:JsonWriteTriesShort = 4  # on the helper's own thread: 150 ms in all (Test-PantheonShortWaits), then it fails and the step tries again
 $script:ImportWritten = $null   # (2026-12-23) during an import, the files it wrote (Undo-PantheonImportWrites)
 
@@ -566,7 +589,9 @@ function Write-PantheonJsonFile {
                 $ex = $_.Exception
                 while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
                 if ($i -ge $tries -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
-                Start-Sleep -Milliseconds $script:JsonWriteWaitMs
+                # (2026-12-25) Never the same wait twice: Windows' sleeps end on one shared tick (about 15.6 ms), so a
+                # reader that opens the file at a steady pace could be met at the same moment by every one of the tries.
+                Start-Sleep -Milliseconds (Get-Random -Minimum ([int]($script:JsonWriteWaitMs / 5)) -Maximum ([int]($script:JsonWriteWaitMs * 9 / 5) + 1))
             }
         }
     } finally {
@@ -710,6 +735,13 @@ function Get-PantheonFolderAccountEntry {
         $mr = $(if ($null -ne $de.PSObject.Properties['masteryRank']) { $de.masteryRank } else { $null })
         return [pscustomobject][ordered]@{ key = $Key; name = 'Account (MR ' + $(if ($null -ne $mr) { $mr } else { '?' }) + ')'; source = 'de-profile'; importedAt = [long]$de.fetchedAt; profileAt = [long]$de.fetchedAt; mr = $mr }
     }
+    # (after 0.1.92, Iris's reading of dd304461) A folder whose own files are there but cannot be read is kept in the list
+    # as a stand-in entry (source 'unreadable', the profile's shape, never the newest), so a writer in a fallback (an
+    # import, a rename, a profile save with accounts.json unreadable) never saves the list without it. Its next import,
+    # or the start's repair once its meta.json reads, puts its own entry in its place.
+    if ($m.state -eq 'bad' -or $d.state -eq 'bad') {
+        return [pscustomobject][ordered]@{ key = $Key; name = 'Account (its files could not be read)'; source = 'unreadable'; importedAt = 0L; profileAt = 0L; mr = $null }
+    }
     return $null
 }
 
@@ -770,8 +802,8 @@ function Test-PantheonAccountListReadable {
 }
 
 function Save-PantheonAccountList {
-    # (2026-12-23) Under the accounts' lock; a caller that read the list to change it holds the lock over both
-    # (Update-PantheonAccountList), so two writers never lose each other's entry.
+    # (2026-12-23) Under the accounts' lock; a caller that read the list to change it holds the lock over both,
+    # so two writers never lose each other's entry.
     param($Settings, $Accounts)
     $root = Get-PantheonAccountsRoot -Settings $Settings
     Invoke-PantheonAccountLocked -Settings $Settings -Do {
@@ -786,6 +818,15 @@ function Save-PantheonAccountList {
         }
         Write-PantheonJsonFile -Path $listPath -Json (([ordered]@{ accounts = @($Accounts) }) | ConvertTo-Json -Depth 4)
     }
+}
+
+function Copy-PantheonChosenName {
+    # A name the player chose (a rename writes it in accounts.json only, never in meta.json) carried from the list entry
+    # being replaced to the one taking its place, as an import and a profile save carry it.
+    param($From, $To)
+    if ($null -eq $From.PSObject.Properties['named'] -or -not $From.named -or $null -eq $From.PSObject.Properties['name'] -or -not $From.name) { return }
+    $To | Add-Member -NotePropertyName name -NotePropertyValue ([string]$From.name) -Force
+    $To | Add-Member -NotePropertyName named -NotePropertyValue $true -Force
 }
 
 function Repair-PantheonAccountEntry {
@@ -804,12 +845,15 @@ function Repair-PantheonAccountEntry {
         $accounts = @(Get-PantheonAccounts -Settings $Settings)
         $entry = @($accounts | Where-Object { $_.key -eq $Key }) | Select-Object -First 1
         if (-not [IO.File]::Exists($invPath)) {
-            # No inventory (a profile-only account): only a missing list entry is put right, from its own files.
-            if ($entry) { return '' }
+            # No inventory (a profile-only account): only a missing list entry is put right, from its own files; (after
+            # 0.1.92) and a stand-in entry, once its own files read again.
+            $standIn = $entry -and $null -ne $entry.PSObject.Properties['source'] -and [string]$entry.source -eq 'unreadable'
+            if ($entry -and -not $standIn) { return '' }
             $fe = Get-PantheonFolderAccountEntry -Settings $Settings -Key $Key
-            if (-not $fe) { return '' }
-            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts) + @($fe))
-            return 'list entry made again from its own files'
+            if (-not $fe -or ($null -ne $fe.PSObject.Properties['source'] -and [string]$fe.source -eq 'unreadable')) { return '' }
+            if ($standIn) { Copy-PantheonChosenName -From $entry -To $fe }
+            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts | Where-Object { $_.key -ne $Key }) + @($fe))
+            return $(if ($standIn) { 'list entry made from its own files (it was a stand-in)' } else { 'list entry made again from its own files' })
         }
         $did = New-Object System.Collections.ArrayList
         $metaPath = Join-Path $dir 'meta.json'
@@ -851,9 +895,10 @@ function Repair-PantheonAccountEntry {
             $meta = Read-PantheonJsonFile -Path $metaPath
         }
         $entrySource = $(if ($entry -and $null -ne $entry.PSObject.Properties['source']) { [string]$entry.source } else { '' })
-        if (-not $entry -or ($entrySource -eq 'de-profile' -and [string]$meta.source -ne 'de-profile')) {
+        if (-not $entry -or $entrySource -eq 'unreadable' -or ($entrySource -eq 'de-profile' -and [string]$meta.source -ne 'de-profile')) {
             $new = $meta.PSObject.Copy()
             if ($entry -and $null -ne $entry.PSObject.Properties['profileAt'] -and $entry.profileAt) { $new | Add-Member -NotePropertyName profileAt -NotePropertyValue ([long]$entry.profileAt) -Force }
+            if ($entry) { Copy-PantheonChosenName -From $entry -To $new }
             Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts | Where-Object { $_.key -ne $Key }) + @($new))
             [void]$did.Add($(if ($entry) { 'list entry made from meta.json (it was a profile''s)' } else { 'list entry made again' }))
         }
@@ -894,21 +939,8 @@ function Repair-PantheonHalfImports {
         catch { $out.problem = (@($out.problem, ('An account could not be checked at start: ' + $_.Exception.Message)) | Where-Object { $_ }) -join '; ' }
     }
     $out.repaired = @($list)
-    if ($skippedAtStart.Count) { $out.problem = (@($out.problem, ('An account folder could not be read and was left out of the list: ' + ($skippedAtStart -join '; '))) | Where-Object { $_ }) -join '; ' }
+    if ($skippedAtStart.Count) { $out.problem = (@($out.problem, ('An account folder could not be read; it is listed as a stand-in until it reads: ' + ($skippedAtStart -join '; '))) | Where-Object { $_ }) -join '; ' }
     return $out
-}
-
-function Update-PantheonAccountList {
-    # (2026-12-23) The list read, changed by -Change (given the entries, it returns the new ones; $null: no change) and
-    # written, all under the accounts' lock. Returns $true when it wrote.
-    param($Settings, [scriptblock]$Change)
-    return (Invoke-PantheonAccountLocked -Settings $Settings -Do {
-        $now = @(Get-PantheonAccounts -Settings $Settings)
-        $new = & $Change $now
-        if ($null -eq $new) { return $false }
-        Save-PantheonAccountList -Settings $Settings -Accounts @($new)
-        return $true
-    })
 }
 
 $script:OperatorLoadoutFields = @('OperatorLoadOuts', 'AdultOperatorLoadOuts')
@@ -1125,6 +1157,205 @@ function Update-PantheonBoosterLogFromInventory {
     return (Add-PantheonBoosterSpans -Settings $Settings -Key $Key -New $new)
 }
 
+# (2026-12-25, asked: "show the active hex overrides ... when you're doing missions in 1999 missions") The Hex Overrides
+# taken this calendar year, accounts/<key>/calendar.json: { year, at, upgrades: [paths] }. A small file of its own, so the
+# overlay never has to take the whole inventory apart during a mission. year is the calendar year the game counts
+# (CalendarProgress.Iteration, the world state's YearIteration): the overrides end with it. at is the snapshot's time.
+function Get-PantheonCalendarTakenPath { param($Settings, [string]$Key) return (Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'calendar.json') }
+
+function Update-PantheonCalendarTakenFromInventory {
+    # Written at each import that carries the calendar; one without it leaves what was known. An override taken twice is
+    # listed twice (its effect stacks). Returns whether it was written.
+    param($Settings, [string]$Key, $Inventory, [long]$SnapTime)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return $false }
+    if (-not ($Inventory -is [System.Collections.IDictionary]) -or -not $Inventory.ContainsKey('CalendarProgress')) { return $false }
+    $cal = $Inventory['CalendarProgress']
+    if (-not ($cal -is [System.Collections.IDictionary])) { return $false }
+    $year = 0
+    if (-not $cal.ContainsKey('Iteration') -or -not [int]::TryParse([string]$cal['Iteration'], [ref]$year)) { return $false }
+    $list = @()
+    $yp = $(if ($cal.ContainsKey('YearProgress')) { $cal['YearProgress'] } else { $null })
+    if ($yp -is [System.Collections.IDictionary] -and $yp.ContainsKey('Upgrades')) {
+        foreach ($u in @($yp['Upgrades'])) {
+            # A path, or a record holding it (as app/js/engine/account.js reads them).
+            $p = ''
+            if ($u -is [string]) { $p = $u }
+            elseif ($u -is [System.Collections.IDictionary]) { foreach ($n in 'ItemType', 'Upgrade', 'Name') { if ($u.ContainsKey($n) -and $u[$n] -is [string]) { $p = $u[$n]; break } } }
+            if ($p -match '^[A-Za-z0-9_/]{1,200}$' -and $list.Count -lt 60) { $list += $p }
+        }
+    }
+    Write-PantheonJsonFile -Path (Get-PantheonCalendarTakenPath -Settings $Settings -Key $Key) -Json (([ordered]@{ year = $year; at = $SnapTime; upgrades = @($list) }) | ConvertTo-Json -Depth 3 -Compress)
+    return $true
+}
+
+function Get-PantheonCalendarTaken {
+    # @{ year; at; upgrades }, or $null when no import has said yet (or the file cannot be read).
+    param($Settings, [string]$Key)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return $null }
+    $doc = $null
+    try { $doc = Read-PantheonJsonFile -Path (Get-PantheonCalendarTakenPath -Settings $Settings -Key $Key) } catch { }
+    if (-not $doc -or -not $doc.PSObject.Properties['year'] -or -not $doc.PSObject.Properties['upgrades']) { return $null }
+    return @{ year = [int]$doc.year; at = [long]$doc.at; upgrades = @(@($doc.upgrades) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
+}
+
+# (2026-12-25, asked: "I also want Pantheon to track when I rank up mods") Mod and arcane rank-ups, told from two
+# inventory copies one after the other. Two small files in accounts/<key>:
+#   mod-ranks.json   what the newest copy held: { v, at, held: ["<card id> <rank>"], raw: ["<mod path> <unranked copies>"] };
+#                    replaced at each import, so it never grows past the player's own cards.
+#   rankups.json     the rank-ups, oldest first, the newest 3,000 of them: { id, item, from, to, at, sourceTime, since, when,
+#                    early }. item: the mod's game path; at: when it was read; the rank-up lies between since (the copy
+#                    before, 0 when not known) and sourceTime (the copy that showed it); when: the very moment, else 0.
+# How a rank-up is told: a card keeps its id as it is ranked, so a higher rank on the same id is one. An unranked card has
+# no id: the game gives it one at its first rank, and one copy leaves the unranked stack. A new ranked card with no copy
+# gone from the stack was traded for or given, and is not a rank-up. The new id's first 8 hex digits are the unix second
+# the game made it: the moment of that first rank-up. Steps between two copies are one line (rank 0 to 5).
+$script:RankUpsKept = 3000
+function Get-PantheonRankField {
+    # A field of a dictionary or of an object read with ConvertFrom-Json; $null when it has none.
+    param($Value, [string]$Name)
+    if ($Value -is [System.Collections.IDictionary]) { if (Test-PantheonKey $Value $Name) { return $Value[$Name] }; return $null }
+    if ($null -ne $Value -and $null -ne $Value.PSObject.Properties[$Name]) { return $Value.$Name }
+    return $null
+}
+
+function Get-PantheonModRanks {
+    # An inventory's ranked cards and unranked stacks: @{ held = id -> @{ item; rank }; raw = path -> copies }; $null for
+    # one without its Upgrades list (a copy shared without the mods), which says nothing about ranks.
+    param($Inventory)
+    $ups = Get-PantheonRankField $Inventory 'Upgrades'
+    if ($null -eq $ups) { return $null }
+    $held = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    $raw = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+    foreach ($u in @($ups)) {
+        $item = [string](Get-PantheonRankField $u 'ItemType')
+        if ($item -notmatch '^/[A-Za-z0-9_/]{1,200}$') { continue }
+        $id = [string](Get-PantheonOid -Value (Get-PantheonRankField $u 'ItemId'))
+        if ($id -notmatch '^[0-9a-f]{24}$') { continue }
+        # A card with no "lvl" (a Riven still veiled) is at rank 0.
+        $m = [regex]::Match([string](Get-PantheonRankField $u 'UpgradeFingerprint'), '"lvl"\s*:\s*(\d{1,2})\b')
+        $held[$id] = @{ item = $item; rank = $(if ($m.Success) { [int]$m.Groups[1].Value } else { 0 }) }
+    }
+    foreach ($r in @(Get-PantheonRankField $Inventory 'RawUpgrades')) {
+        $item = [string](Get-PantheonRankField $r 'ItemType'); $n = 0
+        if ($item -notmatch '^/[A-Za-z0-9_/]{1,200}$' -or -not [int]::TryParse([string](Get-PantheonRankField $r 'ItemCount'), [ref]$n) -or $n -lt 1) { continue }
+        $raw[$item] = $(if ($raw.ContainsKey($item)) { $raw[$item] } else { 0 }) + $n
+    }
+    return @{ held = $held; raw = $raw }
+}
+
+function Compare-PantheonModRanks {
+    # The rank-ups from one copy (-OldRanks: id -> rank, -OldRaw: path -> copies) to the next (-New, Get-PantheonModRanks).
+    param($OldRanks, $OldRaw, $New, [long]$Since, [long]$SnapTime, [long]$At)
+    $out = New-Object System.Collections.ArrayList
+    $fresh = @{}
+    foreach ($id in $New.held.Keys) {
+        $c = $New.held[$id]
+        if (-not $OldRanks.ContainsKey($id)) {
+            if ($c.rank -gt 0) { if (-not $fresh.ContainsKey($c.item)) { $fresh[$c.item] = New-Object System.Collections.ArrayList }; [void]$fresh[$c.item].Add($id) }
+            continue
+        }
+        if ($c.rank -gt $OldRanks[$id]) { [void]$out.Add([ordered]@{ id = $id; item = $c.item; from = [int]$OldRanks[$id]; to = $c.rank; at = $At; sourceTime = $SnapTime; since = $Since; when = [long]0; early = $false }) }
+    }
+    foreach ($item in $fresh.Keys) {
+        # As many as left the unranked stack, the newest ids first (an older id came from another player's hands).
+        $gone = $(if ($OldRaw.ContainsKey($item)) { $OldRaw[$item] } else { 0 }) - $(if ($New.raw.ContainsKey($item)) { $New.raw[$item] } else { 0 })
+        foreach ($id in @($fresh[$item] | Sort-Object -Descending)) {
+            if ($gone -lt 1) { break }
+            $gone--
+            $made = [Convert]::ToInt64($id.Substring(0, 8), 16) * 1000
+            $when = $(if ($made -ge ($Since - 60000) -and $made -le ($SnapTime + 60000)) { $made } else { [long]0 })
+            [void]$out.Add([ordered]@{ id = $id; item = $item; from = 0; to = $New.held[$id].rank; at = $At; sourceTime = $SnapTime; since = $Since; when = $when; early = $false })
+        }
+    }
+    return @($out)
+}
+
+function Get-PantheonEarlierRankUps {
+    # The first rank-ups before Pantheon kept them, as far as they can be told: a card in -Ranks whose id was made between
+    # two of the newest 60 history records, the later one with a copy gone from that mod's unranked stack. Its rank is the
+    # one it has now (early = $true: it may have got there in several steps).
+    param([string]$HistoryDir, $Ranks, [long]$At)
+    $out = New-Object System.Collections.ArrayList
+    if (-not [System.IO.Directory]::Exists($HistoryDir)) { return @() }
+    $names = @(Get-ChildItem -LiteralPath $HistoryDir -Filter '*.json' -File | Where-Object { $_.BaseName -match '^\d{1,15}$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First 60)
+    [array]::Reverse($names)
+    $before = [long]0
+    foreach ($f in $names) {
+        $r = Read-PantheonJsonFile -Path $f.FullName
+        $t = [long]0
+        if ($null -eq $r -or -not [long]::TryParse([string](Get-PantheonRankField $r 'sourceTime'), [ref]$t) -or $t -le 0) { continue }
+        $since = $before; if ($t -gt $before) { $before = $t }
+        if ($since -le 0 -or $t -le $since) { continue }
+        $gone = @{}
+        $changes = Get-PantheonRankField $r 'changes'
+        if ($null -eq $changes) { continue }
+        foreach ($p in $changes.PSObject.Properties) {
+            if ($p.Name -notlike 'RawUpgrades|*') { continue }
+            $pair = @($p.Value); if ($pair.Count -lt 2) { continue }
+            $n = [long]$(if ($null -eq $pair[0]) { 0 } else { $pair[0] }) - [long]$pair[1]
+            if ($n -gt 0) { $gone[$p.Name.Substring(12)] = $n }
+        }
+        if ($gone.Count -eq 0) { continue }
+        foreach ($id in @($Ranks.held.Keys | Sort-Object -Descending)) {
+            $c = $Ranks.held[$id]
+            if ($c.rank -lt 1 -or -not $gone.ContainsKey($c.item) -or $gone[$c.item] -lt 1) { continue }
+            $made = [Convert]::ToInt64($id.Substring(0, 8), 16) * 1000
+            if ($made -le $since -or $made -gt $t) { continue }
+            $gone[$c.item]--
+            [void]$out.Add([ordered]@{ id = $id; item = $c.item; from = 0; to = $c.rank; at = $At; sourceTime = $t; since = $since; when = $made; early = $true })
+        }
+    }
+    return @($out)
+}
+
+function Update-PantheonRankUpsFromInventory {
+    # At each import, before the new copy is written over the old one: the rank-ups since the last copy into rankups.json,
+    # then the new copy's ranks into mod-ranks.json. Returns how many were added. A copy older than the last one compared
+    # changes nothing. The same copy read again adds nothing (a rank-up is one card reaching one rank).
+    param($Settings, [string]$Key, $Inventory, [long]$SnapTime, [long]$NowMs = 0)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return 0 }
+    $new = Get-PantheonModRanks -Inventory $Inventory
+    if ($null -eq $new) { return 0 }
+    if ($NowMs -le 0) { $NowMs = Get-PantheonNowMsA }
+    $dir = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key
+    $ranksPath = Join-Path $dir 'mod-ranks.json'; $logPath = Join-Path $dir 'rankups.json'
+    $oldRanks = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+    $oldRaw = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+    $since = [long]0; $known = $false; $found = @()
+    $kept = Read-PantheonJsonFile -Path $ranksPath
+    if ($null -ne $kept -and $null -ne (Get-PantheonRankField $kept 'held')) {
+        $known = $true
+        [void][long]::TryParse([string](Get-PantheonRankField $kept 'at'), [ref]$since)
+        foreach ($s in @(Get-PantheonRankField $kept 'held')) { if ([string]$s -match '^([0-9a-f]{24}) (\d{1,2})$') { $oldRanks[$Matches[1]] = [int]$Matches[2] } }
+        foreach ($s in @(Get-PantheonRankField $kept 'raw')) { if ([string]$s -match '^(/[A-Za-z0-9_/]{1,200}) (\d{1,9})$') { $oldRaw[$Matches[1]] = [int]$Matches[2] } }
+    } else {
+        # The first time: against the copy this import replaces, and what the history can still tell of before it.
+        $was = Get-PantheonModRanks -Inventory (Read-PantheonJsonFile -Path (Join-Path $dir 'inventory.json'))
+        if ($null -ne $was) {
+            $known = $true
+            foreach ($id in $was.held.Keys) { $oldRanks[$id] = $was.held[$id].rank }
+            foreach ($p in $was.raw.Keys) { $oldRaw[$p] = $was.raw[$p] }
+            [void][long]::TryParse([string](Get-PantheonRankField (Read-PantheonJsonFile -Path (Join-Path $dir 'meta.json')) 'sourceTime'), [ref]$since)
+            if ($since -le $SnapTime) { $found = @(Get-PantheonEarlierRankUps -HistoryDir (Join-Path $dir 'history') -Ranks $was -At $NowMs) }
+        }
+    }
+    if ($since -gt $SnapTime) { return 0 }
+    if ($known) { $found = @($found) + @(Compare-PantheonModRanks -OldRanks $oldRanks -OldRaw $oldRaw -New $new -Since $since -SnapTime $SnapTime -At $NowMs) }
+    $added = 0
+    if ($found.Count) {
+        $log = New-Object System.Collections.ArrayList; $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        $prev = Read-PantheonJsonFile -Path $logPath
+        if ($null -eq $prev -and [System.IO.File]::Exists($logPath)) { $prev = Read-PantheonJsonFile -Path ($logPath + '.prev') }
+        foreach ($e in @($prev)) { if ($null -ne $e -and (Get-PantheonRankField $e 'id')) { [void]$log.Add($e); [void]$seen.Add("$($e.id)|$($e.to)") } }
+        foreach ($e in @($found | Sort-Object { $(if ($_.when) { $_.when } else { $_.sourceTime }) })) { if ($seen.Add("$($e.id)|$($e.to)")) { [void]$log.Add([pscustomobject]$e); $added++ } }
+        while ($log.Count -gt $script:RankUpsKept) { $log.RemoveAt(0) }
+        if ($added) { Write-PantheonJsonFile -Path $logPath -Json (ConvertTo-Json -InputObject ([object[]]$log.ToArray()) -Depth 3 -Compress) }
+    }
+    $heldList = @(foreach ($id in $new.held.Keys) { "$id $($new.held[$id].rank)" }); $rawList = @(foreach ($p in $new.raw.Keys) { "$p $($new.raw[$p])" })
+    Write-PantheonJsonFile -Path $ranksPath -Json (ConvertTo-Json -InputObject ([ordered]@{ v = 1; at = $SnapTime; held = [string[]]$heldList; raw = [string[]]$rawList }) -Depth 3 -Compress)
+    return $added
+}
+
 function Import-PantheonInventory {
     # Imports inventory text from a source ('aleca' or 'json'). Returns a result object; never throws for
     # bad input (the result says why it was refused) so callers can show the reason.
@@ -1198,7 +1429,7 @@ function Undo-PantheonImportWrites {
         try {
             if ($e.history -or -not $e.had) { [System.IO.File]::Delete($e.path) }
             elseif ([System.IO.File]::Exists($e.path + '.prev')) { [System.IO.File]::Copy($e.path + '.prev', $e.path, $true) }
-        } catch { }
+        } catch { Add-PantheonFault -Step 'Account import: a failed import undone' -Err $_ }
     }
 }
 
@@ -1244,14 +1475,20 @@ function Import-PantheonInventoryNow {
         $skinIds = Get-PantheonWeaponSkinIds -Inventory $inventory
         if ($skinIds.Count) { $trimmed['WeaponSkinIds'] = $skinIds }
     } catch { Add-PantheonAccountNote ('WeaponSkinIds skipped for this import: ' + $_.Exception.Message) }
-    Write-PantheonJsonFile -Path (Join-Path $dir 'inventory.json') -Json ($serializer.Serialize($trimmed))
-
     # When the snapshot is from (P2): the game's own sync time when the inventory carries it, else the file's
     # time, else now. Missions are matched to snapshots by this time, not by when Pantheon imported.
     $syncTime = Get-PantheonInventorySyncTime -Inventory $inventory
     $snapTime = $(if ($syncTime -gt 0) { $syncTime } elseif ($SourceTime -gt 0) { $SourceTime } else { $now })
+    # (2026-12-25) The mods ranked up since the last copy; before inventory.json is replaced, which the first comparison reads
+    # (never stops an import).
+    try { [void](Update-PantheonRankUpsFromInventory -Settings $Settings -Key $key -Inventory $inventory -SnapTime $snapTime -NowMs $now) } catch { Add-PantheonAccountNote ('Mod rank-ups were not compared for this import: ' + $_.Exception.Message) }
+    Write-PantheonJsonFile -Path (Join-Path $dir 'inventory.json') -Json ($serializer.Serialize($trimmed))
+
     # (s57) The boosters and blessings running at this snapshot, for the missions' "boosted" (never stops an import).
-    try { [void](Update-PantheonBoosterLogFromInventory -Settings $Settings -Key $key -Inventory $inventory -SnapTime $snapTime) } catch { }
+    try { [void](Update-PantheonBoosterLogFromInventory -Settings $Settings -Key $key -Inventory $inventory -SnapTime $snapTime) } catch { Add-PantheonFault -Step 'Account import: the boosters' -Err $_ }
+
+    # (2026-12-25) The Hex Overrides taken this calendar year, for the list over the game (never stops an import).
+    try { [void](Update-PantheonCalendarTakenFromInventory -Settings $Settings -Key $key -Inventory $inventory -SnapTime $snapTime) } catch { Add-PantheonFault -Step 'Account import: the Hex Overrides' -Err $_ }
 
     # The active loadout; written into history only when it changed (P2).
     $loadout = Get-PantheonActiveLoadout -Inventory $inventory
@@ -1378,7 +1615,9 @@ function Import-PantheonInventoryNow {
 
     # Account list and meta.
     $accounts = @(Get-PantheonAccounts -Settings $Settings)
-    $existing = @($accounts | Where-Object { $_.key -eq $key })
+    # (after 0.1.92) a stand-in entry (its files could not be read) gives no name, unless the player named it (a rename
+    # while it was a stand-in): its own entry is made now
+    $existing = @($accounts | Where-Object { $_.key -eq $key -and -not ($null -ne $_.PSObject.Properties['source'] -and [string]$_.source -eq 'unreadable' -and -not ($null -ne $_.PSObject.Properties['named'] -and $_.named)) })
     $name = 'Account (MR ' + $(if ($inventory.ContainsKey('PlayerLevel')) { $inventory['PlayerLevel'] } else { '?' }) + ')'
     # (BH2-012) A name the player chose is kept; the default one follows the mastery rank. A list from before
     # 'named' was kept: a name that is not of the default's form was chosen.
@@ -1421,7 +1660,7 @@ function Import-PantheonAlecaFile {
 function Get-PantheonAccountFile {
     # Path of an account's stored file; refuses anything but a 64-hex key and known names.
     param($Settings, [string]$Key, [string]$Name)
-    if ($Key -notmatch '^[0-9a-f]{64}$' -or @('inventory.json', 'summary.json', 'meta.json', 'source-de-profile.json', 'infusions.json', 'feedings.json', 'profile-lists.json') -notcontains $Name) { return $null }
+    if ($Key -notmatch '^[0-9a-f]{64}$' -or @('inventory.json', 'summary.json', 'meta.json', 'source-de-profile.json', 'infusions.json', 'feedings.json', 'rankups.json', 'fusions.json', 'profile-lists.json') -notcontains $Name) { return $null }
     $path = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) $Name
     # (2026-12-23, the file never missing) looked for again for a moment while it may be being put in place; read it with
     # Read-PantheonFileSteady, which waits out the moment of the move
@@ -1458,4 +1697,4 @@ function Set-PantheonAccountNameNow {
 
 # Shared helpers reused by other sources (e.g. Pantheon.Profile.psm1) so every source derives the same
 # account key and writes files the same safe way.
-Export-ModuleMember -Function Test-PantheonFileHeld, Test-PantheonFileGone, Read-PantheonFileSteady, Move-PantheonFileIntoPlace, Test-PantheonAccountHeldError, Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid, Get-PantheonInventorySummary, Invoke-PantheonAccountLocked, Test-PantheonAccountBusyError, Update-PantheonAccountList, Repair-PantheonAccountEntry, Repair-PantheonHalfImports, Get-PantheonAccountListRead, Get-PantheonFolderAccountEntries
+Export-ModuleMember -Function Test-PantheonFileHeld, Test-PantheonFileGone, Read-PantheonFileSteady, Move-PantheonFileIntoPlace, Test-PantheonAccountHeldError, Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, Update-PantheonCalendarTakenFromInventory, Get-PantheonCalendarTaken, Update-PantheonRankUpsFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonStreamMark, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid, Get-PantheonInventorySummary, Invoke-PantheonAccountLocked, Test-PantheonAccountBusyError, Repair-PantheonAccountEntry, Repair-PantheonHalfImports, Get-PantheonAccountListRead, Get-PantheonFolderAccountEntries

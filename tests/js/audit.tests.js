@@ -65,6 +65,18 @@
     return a.low && a.noTable && a.steelPathMismatch && a.considered === 3 && a.explained === 1 &&
       !A.auditWindow(ix, { missions: [Object.assign({}, tel, { steelPath: true })], nameOf: k => extra[k] || null, nodeOf, changes: { 'MiscItems|/Res/SteelEssence': [0, 5] } }).steelPathMismatch;
   });
+  T('reward audit: what was bought between two inventory copies is told by the log\'s purchases, by name and by relic pack', () => {
+    const buy = (item, at, count, outcome) => ({ item, at, count: count || 1, outcome: outcome || 'done' });
+    const m = Object.assign({}, gal, { snapshots: { before: 100, after: 200 }, changes: { 'RawUpgrades|/Mods/Vitality': [1, 4], 'Recipes|/Bp/Mystery': [0, 1], 'MiscItems|/Relic/LithA1': [2, 5], 'MiscItems|/Relic/LithB2': [0, 1] } });
+    const nm = k => k === 'MiscItems|/Relic/LithB2' ? { name: 'Lith B2 Intact', category: 'Relic' } : nameOf(k);
+    const run = list => A.moveOutElsewhere(ix, [m], nm, nodeOf, {}, list)[0], left = (o, n) => (o.notFromMission || []).find(i => i.name === n);
+    const all = run([buy('/Mods/Vitality', 150), buy('/Bp/Mystery', 200), buy('/Lotus/Types/BoosterPacks/RandomSyndicateProjectionPack', 160, 2)]);
+    const none = run([buy('/Bp/Mystery', 100), buy('/Bp/Mystery', 201), buy('/Bp/Mystery', 150, 1, 'open'), buy('/Lotus/Types/BoosterPacks/RandomSyndicateProjectionPack', 160, 1)]);
+    return JSON.stringify(all.changes) === JSON.stringify({ 'RawUpgrades|/Mods/Vitality': [1, 3] }) && !all.unclear && left(all, 'Vitality').change === 1 && left(all, 'Mystery Blueprint').where === 'bought' &&
+      left(all, 'Lith A1 Intact').where === 'bought in a relic pack' && left(all, 'Lith B2 Intact').bought &&   // 4 relics, 6 cards
+      none.unclear.some(i => i.name === 'Mystery Blueprint') && !left(none, 'Lith A1 Intact').bought &&   // before, after, not finished; 4 relics from 3 cards
+      A.auditLedger(ix, [m], nm, nodeOf, [buy('/Bp/Mystery', 150)]).unexplained.every(u => u.name !== 'Mystery Blueprint') && A.boughtIn(null, []) === null;
+  });
   T('reward audit: a shared snapshot window is audited once against all its missions\' tables', () => {
     const w = { before: 1, after: 2 };
     const m1 = { id: 'm1', node: 'SolNode63', missionType: 'MT_CAPTURE', outcome: 'succeeded', confidence: 'shared-window', snapshots: w, changes: { 'RawUpgrades|/Mods/Vitality': [1, 2] } };

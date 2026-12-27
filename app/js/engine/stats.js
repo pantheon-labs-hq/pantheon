@@ -169,7 +169,8 @@
     if (st.account) add('mr', 'Mastery Rank', st.account.mrGain, (st.account.mrGain > 0 ? '+' : '') + st.account.mrGain);
     if (st.account) add('maxed', 'Items maxed', st.account.maxed.length);
     if (st.account) add('new', 'New items', st.account.newItems.length);
-    if (pv.KillsTotal != null) add('kills', 'Kills', pv.KillsTotal);
+    // (Kills are DE's numbers alone: from when they count, when no copy is older than the span.)
+    if (pv.KillsTotal != null) { add('kills', 'Kills', pv.KillsTotal); if (st.period.kind !== 'all' && st.profile.partial) out[out.length - 1].since = st.profile.since; }
     if (st.account) add('platinum', 'Platinum', st.account.platinum, (st.account.platinum > 0 ? '+' : '') + st.account.platinum.toLocaleString('en-US'));
     return out;
   }

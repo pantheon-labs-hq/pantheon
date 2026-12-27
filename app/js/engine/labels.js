@@ -12,11 +12,11 @@
 'use strict';
 
 (function (global) {
-  let table = { names: {}, icons: {} };
+  let table = { names: {}, icons: {}, tilesets: {}, rooms: {}, plain: {}, weapons: [] };
   // The curated table (app/data/labels.json): { names: { key: { name, source } }, icons: { id: { id | file | glyph, source } } }.
   // A key is a game id ("/Lotus/..."), or a bare code as the game writes it in its log or its world state.
   function setTable(t) {
-    table = { names: (t && t.names) || {}, icons: (t && t.icons) || {} };
+    table = { names: (t && t.names) || {}, icons: (t && t.icons) || {}, tilesets: (t && t.tilesets) || {}, rooms: (t && t.rooms) || {}, plain: (t && t.plain) || {}, weapons: ((t && t.weapons) || []).map(([rx, words]) => [new RegExp(rx), words]) };
     caseless = null;
   }
   let caseless = null;
@@ -28,8 +28,10 @@
     const hit = table.names[k] || table.names[plain(k)];
     if (hit) return hit.name || null;
     if (k.includes('/')) return null;
-    if (!caseless) { caseless = new Map(); for (const [n, v] of Object.entries(table.names)) caseless.set(n.toLowerCase(), v); }
-    const c = caseless.get(k.toLowerCase()) || caseless.get(k.replace(/_HUB$/i, '').toLowerCase());
+    if (Object.prototype.hasOwnProperty.call(table.plain, k)) return table.plain[k];
+    if (!caseless) { caseless = new Map(); for (const [n, v] of Object.entries(table.plain)) caseless.set(n.toLowerCase(), { name: v }); for (const [n, v] of Object.entries(table.names)) caseless.set(n.toLowerCase(), v); }
+    const c = caseless.get(k.toLowerCase()) || caseless.get(k.replace(/_HUB$/i, '').toLowerCase()) ||
+      caseless.get(k.replace(/(?:Agent|Avatar)(?:PNW|MITW)?\d*$/, '').toLowerCase()) || caseless.get(bare(k).toLowerCase());
     return c ? c.name || null : null;
   }
 
@@ -41,12 +43,24 @@
   // Words written in capitals or otherwise in the game.
   const WORD = { Mk: 'MK', Ii: 'II', Iii: 'III', Iv: 'IV', Npc: 'NPC', Sp: 'SP', Hp: 'HP', Xp: 'XP', Mr: 'MR', Ui: 'UI', Ai: 'AI', Bp: 'BP' };
 
+  // (2026-12-26) A code without the letters that only say which part of the game made it ("HMTau...", "PNW...") or what
+  // kind of object it is ("...Agent", "...Avatar12", "...DamageTrigger"). The helper's ConvertTo-PantheonBareCode is the same.
+  function bare(code) {
+    let s = String(code == null ? '' : code);
+    const cut = rx => { const t = s.replace(rx, ''); if (t) s = t; };
+    s = s.replace(/^SentBryskoShotgun(?=[A-Z]|$)/, 'Vondar').replace(/^SentEntTonfa(?=[A-Z]|$)/, 'Dabormu');   // two weapons whose parts the files name otherwise
+    cut(/^(?:HMTau|HM|Tsc|PNW|JS2M|MITW|EV)(?=[A-Z][a-z])/);
+    cut(/(?:Agent|Avatar)(?:PNW|MITW)?\d*$/); cut(/(?:PNW|MITW)$/); cut(/(?:Damage|Script)*Trigger$/); cut(/F[Xx]$/); cut(/N(?:PC|pc)$/);
+    return s;
+  }
+
   // A code's last part as words: "PraghasaVendor" -> "Praghasa Vendor", "MT_DEFENSE" -> "Defense",
   // "TauFornaxDogTagAce" -> "Tau Fornax Dog Tag Ace", "SolNode177" -> "Sol Node 177". Never a path, never empty
   // for a non-empty code ("" only for nothing).
   function readable(code) {
-    let s = tail(code).replace(/\.[a-z]{2,5}$/i, '');
+    let s = tail(String(code || '').replace(/\\+\//g, '/')).replace(/\.[a-z]{2,5}$/i, '');   // (the log writes some paths "\/Lotus\/...")
     if (!s) return '';
+    s = bare(s);
     s = s.replace(/^(MT|FC|SC|CMC|ACC)_/, '');                      // DE's prefixes for mission types, factions and the like
     let parts;
     if (/^[A-Z0-9_]+$/.test(s) && /[A-Z]{2}/.test(s)) parts = s.split(/_+/).filter(Boolean).map(w => w.charAt(0) + w.slice(1).toLowerCase());
@@ -92,7 +106,10 @@
     if (own && own !== tail(k) && own !== String(rowName).trim()) return own;   // DE's own name, put in the usual case
     if (own && own !== tail(k)) return curated(k) || own;
     // (Index plan step 4b) Then the names DE's export leaves out (app/data/aliases.json, PantheonCodex): after DE's own.
-    return curated(k) || own || (typeof PantheonCodex !== 'undefined' && PantheonCodex.aliasName(k)) || readable(k);
+    const known = curated(k) || own || (typeof PantheonCodex !== 'undefined' && PantheonCodex.aliasName(k));
+    // (2026-12-26) A place on the star chart no list names: said so, its number kept to tell it from another.
+    const node = !known && k.match(/^(Sol|Tau)Node(\d+)(?:_Hard)?$/);
+    return known || (node ? 'Unnamed place' + (node[1] === 'Tau' ? ' in Tau' : '') + ' (' + node[2] + ')' : readable(k));
   }
 
   // The pictures to try for a game thing, best first (each one the page asks the helper for in turn), and the glyph
@@ -130,7 +147,47 @@
   // A name after an article of the sentence's own ("a level 200 Hollow Vein"): one of those without its "The".
   function noArticle(n) { const s = String(n == null ? '' : n); return ARTICLE_NAMES.has(s) ? s.slice(4) : s; }
 
-  const api = { setTable, curated, readable, looksBad, usable, name, icon, glyphFor, plain, tail, inSentence, noArticle };
+  // (2026-12-26, the owner: "make sure mission/log derived labels are proper english, not weird code labels")
+  // A map tileset by the game's folder ("TauFornax" -> "Fornax"); '' when the table has no name for it.
+  function tileset(folder) { const t = Object.prototype.hasOwnProperty.call(table.tilesets, String(folder)) && table.tilesets[folder]; return (t && t.name) || ''; }
+  // A room by its code in the log ("TauFornax/ConCornerGoose" -> "Corner passage: Goose"): what kind it is, from the table,
+  // and the word that tells it from others of its kind. '' for a kind the table doesn't know: a code is never shown.
+  function room(code) {
+    const c = tail(code); let kind = '';
+    for (const k of Object.keys(table.rooms)) if (k.length > kind.length && c.startsWith(k) && !/^[a-z]/.test(c.slice(k.length))) kind = k;
+    if (!kind) return '';
+    const rest = (c.slice(kind.length).match(/[A-Z]+(?![a-z])|[A-Z][a-z]*|\d+/g) || []).join(' ');
+    return table.rooms[kind].name + (rest ? ': ' + rest : '');
+  }
+
+  // What an enemy used, by the log's code for it, in words with their article ("TscSoldatoQuadPistols" -> "pistols",
+  // "LasBatonWeapon" -> "a baton"). '' for a body, and for a code whose kind can't be told: better no word than a code.
+  function weapon(code) {
+    const s = String(code == null ? '' : code).trim();
+    if (!s || /Suit[A-Z]?$/.test(s)) return '';
+    const e = s.match(/^(.+?) ?Event(?: ?Script)?(?: ?Trigger)?$/);
+    if (e) return 'the ' + (curated(e[1].replace(/ /g, '')) || readable(e[1])) + ' event';
+    for (const [rx, words] of table.weapons) if (rx.test(s)) return words;
+    return '';
+  }
+
+  // A mission's name as the game writes it, fit to be read: "Coral  (Perita) - THE STEEL PATH" -> "Coral (Perita) - The
+  // Steel Path"; a bounty named by its language key -> "Bounty: Finish quickly". The helper's Format-PantheonLiveTitle.
+  const SMALL = new Set(['of', 'the', 'and', 'from', 'to', 'a', 'in']);
+  function mission(text) {
+    let s = String(text == null ? '' : text).replace(/\\+\//g, '/').replace(/\s{2,}/g, ' ').trim();
+    if (/^\/Lotus\/Language\//.test(s)) {
+      const leaf = tail(s).replace(/_Name$/, '').replace(/^Challenge_/, '').replace(/Challenge$/, '').replace(/^Tau(?=[A-Z])/, '');
+      const words = curated(leaf) || leaf.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
+      return /Bount/.test(s) ? 'Bounty: ' + words : words;
+    }
+    const usual = caps => caps.toLowerCase().split(/( |-)/).map((w, i) => (i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join('');
+    // The name itself too ("VOID CASCADE (FORNAX)"), unless it is a short sign such as "H-09".
+    s = s.replace(/^([A-Z][A-Z' -]+[A-Z])(?= \(| - |$)( \([A-Z' -]+\))?/, (m, n, p) => usual(n) + (p ? ' (' + usual(p.slice(2, -1)) + ')' : ''));
+    return s.replace(/( - )([A-Z][A-Z' -]{3,}[A-Z])(?![a-z])/g, (m, dash, caps) => dash + usual(caps));
+  }
+
+  const api = { setTable, weapon, mission, bare, tileset, room, curated, readable, looksBad, usable, name, icon, glyphFor, plain, tail, inSentence, noArticle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

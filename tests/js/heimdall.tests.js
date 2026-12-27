@@ -50,7 +50,7 @@
     return rk.includes('District 2: 2,000 chips delivered') && rk.includes('Deliver chips to the recipients (up to 2,000 a delivery)') && rk.includes('5,500 chips in all · 1 district cleared · you carry up to 4,000') &&
       mh.includes('Danger level 2') && mh.includes('Hit squad of 3, level 205-210 for') && mh.includes('1,500 destruction points · 1 of 2 hit squads killed');
   });  T('Heimdall (s59): an attacker\'s weapon in words; an enemy\'s body (…Suit, …PowerSuit) is no weapon and gives none', () =>
-    heimdallWeapon('TscSoldatoQuadPistols') === 'Soldato Quad Pistols' && heimdallWeapon('EsoptrolystDashTrigger') === 'Esoptrolyst Dash Trigger' &&
+    heimdallWeapon('TscSoldatoQuadPistols') === 'pistols' && heimdallWeapon('EsoptrolystDashTrigger') === 'a dash attack' && heimdallWeapon('MadeUpThing') === '' &&
     heimdallWeapon('TscEsoptrolystSuitC') === '' && heimdallWeapon('TscVulchieUnclePowerSuit') === '' && heimdallWeapon('') === '' && heimdallWeapon(null) === '');
   // (Bug hunt 2026-12-17, BH-001) The once-a-second look: one at a time, and a late answer after Heimdall was left
   // draws nothing (it used to put Heimdall back over the page opened since).
@@ -207,5 +207,21 @@
     return two === 'Mission 2 of 3: Mirror Defense, Elite. Deviation: Eroding Senses. Risks: Commanding Culverins, Alluring Arcocanids' &&
       one === 'Mission 1 of 3: Disruption. Deviation: Engorged Gruzzlings' && hex === 'Mission 3 of 3: Defense, Normal. Risks: Made Up Risk' &&
       heimdallArchimedeaLine({ missionType: 'MT_DEFENSE' }) === null || [two, one, hex].join(' | ');
+  });
+  // (2026-12-25) Pontis Tower's two Railjack missions: the step asked for now, and a card with their stages.
+  T('Heimdall (2026-12-25): a Railjack mission with stages shows its step now, the security nodes, and each stage as done, now or to come', () => {
+    const t = Date.now() - 600000;
+    const a = { kind: 'mission', name: 'Made Up Run', state: 'playing', startedAt: t, players: [], downs: [], bosses: [], challenges: [], events: [], objective: { mode: 'railjob', detail: {
+      rjWith: 'Garuda', rjStep: 'Destroy the cargo', rjNodes: 3, rjNodesOf: 3, rjStages: [{ name: 'The satellites', at: t, doneAt: t + 185000 }, { name: 'The cargo', at: t + 185000 }, { name: 'The Comet Shredder' }, { name: "Ash's ship" }] } } };
+    const text = [].concat(heimdallActivityCards(a, Date.now(), {})).flat().filter(Boolean).map(c => c.textContent).join(' | ');
+    return ['Destroy the cargo', 'Stage 2 of 4: The cargo', 'Garuda fights beside you', 'security nodes 3 of 3', '1 of 4 done', '1. The satellites: done in 3:05', '2. The cargo: now, since ', '3. The Comet Shredder4.'].every(x => text.includes(x)) || text;
+  });
+  // (2026-12-25) Whose companion went down: yours, a squad mate's, or not known.
+  T('Heimdall (2026-12-25): the Companions card counts yours, each squad mate\'s and those of nobody known apart; a companion\'s down is never in a player\'s count', () => {
+    const t = Date.now() - 600000, fall = (what, who, owner, up) => ({ what, who, owner, how: 'downed', at: t, revivedAt: up ? t + 5000 : 0 });
+    const a = { kind: 'mission', name: 'Made Up Run', state: 'playing', startedAt: t, squad: 2, players: ['MadeUpTenno', 'OtherTenno'], bosses: [], challenges: [], events: [], objective: {},
+      downs: [fall('companion', 'ZanukaPetAvatar12', 'MadeUpTenno', true), fall('companion', 'ZanukaPetAvatar12', 'MadeUpTenno', true), fall('companion', 'ZanukaPetAvatar13', 'OtherTenno', false), fall('companion', 'Madeupname', null, true), fall('player', 'OtherTenno', null, true), fall('unknown', 'Somebody', null, false)] };
+    const text = [].concat(heimdallActivityCards(a, Date.now(), { self: 'MadeUpTenno' })).flat().filter(Boolean).map(c => c.textContent).join(' | ');
+    return ['Yours: 2 downs, 2 back up', 'OtherTenno\u2019s: 1 down, 0 back up', 'Not known whose: 1 down, 1 back up', 'OtherTenno \u00b7 1 down', 'the log does not say): 1'].every(x => text.includes(x)) && !/You \u00b7 \d down/.test(text) || text;
   });
 })(window.PantheonTest);

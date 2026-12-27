@@ -3,7 +3,7 @@
 // stars, mod card frame parts, Forma and the like; tools/data/update_core_symbols.py), and the game's own picture of
 // any game thing by its DE id, which the helper keeps on this PC after its first use (/picture?id=...,
 // helper/Pantheon.Pictures.psm1). The page never asks another site for a picture.
-// Drawing helpers (itemPicture, polaritySymbol, damageChip, rankStars, coreItem) use main.js's el().
+// Drawing helpers (itemPicture, polaritySymbol, damageChip, coreItem) use main.js's el().
 'use strict';
 
 (function () {
@@ -178,11 +178,4 @@ function damageIcon(type) {
 }
 function damageChip(type, value) {
   return el('span', { class: 'dmg-chip dmg-c-' + type }, damageIcon(type), el('span', {}, type), value == null ? null : el('b', {}, String(value)));
-}
-// Rank stars as on a mod card: lit to the rank, the rest unlit.
-function rankStars(rank, max) {
-  const n = Math.max(0, Math.min(Number(max) || 0, 10)), r = Math.max(0, Math.min(Number(rank) || 0, n));
-  const box = el('span', { class: 'rank-stars', role: 'img', 'aria-label': 'rank ' + r + ' of ' + n });
-  for (let i = 0; i < n; i++) box.append(el('img', { class: 'rank-star', src: PantheonPictures.starUrl(i < r), alt: '' }));
-  return box;
 }

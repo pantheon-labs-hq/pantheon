@@ -272,4 +272,21 @@
       t.limits.CetusTag[0].per === 'week' && lim && lim.per === 'restock' && lim.short === '1/restock' && lim.next === null && /until the vendor restocks \(about every 4 hours\)\.$/.test(lim.text) && none === null &&
       S.addSeen({ shops: {} }, null).shops && Object.keys(S.addSeen({}, { shops: { A: { name: 'A' } } }).shops).join() === 'A';
   });
+  // (2026-12-25) Prices read from the shops' own panels.
+  T('Shops: a price read from the screen counts only when sure, of this week, for one item, from that vendor and in the present stock', () => {
+    const at = NOW - 3600000, row = (o, cost) => Object.assign({ week: 'w', item: 'Odd Box', vendor: 'Yonta', lastAt: at, qty: 1, costs: [Object.assign({ amount: 10, currency: 'Voidplume Pinion' }, cost)] }, o);
+    const read = rows => S.readPrice({ name: 'Odd Box', vendor: 'Archimedean Yonta' }, { tag: 'X', name: 'Made Shop' }, S.readIndex({ week: 'w', rows }, NOW), { rotations: [{ shop: 'X', vendor: 'Archimedean Yonta', every: '8h' }] }, NOW);
+    const good = read([row()]), two = read([row({ costs: [{ amount: 10, currency: 'Voidplume Pinion' }, { amount: 500, currency: 'standing' }] })]);
+    return good && good.at === at && good.parts.length === 1 && good.parts[0].cost === 10 && two.parts.length === 2 && !read([row({ uncertain: true })]) && !read([row({}, { uncertain: true })]) &&
+      !read([row({}, { currency: '' })]) && !read([row({ week: 'before' })]) && !read([row({ qty: 5 })]) && !read([row({ vendor: 'Kaya' })]) && !read([row({ lastAt: NOW - 9 * 3600000 })]) &&
+      S.readIndex(null, NOW).size === 0 && S.readPrice(null, null, null, null, NOW) === null;
+  });
+  T('Shops: a read price fills a tile that has none and shows it is on sale; one unlike the listed price is only told', () => {
+    const table = S.prepare({ shops: { X: { name: 'Made Shop', wares: [{ name: 'Odd Box', vendor: 'Kaya Velasco' }, { name: 'Known Box', vendor: 'Kaya Velasco', cost: 5, currency: 'standing' }] } }, limits: {} });
+    const rows = ['Odd Box', 'Known Box'].map(item => ({ week: 'w', item, vendor: 'Kaya', lastAt: NOW - 60000, qty: 1, costs: [{ amount: 7, currency: 'standing' }] }));
+    const c = Object.assign(ctx(null), { table, config: Object.assign({}, CONFIG, { rotations: [] }) }), before = tileOf(c, 'X', 'Odd Box');
+    c.read = S.readIndex({ week: 'w', rows }, NOW);
+    const odd = tileOf(c, 'X', 'Odd Box'), known = tileOf(c, 'X', 'Known Box');
+    return !before.read && !before.prices.options.length && odd.prices.main[0].cost === 7 && !odd.read.differs && known.prices.main[0].cost === 5 && known.read.differs && known.afford === null;
+  });
 })(window.PantheonTest);

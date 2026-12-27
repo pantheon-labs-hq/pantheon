@@ -86,6 +86,18 @@ function relayAnswer(call) {
   await ctx.relayDisconnect();
   check('a standing the relay reports is kept, and disconnecting clears it', limited === '{"standing":"limited","standingUntil":7}' && vm.runInContext('relay.standing', ctx) === null, limited);
 
+  // (Review, 2026-12-25) Linking a PC: a device list whose signature does not check is refused, and nothing is kept.
+  const refused = await vm.runInContext(`(async () => {
+    const X = PantheonSocialCrypto, now = Date.now(), old = await X.makeIdentity({ name: 'Old', now }), dev = await X.newKeyPair('Ed25519'), b64 = PantheonSocialCodes.b64u;
+    const mine = { pkcs8: b64(dev.pkcs8), pub: b64(dev.pub) }, was = old.vault.dl.devs[0];
+    const dl = await X.signDeviceList({ id: old.vault.dl.id, seq: 2, made: now, devs: [was, { k: mine.pub, label: 'New', since: now }] }, old.vault.rec.pkcs8);
+    const pair = { offer: { dev: mine }, hello: { dev: was.k }, url: '' }, said = [];
+    social.vault = null; let saves = 0; globalThis.socialSaveVault = async () => { saves++; throw new Error('kept'); };
+    for (const list of [Object.assign({}, dl, { sig: old.vault.dl.sig }), dl]) { try { await relayPairNewKeep(pair, { dl: list, box: old.vault.box }); } catch (e) { said.push(e.message); } }
+    return JSON.stringify({ said, saves });
+  })()`, ctx);
+  check('linking a PC refuses a device list with a bad signature, and takes a good one', refused === '{"said":["The other PC\'s device list does not check.","kept"],"saves":1}', refused);
+
   const passed = results.filter(Boolean).length;
   console.log(passed + '/' + results.length);
   process.exit(passed === results.length ? 0 : 1);

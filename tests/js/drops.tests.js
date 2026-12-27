@@ -44,4 +44,17 @@
     return before && onSale && noEnd && D.vaultOf(idx, 'Paris Prime Grip').state === 'vaulted' && D.vaultedOf(idx, 'Paris Prime Grip') && [null, 5, {}].every(v => D.vaultState(v) === '') && D.vaultOf(null, 'x').state === '' && [null, undefined, 5, 'x', {}, [null, 5], [{ kind: 'Relic' }]].every(v => D.isVaulted(v) === false) &&
       D.isVaulted([{ kind: 'Relic', vaulted: true }, null]) === true && D.sourcesFor(null, 'x').length === 0 && D.sourcesFor({}, 'x').length === 0 && D.vaultedOf(undefined, null) === false;
   });
+  T('drops: a reward list that stands two or three times under one mission counts once; a thing listed twice in one list adds up; different lists under one name are kept and marked', () => {
+    const one = [['Lith Z1 Relic', 60], ['Test Part Blueprint', 39.2], ['100 Endo', 0.79]], rows = l => l.map(([itemName, chance]) => ({ itemName, chance }));
+    const all = { missionRewards: { Mars: {
+      Twice: { gameMode: 'Spy', rewards: { A: rows([...one, ...one]), B: rows([...one, ...one, ...one]) } },
+      Pair: { gameMode: 'Capture', rewards: rows([['Lith Z2 Relic', 6.67], ['Lith Z3 Relic', 86.66], ['Lith Z2 Relic', 6.67]]) },
+      Mixed: { gameMode: 'Assassination', rewards: { C: rows([['Lith Z4 Relic', 8], ['100 Endo', 92], ['Lith Z4 Relic', 3], ['200 Endo', 97]]) } },
+      Odd: { gameMode: 'Rescue', rewards: rows([['Lith Z5 Relic', 70], ['Lith Z6 Relic', 70], ['Lith Z5 Relic', 70]]) }
+    } } };
+    const idx = D.buildDropIndex(all), of = n => D.sourcesFor(idx, n).map(s => (s.rotation || '-') + ' ' + s.chance + (s.lists ? ' of ' + s.lists : '')).sort().join('; ');
+    const track = PantheonDropTrack.placesOf(D.sourcesFor(idx, 'Lith Z1 Relic'))[0];
+    return of('Lith Z1 Relic') === 'A 60; B 60' && of('Test Part Blueprint') === 'A 39.2; B 39.2' && track.chances.A === 60 && track.chances.B === 60 && !track.lists &&
+      of('Lith Z2 Relic') === '- 13.34' && of('Lith Z4 Relic') === 'C 3 of 2; C 8 of 2' && of('Lith Z5 Relic') === '- 140' && all.missionRewards.Mars.Pair.rewards[0].chance === 6.67;
+  });
 })(window.PantheonTest);

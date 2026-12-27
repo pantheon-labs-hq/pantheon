@@ -3,6 +3,7 @@
 #
 # Packs only the shipping files (see tools\Pantheon.Release.psm1) into dist\Pantheon-<version>.zip with a
 # manifest.json inside (every file's size and SHA-256) and a .sha256.txt beside it for the player to check.
+# Once there are release keys (helper\release-keys.json) the maintainer then signs it: tools\Sign-Release.ps1.
 # Refuses: a file kept under app\ whose type would not ship, files that differ from the last passing test run (run tools\Test-Pantheon.ps1 first), shipping
 # files containing private details (home paths, private addresses, tracker or notification links), and
 # overwriting an existing zip without -Force. Sends nothing anywhere.
@@ -11,6 +12,9 @@ param([switch]$Force)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Release.psm1') -Force
+Import-Module (Join-Path $repoRoot 'helper\Pantheon.Signature.psm1') -Force
+$keys = Read-PantheonReleaseKeys
+if ($keys.problem) { throw 'helper\release-keys.json is damaged: copies with it could never update again.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
@@ -56,7 +60,7 @@ $entries = foreach ($rel in $files) {
 }
 $manifest = [ordered]@{ product = 'Pantheon'; version = $version; needs = $versionInfo.needs; builtAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); treeHash = $treeHash; testedChecks = $pass.checks; files = @($entries) }
 [System.IO.File]::WriteAllText((Join-Path $appDir 'manifest.json'), ($manifest | ConvertTo-Json -Depth 4), $utf8)
-if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+foreach ($old in $zipPath, "$zipPath.signed.txt") { if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force } }   # (a signature of the zip before)
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 Remove-Item -LiteralPath $stage -Recurse -Force
 $zipHash = Get-PantheonFileSha256 -Path $zipPath
@@ -64,3 +68,5 @@ $zipHash = Get-PantheonFileSha256 -Path $zipPath
 
 "Built dist\Pantheon-$version.zip: {0} files, {1:n0} KB, tested by {2} checks." -f @($entries).Count, ((Get-Item $zipPath).Length / 1KB), $pass.checks
 "SHA-256: $zipHash (also in dist\Pantheon-$version.zip.sha256.txt)"
+if ($keys.ready) { 'NOT SIGNED YET. Players'' copies refuse it until the maintainer has run tools\Sign-Release.ps1 and the .signed.txt is published beside the zip.' }
+else { 'No release key exists yet, so this release can only be checked by its checksum (tools\release-signing.md).' }

@@ -41,7 +41,7 @@
     if (!inside.length) return null;
     const base = before.length ? before[before.length - 1] : inside[0], last = inside[inside.length - 1];
     if (base === last) return null;
-    return { value: Math.max(0, num(last.stats[key]) - num(base.stats[key])), partial: !before.length };
+    return { value: Math.max(0, num(last.stats[key]) - num(base.stats[key])), partial: !before.length, since: base.at };
   }
 
   // The longest run of days in a set of day keys: { days, from, to } (keys), or null.
@@ -117,10 +117,14 @@
   function figures(src, from, to, g, acct, strict) {
     const copies = src.copies, whole = d => (d && strict && d.partial ? null : d);
     const game = whole(copyDelta(copies, from, to, 'TimePlayedSec')), done = whole(copyDelta(copies, from, to, 'MissionsCompleted')), kills = whole(copyDelta(copies, from, to, 'KillsTotal'));
+    // DE's count covers only the days since the first copy when none is older than the span. Where Pantheon's own records
+    // hold more missions than that, they reach further back and are the count: a year's total stood beside a larger count for the
+    // Steel Path (the first copy was younger than the records).
+    const deDone = done && !(done.partial && g.succeeded > done.value) ? done : null;
     return {
       hoursGame: game ? game.value / 3600 : null, hoursGamePartial: !!(game && game.partial),
       hoursMissions: g.count ? g.timeMs / 3600000 : null,
-      missions: done ? done.value : g.count ? g.succeeded : null, missionsFrom: done ? 'de' : g.count ? 'ledger' : null,
+      missions: deDone ? deDone.value : g.count ? g.succeeded : null, missionsFrom: deDone ? 'de' : g.count ? 'ledger' : null,
       mrGain: acct ? acct.mrGain : null, maxed: acct ? acct.maxed.length : null, newItems: acct ? acct.newItems.length : null,
       steelPath: g.count ? g.steelPath.missions : null, kills: kills ? kills.value : null
     };
@@ -142,6 +146,9 @@
       recordsFrom: { missions: firstMission === Infinity ? null : firstMission, profile: copies.length ? copies[0].at : null } };
     out.headline = figures({ copies }, span.from, span.to, g, acct);
     out.headline.missionsRecordedFrom = out.recordsFrom.missions != null && out.recordsFrom.missions > span.from ? out.recordsFrom.missions : null;
+    // From when DE's own numbers count, for the page to say when they do not reach back to the year's start.
+    const deSince = key => { const d = copyDelta(copies, span.from, span.to, key); return d && d.partial ? d.since : null; };
+    out.headline.hoursGameSince = deSince('TimePlayedSec'); out.headline.killsSince = deSince('KillsTotal');
     const lastAcct = acctOf(last), lf = figures({ copies }, last.from, last.to, gLast, lastAcct, true);
     out.lastYear = Object.values(lf).some(v => v != null && v !== false && v !== 'de' && v !== 'ledger') ? lf : null;
 

@@ -140,7 +140,7 @@
     { name: 'Local AI', tab: 'ai', section: 'Local AI (Cephalon Metis)', words: 'ai assistant cephalon metis model' },
     { name: 'Pantheon updates', tab: 'update', section: 'Update', words: 'pantheon update version auto update' }
   ];
-  const SETTINGS_TABS = { look: 'Look', window: 'Window', data: 'Data and sites', updates: 'Warframe updates', ai: 'Local AI', update: 'Update', about: 'About' };
+  const SETTINGS_TABS = { look: 'Look', window: 'Window', data: 'Data and sites', updates: 'Warframe updates', ai: 'Local AI', update: 'Update', about: 'About', glance: 'All at a glance' };
 
   function settings(query) {
     const ws = wordsOf(query);

@@ -76,4 +76,17 @@
     const tags = acc.kairos.periodic.map(p => p.tag).sort().join(',');
     return hard && hard.floorClaimed === 6 && tags === 'GetClem,HardDaily1,HardDaily2';
   });
+  // (2026-12-25) Things bought or traded since the copy, laid over it.
+  T('since the copy: what was bought and traded changes the owned counts, never below none, and the copy itself stays as it is', () => {
+    const A = PantheonAccount, MI = '/Lotus/Types/Items/MiscItems/', MOD = '/Lotus/Upgrades/Mods/Test/MadeMod';
+    const ids = { 'Made Mod': MOD, 'Made Part': MI + 'MadePart' };
+    const g = A.gainsSince([{ outcome: 'done', item: MI + 'MadeOre', name: '30 X Made Ore', match: { state: 'matched' }, count: 2 }, { outcome: 'done', item: MI + 'MadeDust', name: 'Made Dust' },
+      { outcome: 'unconfirmed', item: MI + 'MadeOre', name: 'Made Ore' }, { outcome: 'done', name: 'Made Mod Pack' }, { outcome: 'done', name: 'Nobody Knows' }],
+    [{ at: 1, gave: [{ name: 'Made Part', count: 5 }], got: [{ name: 'Made Mod', count: 1, rank: 3 }] }], { idOf: n => ids[n] || null });
+    const inv = { MiscItems: [{ ItemType: MI + 'MadeOre', ItemCount: 10 }, { ItemType: MI + 'MadePart', ItemCount: 2 }], Upgrades: [] }, was = JSON.stringify(inv), r = A.withItems(inv, g.items);
+    const n = id => (r.inv.MiscItems.find(e => e.ItemType === id) || { ItemCount: 0 }).ItemCount;
+    return g.unmatched.join() === 'Nobody Knows' && JSON.stringify(inv) === was && n(MI + 'MadeOre') === 70 && n(MI + 'MadeDust') === 1 && n(MI + 'MadePart') === 0 && r.inv.Upgrades.length === 1 &&
+      r.notes.get(MI + 'MadePart').change === -2 && r.notes.get(MI + 'MadeDust').atLeast && !r.notes.get(MI + 'MadeOre').atLeast && /60 more .* bought since/.test(A.sinceText(r.notes.get(MI + 'MadeOre'))) && A.sinceText(null) === '' &&
+      A.withItems(null, []).notes.size === 0;
+  });
 })(window.PantheonTest);

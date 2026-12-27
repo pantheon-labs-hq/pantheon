@@ -351,6 +351,29 @@ function omoikaneTabs(mine) {
   return subTabs('omoikane', tabs);
 }
 
+// "Do next" without a goal: what the account itself offers. What is owned and still levels (Lugh's own count), the
+// systems not used yet (Lugh's Breadth) and the way to a first goal, each one press from its page.
+function omoikaneWithoutGoals() {
+  const go = (page, tab) => () => { if (tab) PantheonBlocks.rememberTab(page, tab); show(page); };
+  const card = (title, big, words, items, label, open) => el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, title),
+    big == null ? null : el('div', { class: 'hero-num' }, el('b', {}, String(big[0])), el('span', {}, big[1])),
+    el('div', { class: 'hero-sub' }, words), items && items.length ? el('ul', { class: 'goal-hits' }, ...items) : null,
+    el('p', {}, el('button', { class: 'btn btn-secondary', type: 'button', onclick: open }, label)));
+  const cards = [];
+  if (account && catalogue) {
+    let m = null, b = null;
+    try { m = PantheonProgress.mastery(catalogue, account); } catch (e) { m = null; }
+    const levelling = m ? m.kinds.flatMap(k => k.levelling) : [];
+    if (levelling.length) cards.push(card('Level what you own', [levelling.length, PantheonFormat.word(levelling.length, 'thing still levels', 'things still level')], 'The quickest mastery: you have them already.',
+      levelling.slice(0, 5).map(x => el('li', {}, typeof itemPicture === 'function' ? itemPicture(x.id, 's', '') : null, ' ', x.name)), 'Open Mastery', go('lugh', 'mastery')));
+    try { b = typeof PantheonBreadth !== 'undefined' ? PantheonBreadth.view(account, lughBreadthJudged()) : null; } catch (e) { b = null; }
+    if (b && b.firsts.length) cards.push(card('Use more of the game', [b.firsts.length, PantheonFormat.word(b.firsts.length, 'system to look at', 'systems to look at')], 'They change builds, and you have not used them or only started.',
+      b.firsts.slice(0, 5).map(s => el('li', {}, s.name)), 'Open Breadth', go('lugh', 'breadth')));
+  }
+  cards.push(card('Set a goal', null, 'Pick anything in the game, and this tab says what to do for it next: what to build, buy or farm, in order.', null, 'Open Goals', go('ganesha')));
+  return el('section', { class: 'section' }, el('h2', {}, 'Do next'), el('div', { class: 'hero no-names' }, ...cards));
+}
+
 function renderOmoikane() {
   const parts = [el('h1', {}, 'Omoikane'), el('p', { class: 'lead' }, 'Advice: what to do next for your goals, builds that fit what you want, which mod to rank up next, and which mods help or hurt each other.')];
   const how = [];   // "How we worked it out" at the end of the page (plain pages, s38)
@@ -376,8 +399,7 @@ function renderOmoikane() {
   // pushed from here on are taken off again by omoikaneTabs and shown by their tab; only the open tab is built.
   const first = parts.length;
   if (!active.length) {
-    parts.push(el('section', { class: 'section' }, el('h2', {}, 'Do next'), el('p', { class: 'dim' }, 'You have no goals yet. Set one in Ganesha and Omoikane will say what to do for it.'),
-      el('p', {}, el('button', { class: 'btn', type: 'button', onclick: () => show('ganesha') }, 'Open Ganesha'))));
+    parts.push(omoikaneWithoutGoals());
     parts.push(omoikaneTabs(parts.splice(first)));
     return parts;
   }

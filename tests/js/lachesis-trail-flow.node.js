@@ -46,7 +46,8 @@ vm.runInContext(source('app/js/lachesis-trail.js'), ctx, { filename: 'lachesis-t
 
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || !detail ? '' : ' (' + detail + ')')); };
-const settle = () => new Promise(done => setTimeout(done, 5));
+// Twenty turns of the timers, not a time: on a busy machine 5 ms were over before the made-up pictures had loaded.
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(done => setTimeout(done, 0)); };
 const row = { startedAt: 1700000000000, name: 'Made-up Node' }, small = 'data:image/png;base64,AAAA';
 const open = async () => { await ctx.lachesisTrailOpen(row, small, { name: 'Made-up Node' }); await settle(); return dialogs[dialogs.length - 1]; };
 const statusOf = d => all(d, n => n.attrs && n.attrs.role === 'status')[0];
@@ -79,6 +80,42 @@ const button = (d, words) => all(d, n => n.tag === 'button' && text(n) === words
   ctx.saveAnswer = 'saved';
   await button(d, 'Save as picture').fire('click'); await settle();
   check('a save that worked says Saved.', text(statusOf(d)) === 'Saved.', text(statusOf(d)));
+
+  const told = [{ hiddenS: 40, lostS: 3 }, { hiddenS: 0, lostS: 3 }, { lostS: 43 }].map(t => ctx.lachesisTrailText(Object.assign({ movingS: 5, stillS: 0 }, t)));
+  check('time without the map and a lost place are told apart, an older row says both in one', /map not on the screen 40 s · place lost 3 s/.test(told[0]) && !/screen/.test(told[1]) && /· place lost 3 s/.test(told[1]) && /map not seen or place lost 43 s/.test(told[2]), told.join(' | '));
+  // The Missions list: a Map button for each mission whose big map is kept, read once for each newest mission.
+  const start = 1700000000000, minute = 60000; let asked = 0; const was = ctx.api;
+  ctx.api = async p => { if (p === '/api/trails') { asked++; return { trails: [{ startedAt: start + 2000, name: 'A', mapLayer: 'a' }, { startedAt: start - 30 * minute, name: 'B', mapLayer: 'b' }, { startedAt: start - 90 * minute, name: 'C', mapLayer: null }] }; } if (/^\/api\/trails\/picture/.test(p)) return { picture: small }; return was(p); };
+  const missions = [{ startedAt: start }, { startedAt: start - 3 * minute }, { startedAt: start - 30 * minute }, { startedAt: start - 90 * minute }];
+  ctx.lachesisTrailMaps(missions[0]); await settle();
+  const pairs = ctx.lachesisTrailPairs(missions, ctx.lachesisTrailMaps(missions[0]));
+  check('each kept map goes to the one mission it began with, read once', asked === 1 && Object.keys(pairs).length === 2 && pairs[start][0].name === 'A' && pairs[start - 30 * minute][0].name === 'B', asked + ' ' + JSON.stringify(pairs));
+  const n = dialogs.length; ctx.layersAnswer = new Error('HTTP 404');
+  const map = ctx.lachesisTrailButton(missions[2], pairs); await map.fire('click'); await settle();
+  check('the button opens that mission\'s map; a mission without one has no button', dialogs.length === n + 1 && ctx.lachesisTrailButton(missions[1], pairs) === null);
+  // Three maps begun while one mission ran, the first six minutes after its start (2026-12-26), one begun before it, and one after its end.
+  const long = { startedAt: start, durationMs: 54 * minute }, rounds = [39, 6, 23, 60, -8].map(n => ({ startedAt: start + n * minute, name: 'R' + n }));
+  const many = ctx.lachesisTrailPairs([long, missions[2]], rounds), three = ctx.lachesisTrailButton(long, many), labels = all(three, n => n.tag === 'button').map(text);
+  check('maps that began later while a mission still ran are its own, oldest first, each with its button', Object.keys(many).length === 1 && many[start].map(t => t.name).join() === 'R6,R23,R39' && labels.join() === 'Map 1,Map 2,Map 3', JSON.stringify(many) + labels);
+  const twice = ctx.lachesisTrailPairs([{ startedAt: start, durationMs: minute }], [{ startedAt: start - 2 * minute, name: 'far' }, { startedAt: start + 1000, name: 'near' }]);
+  check('a map near a mission\'s start but not of its time is left out beside a nearer one', twice[start].map(t => t.name).join() === 'near');
+
+  // The page looked before the trail was saved: it asks again by itself, shows it, then the better drawing, and no more after.
+  const T0 = Date.now(), young = { startedAt: T0 - 5 * minute, endedAt: T0 - 5000 }; let shown = 0, loop = null, answer = { trail: null, pictureAt: '' }, pic = 'one', reads = 0;
+  Object.assign(ctx, { current: 'lachesis', show: () => { shown++; }, PantheonActive: { every: (ms, fn, o) => { loop = { ms, fn, o, stopped: false }; return { stop() { loop.stopped = true; } }; } } });
+  ctx.api = async p => { if (/^\/api\/trails\?near/.test(p)) { if (answer instanceof Error) throw answer; return answer; } if (/picture/.test(p)) { reads++; return { picture: pic }; } return { trails: [] }; };
+  const first = ctx.lachesisTrailRow(young); await settle(); const none = ctx.lachesisTrailRow(young);
+  answer = { trail: { startedAt: young.startedAt, savedAt: 1, picture: 'x.png', movingS: 5 }, pictureAt: '1' }; await loop.fn(); await settle();
+  const there = ctx.lachesisTrailRow(young); await loop.fn(); await settle(); const calm = shown === 1 && reads === 1;
+  answer = Object.assign({}, answer, { pictureAt: '2' }); pic = 'two'; await loop.fn(); await settle(); answer = new Error('busy'); await loop.fn(); await settle();
+  const later = ctx.lachesisTrailRow(young), src = r => all(r[1], n => n.tag === 'img')[0].attrs.src;
+  check('a map saved after the page looked appears by itself, then its better drawing', first === null && none === null && there && src(there) === 'one' && calm && src(later) === 'two' && shown === 2 && reads === 2, shown + ' ' + reads);
+  const spoken = r => all(r[1], n => typeof n.tag === 'string').map(n => (n.kids || []).map(k => k.text || k._t || '').join(' ')).join(' ');
+  answer = { trail: { startedAt: young.startedAt, savedAt: 1, picture: 'x.png', movingS: 5 }, pictureAt: '2', drawn: 'drawing' }; await loop.fn(); await settle(); const making = spoken(ctx.lachesisTrailRow(young));
+  answer = Object.assign({}, answer, { trail: Object.assign({}, answer.trail), pictureAt: '3', drawn: 'whole' }); await loop.fn(); await settle(); const made = spoken(ctx.lachesisTrailRow(young));
+  check('a first sketch is said to be one, until the finished map is there', /first sketch\. The finished map is being drawn/.test(making) && !/sketch/.test(made), making + ' | ' + made);
+  const kept = loop; ctx.lachesisTrailRow({ startedAt: T0 - 100 * minute, endedAt: T0 - 90 * minute });
+  check('an old mission is not asked about again', kept.stopped && loop === kept);
 
   const passed = results.filter(Boolean).length;
   console.log(passed + '/' + results.length);

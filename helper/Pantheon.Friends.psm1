@@ -7,11 +7,13 @@
 # sum and every field, each time it opens one (PantheonAccountShare.readAccountFile). Nothing is fetched or sent.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:FriendsUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:MaxFriendBytes = 16MB
 $script:MaxFriends = 100
-$script:FriendPicks = @('arsenal', 'mods', 'quests', 'standing', 'resources', 'helminth', 'credits')
+# The same parts as PICKS in app/js/engine/account-share.js: a file that names any other part is refused whole.
+$script:FriendPicks = @('arsenal', 'mods', 'quests', 'standing', 'resources', 'helminth', 'credits', 'looks', 'pictures')
 $script:LastFriendProblem = $null
 
 function Get-PantheonFriendsRoot { param($Settings) return (Join-Path $Settings.DataRoot 'friends') }
@@ -33,8 +35,7 @@ function Write-PantheonFriendsList {
     $path = Join-Path $root 'friends.json'
     $part = $path + '.part'
     [System.IO.File]::WriteAllText($part, ((([ordered]@{ friends = @($List) }) | ConvertTo-Json -Depth 4)), $script:FriendsUtf8)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force; Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath $part -Destination $path
+    Move-PantheonFileOver -From $part -To $path -Prev ($path + '.prev')
 }
 
 function Get-PantheonFriends {

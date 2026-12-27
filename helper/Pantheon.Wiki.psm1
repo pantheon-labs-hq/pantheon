@@ -12,11 +12,12 @@
 # PANTHEON_WIKI points tests at a folder of made-up files (acrithis.txt, pictures by file name); 'off' = never ask.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
 
 $script:WikiUtf8 = New-Object System.Text.UTF8Encoding($false)
-# (perf pass 3, 2026-12-18) The wiki is read on the helper's thread when the page asks. Each kind of read (the stock
+# (perf pass 3, 2026-12-18; since 2026-12-26 on a thread of its own, Pantheon.OutsideReads.psm1) The wiki was read on the helper's thread when the page asked. Each kind of read (the stock
 # report, the element bonus, the pictures) paused by itself after a failure, so with the wiki not answering one ask
 # of the Ebisu page waited 20 s for the stock report and 20 s more for the element bonus, and the first picture 20 s
 # more again. Now the wait is 10 s (the answers are under 1 MB, and the time limit is for the answer's beginning),
@@ -221,8 +222,9 @@ function Get-PantheonWikiFileList {
 
 function Get-PantheonWikiPicture {
     # The wiki's picture $File (a file name the shop table names), 96 pixels wide: @{ Path; ContentType } of the kept
-    # copy, fetched once; $null when the table does not name it or it cannot be had now.
-    param($Settings, [string]$File)
+    # copy, fetched once; $null when the table does not name it or it cannot be had now. -NoFetch: nothing is asked;
+    # @{ Due = $true } in place of a picture that would have to be fetched.
+    param($Settings, [string]$File, [switch]$NoFetch)
     $files = Get-PantheonWikiFileList -Settings $Settings
     if (-not $File -or -not $files.Contains($File)) { return $null }
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -234,6 +236,7 @@ function Get-PantheonWikiPicture {
     }
     $source = Get-PantheonWikiSource
     if ($null -eq $source) { return $null }
+    if ($NoFetch) { return @{ Due = $true } }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($script:WikiFailedAt.ContainsKey('pictures') -and (($now - [long]$script:WikiFailedAt['pictures']) -lt $script:WikiPauseMs)) { return $null }
     if ($script:WikiMissing.ContainsKey($File) -and (($now - [long]$script:WikiMissing[$File]) -lt 86400000)) { return $null }
@@ -268,8 +271,7 @@ function Get-PantheonWikiPicture {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $kept = Join-Path $dir ($hash + '.' + $kind)
     [System.IO.File]::WriteAllBytes($kept + '.part', $bytes)
-    if (Test-Path -LiteralPath $kept) { Remove-Item -LiteralPath $kept -Force }
-    Move-Item -LiteralPath ($kept + '.part') -Destination $kept
+    Move-PantheonFileOver -From ($kept + '.part') -To $kept
     return @{ Path = $kept; ContentType = $(if ($kind -eq 'jpg') { 'image/jpeg' } else { 'image/' + $kind }) }
 }
 
@@ -284,9 +286,4 @@ function Get-PantheonWikiPictureKind {
     return ''
 }
 
-function Reset-PantheonWikiState {
-    # For tests: forget pauses, pacing and the allow-list.
-    $script:WikiFailedAt = @{}; $script:WikiMissing = @{}; $script:WikiPictureTimes.Clear(); $script:WikiFiles = $null; $script:WikiLastRequestMs = 0L; $script:WikiDown = @{}
-}
-
-Export-ModuleMember -Function Get-PantheonWikiSource, ConvertFrom-PantheonAcrithisReport, Get-PantheonWikiStock, ConvertFrom-PantheonValenceTable, Get-PantheonWikiValence, Get-PantheonWikiFileList, Get-PantheonWikiPicture, Get-PantheonWikiPictureKind, Reset-PantheonWikiState
+Export-ModuleMember -Function Get-PantheonWikiSource, ConvertFrom-PantheonAcrithisReport, Get-PantheonWikiStock, ConvertFrom-PantheonValenceTable, Get-PantheonWikiValence, Get-PantheonWikiFileList, Get-PantheonWikiPicture, Get-PantheonWikiPictureKind

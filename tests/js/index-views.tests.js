@@ -19,6 +19,14 @@
       by('Bow').masteryReq === 9 && by('Bow').states.mrLocked === 9;
   });
 
+  T('Index: a pet at its top rank that gave no mastery XP (never gilded) is still to master, as the mastery count says; a K-Drive goes by its own rank', () => {
+    const pet = { id: '/Lotus/Test/Pet', name: 'Pet', category: 'Companion', entry: { name: 'Pet' } }, cat = catalogue.concat([pet]);
+    const copy = { type: pet.id, source: 'KubrowPets', rank: 30, maxRank: 30, mastered: true, xp: 2000000 };
+    const acc = Object.assign({}, account, { arsenal: account.arsenal.concat([copy]) }), gilded = Object.assign({}, acc, { progress: { xp: account.progress.xp.concat([{ type: pet.id, xp: 900000 }]) } });
+    const state = a => I.build(cat, a, { recipes }).find(e => e.name === 'Pet').states, count = a => window.PantheonProgress.mastery(cat, a).mastered, listed = a => I.counts(I.build(cat, a, { recipes })).mastered;
+    return !state(acc).mastered && state(acc).levelling && state(gilded).mastered && count(acc) === listed(acc) && count(gilded) === listed(gilded) && count(gilded) === count(acc) + 1;
+  });
+
   T('Index views: still to get, can build now, still levelling, owned, mastered and everything, under one kind or all of them', () => {
     const idx = I.build(catalogue, account, { recipes }), names = (view, sub) => I.view(idx, { view, sub }).map(e => e.name).join();
     const c = I.counts(idx), cp = I.counts(idx, 'primary');

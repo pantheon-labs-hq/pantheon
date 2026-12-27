@@ -5,9 +5,10 @@
 # just when a mastered count failed. tools\Test-Pantheon.ps1's "Late modules" check finds this too, in a full run.
 # Each module is imported on its own in a runspace of its own; the commands its file calls (Verb-Pantheon...) are
 # looked up in its scope. The helper's late modules count as found (a stand-in loads them on the first call), and so
-# do the commands of tools\Pantheon.DuviriRolls.psm1, which the helper loads itself when needed.
+# do the commands of the tools\ modules the helper loads itself in a development folder (Pantheon.DuviriRolls, Pantheon.DevUpdate, Pantheon.PortauKeep,
+# Pantheon.VendorKeep, Pantheon.PanelKeep, Pantheon.CornerKeep, Pantheon.ScreenKeep, Pantheon.DevClean).
 #   powershell -NoProfile -File tools\Test-PantheonCommands.ps1 [-Module Pantheon.Helper.psm1,...]
-# Exit code 0 when every call is found, 1 when one is not (each is listed: the module, the command, its line).
+# Exit code 0 when every call is found and no module defines a function twice, else 1 (each is listed: the module, the command, its line).
 param([string[]]$Module = @())
 
 $ErrorActionPreference = 'Stop'
@@ -15,22 +16,30 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $helperDir = Join-Path $repoRoot 'helper'
 $files = @(Get-ChildItem -LiteralPath $helperDir -Filter '*.psm1' | Sort-Object Name)
 if ($Module.Count) { $files = @($files | Where-Object { $Module -contains $_.Name }) }
-$dvPath = Join-Path $repoRoot 'tools\Pantheon.DuviriRolls.psm1'
-$dv = @(if (Test-Path -LiteralPath $dvPath) { [regex]::Matches([IO.File]::ReadAllText($dvPath), '(?m)^function ([A-Za-z]+-[A-Za-z0-9]+)') | ForEach-Object { $_.Groups[1].Value } })
+$dv = @(foreach ($dvPath in @('tools\Pantheon.DuviriRolls.psm1', 'tools\Pantheon.DevUpdate.psm1', 'tools\Pantheon.PortauKeep.psm1', 'tools\Pantheon.VendorKeep.psm1', 'tools\Pantheon.PanelKeep.psm1', 'tools\Pantheon.CornerKeep.psm1', 'tools\Pantheon.ScreenKeep.psm1', 'tools\Pantheon.DevClean.psm1' | ForEach-Object { Join-Path $repoRoot $_ })) { if (Test-Path -LiteralPath $dvPath) { [regex]::Matches([IO.File]::ReadAllText($dvPath), '(?m)^function ([A-Za-z]+-[A-Za-z0-9]+)') | ForEach-Object { $_.Groups[1].Value } } })
 
 # Calls known to be made only where the command is loaded, with why (module|command).
 $known = @{
     'Pantheon.Catalogue.psm1|Invoke-PantheonEngine' = 'the catalogue is made in a runspace that loads Pantheon.Watch first (Pantheon.Helper.psm1''s catalogue job)'
     'Pantheon.VendorPrices.psm1|Invoke-PantheonEngine' = 'Get-PantheonVendorNames runs only in the vendor reader''s runspace, which loads Pantheon.Watch first'
+    'Pantheon.VendorPrices.psm1|New-PantheonEngineSession' = 'the vendor reader''s engine is opened only in its runspace, which loads Pantheon.Watch first'
+    'Pantheon.VendorPrices.psm1|Invoke-PantheonEngineSession' = 'the vendor reader''s engine is opened only in its runspace, which loads Pantheon.Watch first'
+    'Pantheon.VendorPrices.psm1|Close-PantheonEngineSession' = 'the vendor reader''s engine is opened only in its runspace, which loads Pantheon.Watch first'
     'Pantheon.VendorPrices.psm1|Read-PantheonRelicOcrLines' = 'Read-PantheonVendorPicture runs only in the vendor reader''s runspace, which loads Pantheon.RelicScreen first'
     'Pantheon.Relay.psm1|Import-PantheonSocialBundle' = 'reached only with a relay session, and the check with a session runs in a runspace that loads Pantheon.Social (the helper''s module list)'
     'Pantheon.Relay.psm1|Remove-PantheonSocialEnvelopes' = 'as Import-PantheonSocialBundle: only with a session, in the check''s runspace'
+    'Pantheon.TileShare.psm1|Invoke-PantheonRelayRequest' = 'Send-PantheonTileShare runs only in the sending''s runspace, which loads Pantheon.Relay first (the helper''s Update-PantheonTileShareWatch)'
+    'Pantheon.TileShare.psm1|Get-PantheonRelayInfo' = 'as Invoke-PantheonRelayRequest: only in the sending''s runspace'
+    'Pantheon.ErrorReports.psm1|Invoke-PantheonRelayRequest' = 'Send-PantheonErrorReports runs only in the sending''s runspace, which loads Pantheon.Relay first (the helper''s Update-PantheonErrorReportWatch)'
+    'Pantheon.ErrorReports.psm1|Get-PantheonRelayInfo' = 'as Invoke-PantheonRelayRequest: only in the sending''s runspace'
 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $missing = New-Object System.Collections.ArrayList
 $calls = 0
 foreach ($f in $files) {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+    # (2026-12-26) A function of the file defined twice: the later one takes the place of the first, without a word.
+    foreach ($g in @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } | Group-Object Name | Where-Object { $_.Count -gt 1 })) { [void]$missing.Add(('{0}:{1}: {2} is defined twice in this module' -f $f.Name, $g.Group[1].Extent.StartLineNumber, $g.Name)) }
     $named = @{}
     $cmds = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
     # A call inside a script block that imports modules itself (one run in a runspace of its own, or a function that
@@ -60,7 +69,8 @@ foreach ($f in $files) {
     }).AddArgument($f.FullName).AddArgument(@($named.Keys))
     try {
         $out = @($ps.Invoke())
-        foreach ($e in $ps.Streams.Error) { [void]$missing.Add(('{0}: could not be imported: {1}' -f $f.Name, [string]$e)) }
+        # (outside Windows there is no System.Web.Extensions; a module that loads it still gives its commands)
+        foreach ($e in $ps.Streams.Error) { if ($env:OS -ne 'Windows_NT' -and [string]$e -like '*System.Web.Extensions*') { continue }; [void]$missing.Add(('{0}: could not be imported: {1}' -f $f.Name, [string]$e)) }
         foreach ($n in $out) { if ($dv -notcontains $n -and -not $known.ContainsKey($f.Name + '|' + $n)) { [void]$missing.Add(('{0}:{1}: {2} is not found from this module' -f $f.Name, $named[$n], $n)) } }
     } catch { [void]$missing.Add(('{0}: could not be imported: {1}' -f $f.Name, $_.Exception.Message)) }
     finally { $ps.Dispose(); $rs.Dispose() }

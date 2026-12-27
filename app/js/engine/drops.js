@@ -40,6 +40,41 @@
     return [];
   }
 
+  // (2026-12-26) A mission's reward list pays one of its rows, so its chances come to 100. DE's own page has several
+  // tables under some missions' names, and the community copy (all.json) puts them behind each other in one list (200,
+  // 300...). A run still pays from one: 42 real Fornax runs gave 65 relics, where one draw a reward makes 63, two 127.
+  // They are
+  // the same list again (most of Fornax twice, Europa's Cryotic Front three times), or different ones (Lastbloom Lounge
+  // To Manifold 90-Bf, Duviri's repeated rewards). Returns the different lists, each once; a list that does not part
+  // cleanly into hundreds is returned as it came.
+  function listsIn(rows) {
+    const whole = rows.reduce((sum, r) => sum + (Number(r.chance) || 0), 0), n = Math.round(whole / 100);
+    if (n < 2) return [rows];
+    const lists = [];
+    let list = [], sum = 0;
+    for (const r of rows) {
+      const c = Number(r.chance) || 0;
+      // A list ends where one more row would take it further from 100 (published chances are rounded).
+      if (list.length && Math.abs(sum - 100) < 1.5 && Math.abs(sum + c - 100) > Math.abs(sum - 100)) { lists.push(list); list = []; sum = 0; }
+      list.push(r); sum += c;
+    }
+    lists.push(list);
+    if (lists.length !== n || Math.abs(sum - 100) >= 1.5) return [rows];
+    const seen = new Set();
+    return lists.filter(l => { const k = JSON.stringify(l.map(r => [r.itemName, r.chance]).sort()); return seen.has(k) ? false : !!seen.add(k); });
+  }
+  // One list's rows, with the same thing listed twice in it (some relics of Hepit, Void) as one row: either gives it, so
+  // the chances add up.
+  function joined(rows) {
+    const byName = new Map();
+    for (const r of rows) {
+      const had = byName.get(r.itemName);
+      if (had) had.chance = Math.round((Number(had.chance) + Number(r.chance)) * 1e4) / 1e4;
+      else byName.set(r.itemName, { itemName: r.itemName, chance: r.chance });
+    }
+    return [...byName.values()];
+  }
+
   // Builds item name -> where it drops. Each source: { kind, where, rotation, chance }.
   function buildDropIndex(all) {
     const index = new Map();
@@ -48,7 +83,9 @@
     for (const [planet, nodes] of Object.entries(all.missionRewards || {})) {
       for (const [node, info] of Object.entries(nodes || {})) {
         for (const [rotation, list] of rewardsOf(info.rewards)) {
-          for (const r of list) add(index, r.itemName, { kind: 'Mission', where: node + ', ' + planet + (info.gameMode ? ' (' + info.gameMode + ')' : ''), rotation, chance: r.chance });
+          // lists: how many different lists the tables have for it, when more than one: which of them a run pays is not known.
+          const lists = listsIn(list), more = lists.length > 1 ? { lists: lists.length } : null;
+          for (const l of lists) for (const r of joined(l)) add(index, r.itemName, Object.assign({ kind: 'Mission', where: node + ', ' + planet + (info.gameMode ? ' (' + info.gameMode + ')' : ''), rotation, chance: r.chance }, more));
         }
       }
     }

@@ -183,6 +183,14 @@
     // Theorem Demulcent: in a Residual arcane's zone, weapon damage per stack as elemental damage of that Residual's
     // element, "additive with elemental mods" and combining with them (Battacor: 66 x (1 + Serration) x (1 + Cryo
     // Rounds 90% + Demulcent 180%), Cold + Residual Viremia's Toxin = Viral). Which element: the slot's `residual`.
+    // (2026-12-26) Arcane Thermodynamic (Update 45; wiki read 2026-12-26): "On Energy Pickup: +24% Weapon Cold Damage.
+    // Stacks up to 10x. for 20s" and the same for Heat on Health Pickup, so up to +240% of each. "Additive" with the
+    // elemental mods, and the two never combine with each other or with the weapon's elements (elementApart). Both sit
+    // in one line of DE's text; a text that gives them apart is read too. Counted at the full stacks while it is on.
+    [/^On (?:Energy|Health)(?: Orb)? Pickup:?\s*\+\d+(?:\.\d+)?% Weapon (?:Cold|Heat) Damage/i, m => {
+      const parts = [...m.input.matchAll(/\+(\d+(?:\.\d+)?)% Weapon (Cold|Heat) Damage\.?(?: Stacks up to (\d+)x)?/gi)];
+      return ['Health and Energy Orbs picked up', Math.max(1, ...parts.map(p => Number(p[3]) || 1)), parts.map(p => ({ stat: 'elementApart', type: /cold/i.test(p[2]) ? 'Cold' : 'Heat', value: p[1] / 100 }))];
+    }],
     [new RegExp('^While invisible, gain \\+' + N + '% Ability Strength and \\+' + N + 'x Final Critical Damage'), m => ['Invisible', 1, [{ stat: 'critMultiplierFlat', value: m[1] / 10 }]]],
     [new RegExp('^Standing in a zone created by a Residual Arcane increases weapon damage by ' + N + '%/s stacking up to ' + N + 'x'), m => ['In a Residual arcane\'s zone', Number(m[2]), [{ stat: 'residualElement', value: m[1] / 100 }]]],
     [new RegExp('^Gain ' + N + '% weapon Critical Chance for ' + N + 's, when using abilities to inflict Heat Status effect on enemies\\. Maximum ' + N + 'x stacks'), m => ['Heat status from your abilities', Number(m[3]), [{ stat: 'critChance', value: m[1] / 100 }]]],
@@ -692,6 +700,8 @@
     let damagePerStatus = extra ? Number(extra.damagePerStatusType) || 0 : 0;
     // Elemental mod bonuses by element (fractions of base), for status damage over time ("1 + Heat Damage Bonuses").
     const elementBonus = {};
+    // Elements that add beside the elemental mods and never combine (Arcane Thermodynamic): fractions of base by element.
+    const elementsApart = {};
 
     // The 8 mod slots, then the Exilus slot (its own position 8 for element order), then the arcane.
     const slots = (build.mods || []).map((s, i) => s && s.mod ? { mod: s.mod, rank: s.rank, index: i, kind: 'mod' } : null);
@@ -768,6 +778,8 @@
         if (e.stat === 'critChance' && flatCrit) { sum.critChanceFlat += v; return; }
         if (e.stat === 'critChance' && e.heavyFactor) sum.critChanceHeavyExtra += v * (e.heavyFactor - 1);
         if (e.stat === 'residualElement') { const type = PRIMARY.includes(slot.residual) ? slot.residual : 'Heat'; elementOrder.push({ type, amount: elementBase * v, slot: slot.index }); elementBonus[type] = (elementBonus[type] || 0) + v; return; }
+        // (Arcane Thermodynamic: the slot's `residual`, Heat or Cold, counts that orb's half alone; without it, both.)
+        if (e.stat === 'elementApart') { if ((slot.residual === 'Heat' || slot.residual === 'Cold') && slot.residual !== e.type) return; elementsApart[e.type] = (elementsApart[e.type] || 0) + v; elementBonus[e.type] = (elementBonus[e.type] || 0) + v; return; }
         if (e.stat === 'element') { elementOrder.push({ type: e.type, amount: elementBase * v, slot: slot.index }); elementBonus[e.type] = (elementBonus[e.type] || 0) + v; if (e.type === 'Tau' && slot.kind === 'mod') { tauFromMods += elementBase * v; if (!tauAt) tauAt = { slot: slot.index, seq: seq++ }; } }
         else if (e.stat === 'physical') { physical[e.type] += v; if (v > 0 && slot.kind === 'mod' && (physicalSlot[e.type] == null || slot.index < physicalSlot[e.type])) physicalSlot[e.type] = slot.index; if (v !== 0 && slot.kind === 'mod') physicalOrder.push({ type: e.type, slot: slot.index, seq: seq++ }); }
         // Faction sources add inside one bracket: Bane x1.3 and a riven's x1.45 give x1.75 (wiki, Faction Damage Bonus).
@@ -917,6 +929,10 @@
         tauCombo = Object.assign({ estimate: !!D.TAU_RULE.estimate || made.after }, made);
       }
     }
+
+    // (2026-12-26) Arcane Thermodynamic's Heat and Cold: a share of the same base as an elemental mod's, added after the
+    // elements have combined, so they stay Heat and Cold and join only damage of their own type.
+    for (const [t, v] of Object.entries(elementsApart)) elements[t] = (elements[t] || 0) + elementBase * v;
 
     // Per-type damage before base damage mods, quantized, then x (1 + damage mods).
     const types = {};
@@ -1843,16 +1859,25 @@
 
   // Warframe arcanes that buff a weapon, by the weapon type their own text names ("to Melee Weapons", "to Pistols",
   // "Primary Weapons (Excludes Shotguns)", "on Secondary Weapon", "Primary Weapon Damage", "Melee Damage"...).
-  // Arcane Avenger buffs all attacks (wiki), and so do Arcane Hot Shot, Arcane Crepuscular and Theorem Demulcent.
+  // Arcane Avenger buffs all attacks (wiki), and so do Arcane Hot Shot, Arcane Crepuscular, Theorem Demulcent and Arcane
+  // Thermodynamic.
   // Other arcanes that name no weapon type are left out until sourced.
   // The four Residual arcanes (on a Kitgun) and the element of the zone each leaves (wiki, each arcane's page).
   const RESIDUAL_ELEMENTS = { 'Residual Boils': 'Heat', 'Residual Malodor': 'Cold', 'Residual Shock': 'Electricity', 'Residual Viremia': 'Toxin' };
+  // (2026-12-26) What a Warframe arcane adds to weapons as Heat and Cold that never combine (Arcane Thermodynamic), at its
+  // full stacks: { Heat: 2.4, Cold: 2.4 } at rank 5, or null for any other arcane. Read from its own text.
+  function frameArcaneElements(arcane, rank) {
+    const out = {};
+    for (const c of modEffects(arcane, rank).conditional) for (const e of c.effects) if (e.stat === 'elementApart') out[e.type] = (out[e.type] || 0) + e.value * c.stacks;
+    return Object.keys(out).length ? out : null;
+  }
   function frameArcaneTarget(arcane) {
     if (!arcane || !Array.isArray(arcane.levelStats) || arcaneType(arcane) !== 'Warframe') return null;
     if (arcane.name === 'Arcane Avenger') return ['All'];
     // Arcane Hot Shot, Arcane Crepuscular, Theorem Demulcent: every weapon (wiki). The other two Theorem arcanes act on
     // orbs and companions, not on your weapon.
     if (/% weapon Critical Chance|x Final Critical Damage|increases weapon damage by/.test((arcane.levelStats[arcane.levelStats.length - 1].stats || []).join(' '))) return ['All'];
+    if (frameArcaneElements(arcane, arcane.levelStats.length - 1)) return ['All'];
     if (/^Theorem /.test(arcane.name || '')) return null;
     const t = (arcane.levelStats[arcane.levelStats.length - 1].stats || []).join(' ');
     if (/Primary and Secondary weapons/i.test(t)) return ['Primary', 'Secondary'];
@@ -2178,7 +2203,7 @@
   // (2026-12-23) A weapon's hit with no mods, by the same calculation that scores it (computeWeapon): an exalted weapon's
   // ability bonus (innateDamage) and ramp (rampFactor) as the score counts them. The planner's words use it.
   function bareHit(w) { return w ? computeWeapon({ weapon: w, mods: [], conditions: {} }).perShot : 0; }
-  const api = { bareHit, TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
+  const api = { frameArcaneElements, bareHit, TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonWeapon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

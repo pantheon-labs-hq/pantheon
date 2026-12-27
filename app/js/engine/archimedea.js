@@ -51,7 +51,9 @@
     HostileSecurity: ['Eroding Senses', 'The Auricle and Vitreum take damage over time, collecting the required Vosphene Glyphs will halt the degradation and partially heal them.'],
     GrowingIncursion: ['Fissure Cascade', 'Fissures rip into the mission, causing the Enemy Level to go up by 1 every 10s. Destroy them to stop the level from increasing further.'],
     PointBlank: ['Myopic Munitions', 'Enemies will only take damage if a player is within 15m of them.'],
-    EMPBlackHole: ['Alluring Arcocanids', 'As Rogue Arcocanids charge attacks, they pull Warframes toward them.']
+    EMPBlackHole: ['Alluring Arcocanids', 'As Rogue Arcocanids charge attacks, they pull Warframes toward them.'],
+    // (2026-12-26) By its code alone: the same words, in the wiki's list for Deep Archimedea.
+    HeavyWarfare: ['Heavy Warfare', '']
   };
   // Personal Modifiers (the Conquest's Variables): code -> [name, description].
   const MODIFIERS = {

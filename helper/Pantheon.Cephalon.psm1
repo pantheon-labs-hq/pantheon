@@ -196,12 +196,23 @@ function Test-PantheonCephalonRoom {
     return $out
 }
 
+function Test-PantheonCephalonListens {
+    # (2026-12-26) Whether any program listens at the local AI program's port. Windows takes 2 seconds to refuse a connection to a
+    # port of this PC where nobody listens, and all of Pantheon waited that long. $true also when it cannot be told.
+    param([string]$Server)
+    try {
+        $port = ([Uri]$Server).Port
+        foreach ($l in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) { if ($l.Port -eq $port) { return $true } }
+        return $false
+    } catch { return $true }
+}
+
 function Get-PantheonCephalonFacts {
     # The set-up facts for the page (only asked for while the setting is on).
     # { installed, running, version, models: [{ name, sizeGb, parameters, chat }], pc }
     $server = Get-PantheonCephalonServer
     $facts = [ordered]@{ installed = [bool](Get-PantheonCephalonExe); running = $false; version = ''; models = @(); pc = (Get-PantheonPcFacts) }
-    if (-not $server) { return $facts }
+    if (-not $server -or -not (Test-PantheonCephalonListens -Server $server)) { return $facts }
     $v = Invoke-PantheonCephalonRequest -Server $server -Path '/api/version' -TimeoutMs 2000
     if (-not $v.ok) { return $facts }
     $facts.running = $true; $facts.installed = $true

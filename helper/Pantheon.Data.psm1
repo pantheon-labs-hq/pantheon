@@ -15,6 +15,7 @@
 # Only the export, drop table files and the report go into one: the game data holds no account data.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) tries again on 5xx and timeouts
 
 $script:DataUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -402,11 +403,7 @@ function Move-PantheonDeDropsInPlace {
     # (Huginn N-D compares the two); a new build starts without one (it compares with the previous build's copy).
     param([string]$RawDir, [bool]$KeepPrevious)
     $final = Join-Path $RawDir 'DeDrops.json'; $prev = Join-Path $RawDir 'DeDrops.prev.json'
-    if (Test-Path -LiteralPath $final) {
-        if ($KeepPrevious) { if (Test-Path -LiteralPath $prev) { Remove-Item -LiteralPath $prev -Force }; Move-Item -LiteralPath $final -Destination $prev }
-        else { Remove-Item -LiteralPath $final -Force }
-    }
-    Move-Item -LiteralPath ($final + '.part') -Destination $final
+    Move-PantheonFileOver -From ($final + '.part') -To $final -Prev $(if ($KeepPrevious) { $prev } else { '' })
 }
 
 function Update-PantheonDeDrops {
@@ -510,8 +507,7 @@ function Update-PantheonGameData {
             [System.IO.File]::WriteAllText($partPath, $text, $script:DataUtf8)
             $sha = [System.Security.Cryptography.SHA256]::Create()
             try { $entry.sha256 = (($sha.ComputeHash([System.IO.File]::ReadAllBytes($partPath)) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sha.Dispose() }
-            if (Test-Path -LiteralPath $finalPath) { Remove-Item -LiteralPath $finalPath -Force }
-            Move-Item -LiteralPath $partPath -Destination $finalPath
+            Move-PantheonFileOver -From $partPath -To $finalPath
             $entry.ok = $true
             Write-PantheonDataLog -Settings $Settings -Url $source -Ok $true -Bytes $entry.bytes -Problem ''
         } catch {
@@ -547,8 +543,7 @@ function Update-PantheonGameData {
             [System.IO.File]::WriteAllText($partPath, $text, $script:DataUtf8)
             $sha = [System.Security.Cryptography.SHA256]::Create()
             try { $entry.sha256 = (($sha.ComputeHash([System.IO.File]::ReadAllBytes($partPath)) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sha.Dispose() }
-            if (Test-Path -LiteralPath $finalPath) { Remove-Item -LiteralPath $finalPath -Force }
-            Move-Item -LiteralPath $partPath -Destination $finalPath
+            Move-PantheonFileOver -From $partPath -To $finalPath
             $entry.ok = $true
             Write-PantheonDataLog -Settings $Settings -Url $source -Ok $true -Bytes $entry.bytes -Problem ''
             # The info file says when WFCD last parsed DE's tables; missing info is not an error.

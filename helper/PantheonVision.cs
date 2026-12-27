@@ -46,7 +46,8 @@ namespace Pantheon
         public string Bits;      // 256 characters of 0/1, the shape scaled into 16x16
         public string Label;     // what it was matched to (a status, a digit), or null
         public int Distance;     // how many of the 256 cells differ from that template
-        public char Hue;         // (2026-12-12) panel characters: 'r' red, 'c' cyan, '\0' neither (white, grey)
+        public double Lead;      // panel characters: how much nearer the best taught shape is than the next other character's
+        public char Hue;         // (2026-12-12) panel characters: 'r' red, 'c' cyan, 'v' violet (an overguard), '\0' none (white, grey)
     }
 
     // (s59) One line of the objective panel: its characters left to right, and the usual character height.
@@ -58,14 +59,18 @@ namespace Pantheon
     }
 
     // (s59) A number read on the objective panel.
+    // A number of the panel as the helper takes it (Vision.ReadPanel): a token with its place in 1080-high pixels, or the cryopod's
+    // health bar (Kind "bar", its Share full).
+    public class PanelMark { public string Kind = "", Hue = ""; public long Value, Of; public int X, Y; public bool After; public double Lead, Share; }
     public class PanelToken
     {
         public string Kind;      // percent, fraction, timer (Value in seconds), number
         public string Text;
         public long Value, Of;   // Of: a fraction's whole
         public int X0, X1, Y, Height;
+        public double Lead;       // its least sure character's Lead
         public bool AfterLetters; // on a line that starts with words (Overguard Exodamper 14583)
-        public char Hue;          // (2026-12-12) its first character's colour: 'r' red, 'c' cyan, '\0' neither
+        public char Hue;          // (2026-12-12) its first character's colour: 'r' red, 'c' cyan, 'v' violet, '\0' none
     }
 
     // The text lines of a plate found around a bar: the name, the status icons with their stacks, the level.
@@ -658,6 +663,13 @@ namespace Pantheon
         // there when a fill colour starts at the left end, filling the bar's rows and not the rows just above and below
         // (a red wall or a red tint over the screen fills those too). Fill: health/armour left (without the green),
         // Damage: the green part, Shield: the second bar's fill (-1: none), all as shares of the bar's length.
+        // (2026-12-25, memory) The readers that look again and again during a mission (the boss bar, the objective panel)
+        // work in arrays kept from one look to the next, a set for each thread: made anew each time they came to some 8 MB a
+        // look, and arrays of that size are only cleared away in a full clean-up. A kept array can be longer than asked for
+        // and holds the last look's values: a reader goes by its own width and height, never by the array's length, and
+        // clears what it needs empty. Nothing outside a reader's own call holds one.
+        static T[] Room<T>(ref T[] kept, int need) { if (kept == null || kept.Length < need) kept = new T[need]; return kept; }
+        [ThreadStatic] static byte[] barPx;
         public static BarReading ReadBossBar(Bitmap bmp)
         {
             BarReading r = new BarReading { Fill = -1 };
@@ -672,14 +684,16 @@ namespace Pantheon
             try
             {
                 int stride = data.Stride, ih = area.Height;
-                byte[] px = new byte[stride * ih];
-                Marshal.Copy(data.Scan0, px, 0, px.Length);
+                byte[] px = Room(ref barPx, stride * ih);
+                Marshal.Copy(data.Scan0, px, 0, stride * ih);
                 Func<int, int, string> at = (x, y) => { int yy = (int)Math.Round(y * s) - top; if (yy < 0 || yy >= ih || x < 0 || x >= w) return null; int i = yy * stride + x * 3; return BossColour(px[i + 2], px[i + 1], px[i]); };
                 double len = right - left + 1;
                 // One bar: its rows (1080-high coordinates), the rows just outside it. Returns the colour at its left end
                 // (null: not there) and fills runs, the coloured end and the green end.
                 Func<int, int, int, int, List<BarRun>, int[], string> read = (y0, y1, above, belowRow, runs, ends) =>
                 {
+                    if (ReadFlatBar(px, stride, w, ih, top, s, left, right, y0, y1, above, belowRow, runs, ends)) return runs[0].Colour;
+                    runs.Clear();
                     int probe = left + (int)Math.Round(6 * s);
                     string c = at(probe, (y0 + y1) / 2);
                     if (c == null || (c == "grey" && y0 > 100)) return null;   // the shield bar is never grey: grey there is its empty part
@@ -715,7 +729,11 @@ namespace Pantheon
                 var runs2 = new List<BarRun>(); int[] e2 = new int[2];
                 string c1 = read(87, 94, 83, 99, runs1, e1);
                 string c2 = read(106, 114, 102, 119, runs2, e2);
-                if (c1 == null && c2 == null) return r;
+                int hazeTo = c1 == null ? ReadHazedBar(px, stride, ih, top, s, left, right) : left;
+                if (hazeTo > left) { c1 = "grey"; e1[0] = e1[1] = hazeTo; runs1.Clear(); runs1.Add(new BarRun { Colour = c1, X0 = left, X1 = hazeTo - 1 }); }
+                // All green: how much, but no health of its own left to tell (no colour: the health ring keeps its last value).
+                int greenTo = c1 == null ? ReadGreenBar(px, stride, ih, top, s, left, right) : left;
+                if (c1 == null && c2 == null && greenTo == left) return r;
                 r.Found = true; r.CapsSeen = true; r.Left = left; r.Right = right; r.Y = (int)Math.Round(90 * s);
                 r.Runs = runs1;
                 if (c1 != null)
@@ -723,11 +741,178 @@ namespace Pantheon
                     r.Fill = (e1[0] - left) / len; r.Damage = (e1[1] - e1[0]) / len; r.FillEnd = e1[0];
                     r.Colour = c1; r.Invulnerable = c1 == "grey";
                 }
+                else if (greenTo > left) { r.Fill = 0; r.Damage = (greenTo - left) / len; r.FillEnd = left; r.Runs.Add(new BarRun { Colour = "damage", X0 = left, X1 = greenTo - 1 }); }
                 else { r.Fill = 0; r.Colour = c2; }
                 if (c2 != null) { r.Shield = (e2[1] - left) / len; foreach (var q in runs2) r.Runs.Add(q); }
             }
             finally { bmp.UnlockBits(data); }
             return r;
+        }
+
+        // (2026-12-26, 123 kept pictures of an evening's three bosses) The game draws a fill in one flat colour: every pixel of
+        // it is within 1 of the next (gold DEA635, red CC2929, grey 595959), while the scenery behind the empty part never is.
+        // Going by "gold" or "grey" alone read on into it: an Archon's 50% as 59% and 74% over a sandy scene, his 8% as
+        // 22%, the twins' 60% as 71 to 75% over a dark one. And a bar over scenery of its own colour (red on red, a gold
+        // glow above it) was taken for a wall and not read, as was a grey one with less than a third left.
+        // So a bar that starts flat is followed by its own colour: to where that colour ends, across its markers (the big
+        // diamond in the middle of a grey one hides up to 97 px with its glow), on into a second flat colour, then the green part. One
+        // that does not start flat (a haze over it) gives false, and is read by the kinds of colour, as before.
+        // Smooth scenery behind an empty bar can be as flat (554D4E, 7A7A74), so grey counts only as the game's own grey.
+        // (2026-12-26, 12 older pictures) The scenery can shine through a fill a little, more at its top and bottom row, so
+        // each row is compared with itself further left. A bar can be cut into three parts, a dark border between two and a
+        // diamond in the middle of each full one.
+        const int FlatNear = 8, FlatNearEdge = 14, FlatRows = 24, FlatDrift = 32, GreyFill = 0x59, GreyNear = 4;
+        static bool ReadFlatBar(byte[] px, int stride, int w, int ih, int top, double s, int left, int right, int y0, int y1, int above, int belowRow, List<BarRun> runs, int[] ends)
+        {
+            int r0 = (int)Math.Round((y0 + 1) * s) - top, r1 = (int)Math.Round((y1 - 1) * s) - top;
+            int ra = (int)Math.Round(above * s) - top, rb = (int)Math.Round(belowRow * s) - top, mid = (r0 + r1) / 2;
+            int probe = left + (int)Math.Round(6 * s), second = probe + (int)Math.Round(10 * s);
+            if (r0 < 0 || r1 >= ih || ra < 0 || rb >= ih || left < 0 || right >= w) return false;
+            // Gold and red have small steps of 10 to 15 in blue alone along the bar.
+            int blue = 0;
+            Func<int, int, int, bool> near = (i, j, by) => Math.Abs(px[j] - px[i]) <= by + blue && Math.Abs(px[j + 1] - px[i + 1]) <= by && Math.Abs(px[j + 2] - px[i + 2]) <= by;
+            // A column of the bar: each of its rows as the same row at the column like.
+            Func<int, int, bool> column = (cx, like) => { for (int cy = r0; cy <= r1; cy++) if (!near(cy * stride + like * 3, cy * stride + cx * 3, cy == r0 || cy == r1 ? FlatNearEdge : FlatNear)) return false; return true; };
+            Func<int, string> kind = cx => { int i = mid * stride + cx * 3; return BossColour(px[i + 2], px[i + 1], px[i]); };
+            // Three parts: a dark line at both sides of both borders (13 px wide, 194 and 401 px in).
+            Func<int, bool> dark = from => { for (int q = 0; q < Math.Max(2, (int)Math.Round(4 * s)); q++) { int i = mid * stride + Math.Min(right, left + (int)Math.Round(from * s) + q) * 3; if (px[i] < 70 && px[i + 1] < 70 && px[i + 2] < 70) return true; } return false; };
+            bool parts = y0 < 100 && dark(193) && dark(204) && dark(400) && dark(411);
+            string c = null; int at = probe, first = 0;
+            // A flash can lie over the left end: of a bar in parts the first full one may then start further in.
+            foreach (int from in parts ? new[] { 6, 30, 130, 160 } : new[] { 6 })
+            {
+                probe = left + (int)Math.Round(from * s); second = probe + (int)Math.Round(10 * s); at = probe; first = mid * stride + probe * 3;
+                c = kind(probe); blue = c == "grey" ? 0 : 8;
+                if (from > 6 && c != "grey") { c = null; continue; }
+                if (c == null || c == "damage" || (c == "grey" && y0 > 100) || !column(second, probe)) { c = null; continue; }
+                bool even = true;
+                for (int cy = r0; cy <= r1; cy++) if (!near(first, cy * stride + probe * 3, FlatRows)) even = false;
+                if (!even || (c == "grey" && (Math.Abs(px[first] - GreyFill) > GreyNear || Math.Abs(px[first + 1] - GreyFill) > GreyNear || Math.Abs(px[first + 2] - GreyFill) > GreyNear))) { c = null; continue; }
+                break;
+            }
+            if (c == null) return false;
+            // Something flat that goes on above or below is no bar (one pixel of scenery there may be like it).
+            Func<int, int, bool> goesOn = (row, inside) => { for (int gx = probe; gx <= second; gx++) if (!near(first, row * stride + gx * 3, FlatNear) && !near(inside * stride + probe * 3, row * stride + gx * 3, FlatNear)) return false; return true; };
+            if (goesOn(ra, r0) || goesOn(rb, r1)) return false;
+            double len = right - left + 1;
+            int gap = (int)Math.Round(40 * s), wide = (int)Math.Round(110 * s), sure = Math.Max(2, (int)Math.Round(4 * s));
+            bool late = probe > left + (int)Math.Round(6 * s) + 1;
+            int x = late ? probe : left, colEnd = x, start = at;
+            runs.Add(new BarRun { Colour = c, X0 = left, X1 = left });
+            while (x <= right)
+            {
+                if (column(x, at)) { runs[runs.Count - 1].X1 = x; x++; colEnd = x; continue; }
+                // A coloured fill the scenery shines through changes slowly along the bar (its end is a step): it is followed,
+                // each column against one a little before it, no further than a shade from where it began.
+                int before = x - (int)Math.Round(5 * s);
+                if (c != "grey" && before > start && column(x, before) && near(mid * stride + start * 3, mid * stride + x * 3, FlatDrift)) { at = before; continue; }
+                // A second colour beside it (health, then armour): flat over several columns.
+                // Red scenery can be as flat for a while, but not in the game's own red or gold.
+                int next = Math.Min(x + 1, right), n = mid * stride + next * 3; string k = kind(next);
+                bool own = (k == "health" && px[n] < 65 && px[n + 1] < 65 && px[n + 2] > 185) || (k == "armour" && px[n] < 90 && px[n + 1] > 145) || k == "shield" || k == "overshield";
+                if (c != "grey" && own && x + 1 + 2 * sure <= right)
+                {
+                    bool flat = true;
+                    for (int q = 1; q <= 2 * sure && flat; q++) flat = column(x + q, next);
+                    if (flat) { at = start = next; runs.Add(new BarRun { Colour = k, X0 = x, X1 = x }); x++; colEnd = x; continue; }
+                }
+                // A marker drawn over it: the same colour again behind it.
+                double share = (x - left) / len;
+                bool diamond = (share > 0.38 && share < 0.5) || (parts && share > 0.05 && share < 0.17);
+                int max = c == "grey" && diamond ? wide : gap, ahead = 1;
+                while (ahead <= max && x + ahead + sure <= right + 1)
+                {
+                    bool back = true;
+                    for (int q = 0; q < sure && back; q++) back = column(x + ahead + q, at);
+                    if (back) break;
+                    ahead++;
+                }
+                if (ahead > max || x + ahead + sure > right + 1) break;
+                x += ahead;
+            }
+            if (colEnd - left < 8 * s) { runs.Clear(); return false; }
+            // A fill that ends behind the cross in the middle of a coloured bar: it shows through its lower arm, dimmed.
+            int middle = (left + right) / 2, low = mid + (int)Math.Round(2 * s);
+            if (c != "grey" && colEnd < middle + 2 && colEnd >= middle - 16 * s)
+            {
+                int f = low * stride + at * 3;
+                while (colEnd < middle + 14 * s)
+                {
+                    int i = low * stride + colEnd * 3; double dim = px[i + 2] / Math.Max(1.0, px[f + 2]);
+                    if (dim < 0.7 || dim > 1.05 || Math.Abs(px[i + 1] - dim * px[f + 1]) > 12 || Math.Abs(px[i] - dim * px[f]) > 16) break;
+                    colEnd++;
+                }
+                runs[runs.Count - 1].X1 = colEnd - 1;
+            }
+            // The green part (what the statuses will still deal) follows the fill, a pixel or two of edge between them.
+            // Over a bright scene the edge is up to 14 px of mixed colour. Most green is striped, so that is looked for first.
+            int greenEnd = colEnd, few = Math.Max(2, (int)Math.Round(3 * s)), reach = Math.Min(right - few, colEnd + (int)Math.Round(14 * s));
+            bool striped = false;
+            for (int g = colEnd; c != "grey" && g <= reach && !striped; g++)
+            {
+                int to = StripesEnd(px, stride, r0, r1, s, g, right);
+                if (to > g) { striped = true; colEnd = g; greenEnd = to; }
+            }
+            for (int g = colEnd; c != "grey" && g <= reach && !striped; g++) if (kind(g) == "damage" && kind(g + few - 1) == "damage") { colEnd = greenEnd = g; break; }
+            for (int g = colEnd; !striped && g <= right && g - greenEnd <= few; g++) if (kind(g) == "damage") greenEnd = g + 1;
+            runs[runs.Count - 1].X1 = colEnd - 1;
+            if (greenEnd > colEnd) runs.Add(new BarRun { Colour = "damage", X0 = colEnd, X1 = greenEnd - 1 });
+            ends[0] = colEnd; ends[1] = greenEnd;
+            return true;
+        }
+
+        // (2026-12-26, an Archon's last 7% under a haze of green over the whole screen) A grey fill that has another colour from
+        // such a haze: still flat to the last level (nothing shines through it) from the left end on, a lighter edge behind it,
+        // and left of the bar its light line and dark outline. Only a short one, up to its diamond. Returns where it ends
+        // (left: no such bar).
+        static int ReadHazedBar(byte[] px, int stride, int ih, int top, double s, int left, int right)
+        {
+            int r0 = (int)Math.Round(88 * s) - top, r1 = (int)Math.Round(93 * s) - top, mid = (r0 + r1) / 2, one = Math.Max(1, (int)Math.Round(s));
+            if (r0 < 0 || r1 >= ih || left - 2 * one < 0) return left;
+            Func<int, int, int, bool> lighter = (gx, than, by) => { int i = mid * stride + gx * 3, j = mid * stride + than * 3; return px[i] - px[j] >= by && px[i + 1] - px[j + 1] >= by && px[i + 2] - px[j + 2] >= by; };
+            if (!lighter(left - one, left - 2 * one, 10)) return left;
+            int probe = left + 2 * one, end = probe;
+            for (int gx = probe; gx <= right; gx++)
+            {
+                bool same = true;
+                for (int row = r0; row <= r1 && same; row++) { int i = row * stride + probe * 3, j = row * stride + gx * 3; same = Math.Abs(px[i] - px[j]) <= 1 && Math.Abs(px[i + 1] - px[j + 1]) <= 1 && Math.Abs(px[i + 2] - px[j + 2]) <= 1; }
+                if (!same) break;
+                end = gx + 1;
+            }
+            if (end - left < 16 * s || end - left > 0.38 * (right - left + 1)) return left;
+            for (int gx = end; gx < end + 4 * one; gx++) if (lighter(gx, probe, 12)) return end;
+            return left;
+        }
+
+        // (2026-12-26) A bar that is green from its left end: the statuses on the boss will deal all it has left. The game
+        // draws it in fine stripes, near black to near white, all of them greener than they are red or blue; what lies above
+        // and below is not. Returns where it ends (left: no such bar).
+        static int ReadGreenBar(byte[] px, int stride, int ih, int top, double s, int left, int right)
+        {
+            int r0 = (int)Math.Round(88 * s) - top, r1 = (int)Math.Round(93 * s) - top, ra = (int)Math.Round(83 * s) - top, rb = (int)Math.Round(99 * s) - top;
+            if (r0 < 0 || r1 >= ih || ra < 0 || rb >= ih) return left;
+            int look = (int)Math.Round(48 * s), outside = 0;
+            for (int gx = left; gx < left + look; gx++) if (IsGreener(px, ra * stride + gx * 3) || IsGreener(px, rb * stride + gx * 3)) outside++;
+            return outside > look / 2 ? left : StripesEnd(px, stride, r0, r1, s, left, right);
+        }
+        static bool IsGreener(byte[] px, int i) { return px[i + 1] - px[i + 2] >= 10 && px[i + 1] - px[i] >= 10; }
+        // Where the green stripes that begin at from end; from itself when none do there (24 px at least).
+        static int StripesEnd(byte[] px, int stride, int r0, int r1, double s, int from, int right)
+        {
+            int look = (int)Math.Round(24 * s), window = Math.Max(8, (int)Math.Round(16 * s)), lo = 255, hi = 0, end = from;
+            if (from + look > right) return from;
+            for (int gx = from; gx < from + look; gx++) { int g = px[(r0 + r1) / 2 * stride + gx * 3 + 1]; lo = Math.Min(lo, g); hi = Math.Max(hi, g); }
+            if (hi - lo < 100) return from;
+            // Over a greenish scene the empty part is greener too, but neither as bright nor as dark as the stripes.
+            for (int gx = from; gx <= right; gx++)
+            {
+                int rows = 0; for (int row = r0; row <= r1; row++) if (IsGreener(px, row * stride + gx * 3)) rows++;
+                bool yes = rows * 2 > r1 - r0 + 1; int g = px[(r0 + r1) / 2 * stride + gx * 3 + 1];
+                if (gx == from && !yes) return from;
+                int over = g - px[(r0 + r1) / 2 * stride + gx * 3 + 2];   // green over red: 40 to 82 in the stripes, about 25 in greenish scenery
+                if (yes && (g >= 230 || (g >= 150 && over >= 35) || g <= 45)) end = gx + 1; else if (gx - end >= window) break;
+            }
+            return end - from < 24 * s ? from : end;
         }
 
         // (2026-12-14, the owner: "the segment health bar isn't counting right") A boss bar cut into plates (Kigah's Thumper:
@@ -1870,27 +2055,28 @@ namespace Pantheon
             return Math.Min(1.0, (right - left + 1) / full);
         }
 
+        [ThreadStatic] static byte[] panelPx, panelM; [ThreadStatic] static int[] panelCol, panelLabel; [ThreadStatic] static bool[] panelOn; [ThreadStatic] static long[] panelInteg;   // Room
         public static List<PanelLine> PanelShapes(Bitmap src, Rectangle area)
         {
             var lines = new List<PanelLine>();
             area.Intersect(new Rectangle(0, 0, src.Width, src.Height));
             if (area.Width <= 4 || area.Height <= 4) return lines;
             double s = src.Height / 1080.0;
-            int w = area.Width, h = area.Height;
-            var m = new byte[w * h];
-            var col = new int[w * h];   // each pixel's colour (R << 16 | G << 8 | B), for the characters' hue
+            int w = area.Width, h = area.Height, n = w * h;
+            var m = Room(ref panelM, n);
+            var col = Room(ref panelCol, n);   // each pixel's colour (R << 16 | G << 8 | B), for the characters' hue
             BitmapData d = src.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             try
             {
-                byte[] px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length);
+                byte[] px = Room(ref panelPx, d.Stride * h); Marshal.Copy(d.Scan0, px, 0, d.Stride * h);
                 for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; col[y * w + x] = (px[i + 2] << 16) | (px[i + 1] << 8) | px[i]; }
                 for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; m[y * w + x] = PanelLuma == 3 ? (byte)Math.Min(255, 2 * Math.Max(0, Math.Max(px[i + 2] - px[i + 1], px[i] - px[i + 2]))) : PanelLuma == 1 ? Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])) : PanelLuma == 2 ? (byte)((Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) + Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]))) / 2) : Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])); }
             }
             finally { src.UnlockBits(d); }
             // Text stands above its surroundings: brighter than the mean of a square around it by PanelContrast (the
             // mean from an integral image), and not dark itself.
-            var on = new bool[w * h];
-            var integ = new long[(w + 1) * (h + 1)];
+            var on = Room(ref panelOn, n);
+            var integ = Room(ref panelInteg, (w + 1) * (h + 1)); Array.Clear(integ, 0, w + 1); for (int y = 1; y <= h; y++) integ[y * (w + 1)] = 0;   // its first row and column stay 0
             for (int y = 0; y < h; y++) { long row = 0; for (int x = 0; x < w; x++) { row += m[y * w + x]; integ[(y + 1) * (w + 1) + x + 1] = integ[y * (w + 1) + x + 1] + row; } }
             int r = Math.Max(4, (int)(PanelWindow * s));
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
@@ -1919,9 +2105,9 @@ namespace Pantheon
                 for (int y = 0; y < h; y++) if (gap[y]) for (int x = sx; x < ex; x++) on[y * w + x] = false;
             }
             // Connected pieces (8 neighbours).
-            var label = new int[w * h]; var pieces = new List<int[]>();   // x0, y0, x1, y1, count
+            var label = Room(ref panelLabel, n); Array.Clear(label, 0, n); var pieces = new List<int[]>();   // x0, y0, x1, y1, count
             var stack = new Stack<int>();
-            for (int k = 0; k < on.Length; k++)
+            for (int k = 0; k < n; k++)
             {
                 if (!on[k] || label[k] != 0) continue;
                 int id = pieces.Count + 1; var b = new[] { w, h, -1, -1, 0 };
@@ -1996,17 +2182,19 @@ namespace Pantheon
             // halves, which must find each other before the dots do).
             var groups = keep.OrderBy(k => pieces[k][0]).Select(k => new List<int> { k }).ToList();
             var gbox = groups.Select(g => (int[])pieces[g[0]].Clone()).ToList();
-            for (bool merged = true; merged; )
+            // (2026-12-26, freezes) Always the first pair in order that joins, as before, but without going through all the pairs
+            // again after each merge: a busy scene has over a thousand pieces, and a look took 1 to 4 s. Of the groups before
+            // "clean" no two join and none joins a later one; only the merged group's own pairs can have changed.
+            for (int i = 0, clean = 0; i < groups.Count; )
             {
-                merged = false;
-                for (int i = 0; i < groups.Count && !merged; i++)
-                    for (int j = i + 1; j < groups.Count; j++)
-                    {
-                        if (!joins(gbox[i], gbox[j])) continue;
-                        groups[i].AddRange(groups[j]);
-                        gbox[i] = new[] { Math.Min(gbox[i][0], gbox[j][0]), Math.Min(gbox[i][1], gbox[j][1]), Math.Max(gbox[i][2], gbox[j][2]), Math.Max(gbox[i][3], gbox[j][3]), gbox[i][4] + gbox[j][4] };
-                        groups.RemoveAt(j); gbox.RemoveAt(j); merged = true; break;
-                    }
+                int into = -1, from = i;
+                for (int a = 0; a < i && into < 0; a++) if (joins(gbox[a], gbox[i])) into = a;
+                if (into < 0) { into = i; from = -1; for (int j = i + 1; j < groups.Count && from < 0; j++) if (joins(gbox[i], gbox[j])) from = j; }
+                if (from < 0) { clean = Math.Max(clean, i + 1); i = clean; continue; }
+                groups[into].AddRange(groups[from]);
+                gbox[into] = new[] { Math.Min(gbox[into][0], gbox[from][0]), Math.Min(gbox[into][1], gbox[from][1]), Math.Max(gbox[into][2], gbox[from][2]), Math.Max(gbox[into][3], gbox[from][3]), gbox[into][4] + gbox[from][4] };
+                groups.RemoveAt(from); gbox.RemoveAt(from); if (from < clean) clean--;
+                i = into;
             }
             var glyphs = new List<Glyph>();
             var idsOf = new Dictionary<Glyph, HashSet<int>>();
@@ -2025,7 +2213,7 @@ namespace Pantheon
                 long sr = 0, sg = 0, sb = 0, sn = 0;
                 for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (ids.Contains(label[y * w + x])) { int c = col[y * w + x]; sr += c >> 16; sg += (c >> 8) & 255; sb += c & 255; sn++; }
                 char hue = '\0';
-                if (sn > 0) { double mr = sr / (double)sn, mg = sg / (double)sn, mb = sb / (double)sn; if (mr > mg + 40 && mr > mb + 40) hue = 'r'; else if (mb > mr + 40 && mg > mr + 20) hue = 'c'; }
+                if (sn > 0) { double mr = sr / (double)sn, mg = sg / (double)sn, mb = sb / (double)sn; if (mr > mg + 40 && mr > mb + 40) hue = 'r'; else if (mb > mr + 40 && mg > mr + 20) hue = 'c'; else if (mb > mg + 40 && mr > mg + 15) hue = 'v'; }
                 var gnew = new Glyph { X0 = x0 + area.X, X1 = x1 + area.X, Y0 = y0 + area.Y, Y1 = y1 + area.Y, Hue = hue, Bits = CellShape((px2, py2) => ids.Contains(label[py2 * w + px2]), x0, y0, gw, gh) };
                 glyphs.Add(gnew); idsOf[gnew] = ids;
             }
@@ -2058,10 +2246,10 @@ namespace Pantheon
                 var gs = ln.Glyphs;
                 for (int k = 0; k < gs.Count; k++)
                 {
-                    var gl = gs[k]; if (gl.Hue == '\0' || !idsOf.ContainsKey(gl)) continue;
+                    var gl = gs[k]; if ((gl.Hue != 'r' && gl.Hue != 'c') || !idsOf.ContainsKey(gl)) continue;
                     var nb = new List<Glyph>();
-                    if (k > 0 && gs[k - 1].Hue != '\0') nb.Add(gs[k - 1]);
-                    if (k + 1 < gs.Count && gs[k + 1].Hue != '\0') nb.Add(gs[k + 1]);
+                    if (k > 0 && (gs[k - 1].Hue == 'r' || gs[k - 1].Hue == 'c')) nb.Add(gs[k - 1]);
+                    if (k + 1 < gs.Count && (gs[k + 1].Hue == 'r' || gs[k + 1].Hue == 'c')) nb.Add(gs[k + 1]);
                     if (nb.Count == 0) continue;
                     int top = nb.Min(g => g.Y0), bot = nb.Max(g => g.Y1);
                     if (gl.Y0 >= top - 2 && gl.Y1 <= bot + 2) continue;
@@ -2111,6 +2299,19 @@ namespace Pantheon
         public static int PanelGlyphCount { get { return panelGlyphs.Count; } }
         public static double PanelMaxScore = 40, PanelShapeWeight = 60;
 
+        // Whether the characters from one on, one way, all have its colour, up to the first gap, and are two at least.
+        static bool OneHue(List<Glyph> gs, int from, int step, double hgt)
+        {
+            int n = 1;
+            for (int k = from + step; k >= 0 && k < gs.Count; k += step, n++)
+            {
+                double gap = step > 0 ? gs[k].X0 - gs[k - 1].X1 : gs[k + 1].X0 - gs[k].X1;
+                if (gap > hgt * 0.5) break;
+                if (gs[k].Hue != gs[from].Hue) return false;
+            }
+            return n >= 2;
+        }
+
         // Each line's characters as text: the nearest taught shape (cells that differ, plus how far its width and
         // height over the line's character height are from the taught one's), '?' when nothing is near (letters,
         // icons); a space where the gap is wider than half the character height.
@@ -2123,24 +2324,101 @@ namespace Pantheon
                 for (int k = 0; k < ln.Glyphs.Count; k++)
                 {
                     var g = ln.Glyphs[k];
-                    if (k > 0 && g.X0 - ln.Glyphs[k - 1].X1 > hgt * 0.5) sb.Append(' ');
+                    // (2026-12-25) After a red 1 the gap to the next red digit is wider (the thin health digits: 6 to 9 rows of 10
+                    // to 13), and 13378 was read as 3378.
+                    double wide = k > 0 && g.Hue == 'r' && ln.Glyphs[k - 1].Hue == 'r' && ln.Glyphs[k - 1].Label == "1" ? 0.85 : 0.5;
+                    if (k > 0 && g.X0 - ln.Glyphs[k - 1].X1 > hgt * wide) sb.Append(' ');
                     // A red and a cyan character side by side are two numbers (the cryopod's shields and health).
-                    else if (k > 0 && g.Hue != '\0' && ln.Glyphs[k - 1].Hue != '\0' && g.Hue != ln.Glyphs[k - 1].Hue) sb.Append(' ');
+                    else if (k > 0 && ((g.Hue == 'r' && ln.Glyphs[k - 1].Hue == 'c') || (g.Hue == 'c' && ln.Glyphs[k - 1].Hue == 'r'))) sb.Append(' ');
+                    // (2026-12-25) So are Mirror Defense's overguard (violet) and health (red). Only where the whole run
+                    // before is violet and the whole run after is red: over a violet glow one red digit can look violet.
+                    else if (k > 0 && g.Hue == 'r' && ln.Glyphs[k - 1].Hue == 'v' && OneHue(ln.Glyphs, k - 1, -1, hgt) && OneHue(ln.Glyphs, k, 1, hgt)) sb.Append(' ');
                     double asp = (g.X1 - g.X0 + 1) / hgt, rise = (g.Y1 - g.Y0 + 1) / hgt;
-                    string best = "?"; double bestScore = double.MaxValue;
+                    string best = "?"; double bestScore = double.MaxValue, otherScore = double.MaxValue;
                     var gw = PackBits(g.Bits);
                     foreach (var t in panelGlyphs)
                     {
+                        double apart = PanelShapeWeight * (Math.Abs(asp - t.Item3) + Math.Abs(rise - t.Item4));
+                        if (apart >= otherScore) continue;   // already no better than the second best: its cells can't change that
                         int diff = PopCount(gw[0] ^ t.Item2[0]) + PopCount(gw[1] ^ t.Item2[1]) + PopCount(gw[2] ^ t.Item2[2]) + PopCount(gw[3] ^ t.Item2[3]);
-                        double score = diff + PanelShapeWeight * (Math.Abs(asp - t.Item3) + Math.Abs(rise - t.Item4));
-                        if (score < bestScore) { bestScore = score; best = t.Item1; }
+                        double score = diff + apart;
+                        if (score < bestScore) { if (t.Item1 != best) otherScore = bestScore; bestScore = score; best = t.Item1; }
+                        else if (score < otherScore && t.Item1 != best) otherScore = score;
                     }
                     if (bestScore > PanelMaxScore) best = "?";
+                    g.Lead = otherScore - bestScore;
                     g.Label = best; g.Distance = (int)Math.Round(bestScore);
                     sb.Append(best);
                 }
                 ln.Text = sb.ToString();
             }
+        }
+
+        // The panel's numbers in one picture, top to bottom, places in 1080-high pixels (s: the picture's pixels in one of them).
+        // (2026-12-12) Read twice: by each pixel's brightest channel (red text, the siphons' health) and by its dimmest
+        // (white text on a yellow, cyan or pale background, where the brightest channel is as bright as the text). On the
+        // owner's screenshots of the day the life support percentage was read on 6 of 10 by the first alone, 8 by the second.
+        // A third read by colour (PanelLuma 3) is for red and cyan numbers (the cryopod's health and shields) on a bright
+        // background. faint: a fourth, fainter ink allowed, for a timer the three did not find (a conduit's over a bright scene).
+        public static List<PanelMark> ReadPanel(Bitmap src, Rectangle area, double s, bool faint)
+        {
+            List<PanelMark> bright, white, colour;
+            try { bright = PanelMarks(src, area, s, 0); white = PanelMarks(src, area, s, 1); colour = PanelMarks(src, area, s, 3); } finally { PanelLuma = 0; }
+            Func<List<PanelMark>> more = null;
+            if (faint) more = delegate
+            {
+                int c = PanelContrast, t = PanelThreshold;
+                try { PanelContrast = 15; PanelThreshold = 30; return PanelMarks(src, area, s, 0); } finally { PanelContrast = c; PanelThreshold = t; }
+            };
+            var o = MergePanel(bright, white, colour, more);
+            // (2026-12-12) The cryopod's health bar under its red number (a defense): its share full, as a 'bar'.
+            foreach (var m in o)
+            {
+                if (m.Kind != "number" || m.Hue != "red" || m.X >= 300 || m.Value < 100) continue;
+                double f = CryoBarFill(src, m.Y); if (f >= 0) o.Add(new PanelMark { Kind = "bar", Share = Math.Round(f, 3), X = 89, Y = m.Y, Hue = "red" }); break;
+            }
+            return o.OrderBy(m => m.Y).ThenBy(m => m.X).ToList();
+        }
+        static List<PanelMark> PanelMarks(Bitmap src, Rectangle area, double s, int luma)
+        {
+            PanelLuma = luma; var lines = PanelShapes(src, area); ReadPanelText(lines); var o = new List<PanelMark>();
+            foreach (var t in PanelTokens(lines)) o.Add(new PanelMark { Kind = t.Kind, Value = t.Value, Of = t.Of, X = (int)Math.Round(t.X0 / s), Y = (int)Math.Round(t.Y / s), After = t.AfterLetters, Lead = t.Lead, Hue = t.Hue == 'r' ? "red" : t.Hue == 'c' ? "cyan" : t.Hue == 'v' ? "violet" : "" });
+            return o;
+        }
+        static int Digits(PanelMark m) { return m.Value.ToString(System.Globalization.CultureInfo.InvariantCulture).Length; }
+        static bool Near(PanelMark a, PanelMark b, int x, int y) { return Math.Abs(a.X - b.X) <= x && Math.Abs(a.Y - b.Y) <= y; }
+        // What is taken from the three reads (more: the fourth, asked for only when no percentage or timer was found).
+        public static List<PanelMark> MergePanel(List<PanelMark> bright, List<PanelMark> white, List<PanelMark> colour, Func<List<PanelMark>> more)
+        {
+            // A token the dimmest read has at the place of one of the brightest replaces it.
+            var o = new List<PanelMark>(white); foreach (var t in bright) if (!white.Exists(w => Near(w, t, 12, 8))) o.Add(t);
+            // The red and cyan numbers of the read by colour win over the others at their place. Specks of colour read as one digit
+            // are left out: a coloured number is kept when it has 3 digits or more, or sits beside one of the other colour on its
+            // line (the cryopod's shields, 0, before its health).
+            var tinted = colour.FindAll(t => t.Kind == "number" && (t.Hue == "red" || t.Hue == "cyan"));
+            var hued = tinted.FindAll(h => { int n = Digits(h); return n >= 3 || tinted.Exists(t => t.Hue != h.Hue && Near(t, h, 30 + 14 * n, 6)); });
+            // A coloured number shorter than one of its colour the other reads found at its place lost a digit: that one stays.
+            var plain = o; hued = hued.FindAll(h => { int n = Digits(h); return !plain.Exists(t => t.Kind == "number" && t.Hue == h.Hue && Math.Abs(t.Y - h.Y) <= 10 && t.X <= h.X + 12 && t.X + 14 * Digits(t) >= h.X - 12 && Digits(t) > n); });
+            if (hued.Count > 0) { o = o.FindAll(t => !hued.Exists(h => t.X >= h.X - 12 && Math.Abs(h.Y - t.Y) <= 10 && t.X <= h.X + 12 + 14 * Digits(h))); o.AddRange(hued); }
+            // (2026-12-25, 1,240 readings by eye) A percentage or a timer is taken from the read that is surest of it; the dimmest
+            // read's won before, also when it had a digit wrong or only half of the number.
+            var surest = new List<PanelMark>();
+            foreach (var t in bright.Concat(white).Concat(colour).Where(t => t.Kind == "percent" || t.Kind == "timer").OrderByDescending(t => t.Lead))
+            {
+                var same = surest.Find(q => Near(q, t, 24, 8));
+                if (same == null) surest.Add(t); else if (t.After) same.After = true;   // the words before it may show in one read only
+            }
+            if (surest.Count > 0) { o = o.FindAll(t => t.Kind == "fraction" || !surest.Exists(q => t.X >= q.X - 24 && t.X <= q.X + 40 && Math.Abs(q.Y - t.Y) <= 8)); o.AddRange(surest); }
+            else if (more != null) o.AddRange(more().FindAll(t => t.Kind == "timer" && t.Lead > 4));
+            // (2026-12-25) A red number with a digit that could as well be another (its lead 4 or less) gives way to one that another
+            // read is sure of, at the same place and as long. (On the kept pictures the relic's number was wrong 36 times of 268.)
+            var sure = bright.Concat(white).Concat(hued).Where(t => t.Kind == "number" && t.Hue == "red" && t.Lead > 4).OrderByDescending(t => t.Lead).ToList();
+            for (int i = 0; i < o.Count; i++)
+            {
+                var t = o[i]; if (t.Kind != "number" || t.Hue != "red" || t.Lead > 4) continue;
+                var better = sure.Find(q => Near(q, t, 12, 10) && Digits(q) == Digits(t)); if (better != null) o[i] = better;
+            }
+            return o;
         }
 
         // The numbers on the panel's lines (after ReadPanelText): a percentage (80%), a fraction (47/50), a timer (14:42)
@@ -2165,6 +2443,7 @@ namespace Pantheon
                     else if (m.Groups[2].Success) { t.Kind = "fraction"; t.Value = int.Parse(m.Groups[2].Value); t.Of = int.Parse(m.Groups[3].Value); }
                     else if (m.Groups[4].Success) { t.Kind = "timer"; t.Value = int.Parse(m.Groups[4].Value) * 60 + int.Parse(m.Groups[5].Value); if (int.Parse(m.Groups[5].Value) > 59) continue; }
                     else { t.Kind = "number"; t.Value = long.Parse(m.Groups[6].Value); }
+                    t.Lead = double.MaxValue; for (int q = first; q < first + part.Length; q++) t.Lead = Math.Min(t.Lead, ln.Glyphs[q].Lead);
                     list.Add(t);
                 }
             }
@@ -2466,10 +2745,15 @@ namespace Pantheon
         public string Rank = "?";   // A, 2..10, J, Q, K, JK (a Joker), or ? when it could not be read
         public int X, Y, W, H;      // the card's box
         public int Distance;        // how far its shape was from the nearest taught one
+        public double Margin;       // (2026-12-25) how much surer the network is of its corner's rank than of the next one
+        public string Raw = "?";    // what this one look read, before Portau.Remember set it against the looks before
+        public string Suit = "?";   // (2026-12-25) moon, leaf, star or clover, or ? (a Joker has none)
+        internal byte[] Face;       // its corner and middle in greys, to know the same card again at the next look
     }
 
     public class PortauReading
     {
+        public int Turn;               // whose turn the game shows: 1 this side, -1 the other, 0 not told
         public string[] Board = new string[13];   // per slot: "" empty, "card", "joker"
         public List<PortauCard> Mine = new List<PortauCard>();
         public List<PortauCard> Theirs = new List<PortauCard>();
@@ -2498,19 +2782,145 @@ namespace Pantheon
         }
         public static int GlyphCount { get { return numBits.Count + faceBits.Count + rankBits.Count; } }
 
-        static byte[] px; static int W, H, S;
+        // (2026-12-25) A small network that reads a corner's rank (helper\portau-net.json, trained on the taught corners).
+        // One in nine of the taught corners was no rank at all (a suit mark, a piece of a picture, the card's edge): the
+        // network has a word for those, "none", so they are "?" and the next shape in the corner is tried. Measured on
+        // corners held out a tenth of the games' run at a time: of the real ranks 92% right and none wrong; of all of them
+        // 82% right and 0.6% wrong, against 80% and 1.8% for the nearest taught corner alone. The same network reads the
+        // big number in a card's middle, which it was never taught (170 of 191 right, none wrong among A to 10). Each net:
+        // weights in bytes times their scale.
+        class Net { public sbyte[] W1, W2; public double S1, S2; public double[] B1, B2; }
+        static readonly List<Net> nets = new List<Net>(); static string[] netRanks;
+        public static int NetCount { get { return nets.Count; } }
+        public static void ClearNets() { nets.Clear(); netRanks = null; }
+        public static void AddNet(string[] ranks, string w1, double s1, double[] b1, string w2, double s2, double[] b2)
+        {
+            var a = Convert.FromBase64String(w1); var b = Convert.FromBase64String(w2);
+            if (a.Length != 256 * b1.Length || b.Length != b1.Length * b2.Length || b2.Length != ranks.Length) throw new ArgumentException("Not a Portau network.");
+            var n = new Net { W1 = new sbyte[a.Length], W2 = new sbyte[b.Length], S1 = s1, S2 = s2, B1 = b1, B2 = b2 };
+            Buffer.BlockCopy(a, 0, n.W1, 0, a.Length); Buffer.BlockCopy(b, 0, n.W2, 0, b.Length);
+            netRanks = ranks; nets.Add(n);
+        }
+        static readonly double[] soft = SoftWeights();
+        static double[] SoftWeights()
+        {
+            var w = new double[7]; double t = 0;
+            for (int i = 0; i < 7; i++) { w[i] = Math.Exp(-0.5 * (i - 3) * (i - 3) / 0.49); t += w[i]; }
+            for (int i = 0; i < 7; i++) w[i] /= t;
+            return w;
+        }
+        static int Mirror(int i) { return i < 0 ? -i - 1 : i > 15 ? 31 - i : i; }
+        // The rank the network takes these bits for, and how much surer it is of it than of the next (in logs).
+        public static string NetRank(string bits, out double margin)
+        {
+            var row = new double[256]; var x = new double[256];
+            for (int y = 0; y < 16; y++) for (int c = 0; c < 16; c++) { double v = 0; for (int k = 0; k < 7; k++) if (bits[Mirror(y + k - 3) * 16 + c] == '1') v += soft[k]; row[y * 16 + c] = v; }
+            for (int y = 0; y < 16; y++) for (int c = 0; c < 16; c++) { double v = 0; for (int k = 0; k < 7; k++) v += soft[k] * row[y * 16 + Mirror(c + k - 3)]; x[y * 16 + c] = v; }
+            int m = netRanks.Length; var sum = new double[m];
+            foreach (var n in nets)
+            {
+                int hid = n.B1.Length; var h = new double[hid]; var z = new double[m];
+                for (int i = 0; i < 256; i++) { if (x[i] == 0) continue; double v = x[i] * n.S1; int at = i * hid; for (int j = 0; j < hid; j++) h[j] += v * n.W1[at + j]; }
+                for (int j = 0; j < hid; j++) { double v = h[j] + n.B1[j]; if (v <= 0) continue; v *= n.S2; int at = j * m; for (int k = 0; k < m; k++) z[k] += v * n.W2[at + k]; }
+                double top = double.MinValue, all = 0;
+                for (int k = 0; k < m; k++) { z[k] += n.B2[k]; if (z[k] > top) top = z[k]; }
+                for (int k = 0; k < m; k++) all += Math.Exp(z[k] - top);
+                for (int k = 0; k < m; k++) sum[k] += Math.Log(Math.Exp(z[k] - top) / all + 1e-6) / nets.Count;
+            }
+            int best = 0, next = -1;
+            for (int k = 1; k < m; k++) if (sum[k] > sum[best]) best = k;
+            for (int k = 0; k < m; k++) if (k != best && (next < 0 || sum[k] > sum[next])) next = k;
+            margin = sum[best] - sum[next]; return netRanks[best];
+        }
+        // The network's rank is taken when it is this much surer of it than of the next, and the taught corner nearest
+        // these bits is of that rank: within NetClose, or within NetNear when the network is surer still (NetFar). A shape
+        // like none it was taught is "?".
+        public static double NetMargin = 2.5, NetSure = 4, NetFar = 5, MiddleNet = 3; public static int NetNear = 45, NetClose = 30, MiddleSure = 25;
+
+        // The picture being read: its pixels, its place in the game window (OX, OY) and the window's size (W, H). Every
+        // place below is in the window's own pixels. (2026-12-25) The pixels' room is kept from one reading to the next
+        // while a game is on (a new one each time was 15 MB twice a second on a wide screen) and let go by Release.
+        static byte[] px, kept; static int W, H, S, OX, OY, X9, Y9;
+        public static void Release() { kept = null; }
+
+        // The part of a window this size the table is in: the part to picture, so the rest of the game is not copied.
+        // hands false: only the row of slots.
+        public static Rectangle TablePart(int w, int h, bool hands)
+        {
+            // (2026-12-25) With the hands, also the two profile pictures at the window's left edge (Turn).
+            int x0 = Math.Max(0, (int)(hands ? Math.Min(w / 2 - 0.86 * h, 0.02 * h) : w / 2 - 0.86 * h)), x1 = Math.Min(w, (int)(w / 2 + 0.86 * h) + 1);
+            int y0 = (int)((hands ? 0.16 : 0.38) * h), y1 = hands ? h : (int)(0.66 * h);
+            return new Rectangle(x0, y0, x1 - x0, y1 - y0);
+        }
+
+        // (2026-12-25, asked by the owner) Whose turn the game shows: 1 this side, -1 the other, 0 not to be told (or outside
+        // the picture). The profile picture of the side to play lights up, and with it the small ornament left of it: red
+        // above (the other side), cyan below (this side). Measured at a height of 1080 in two games, 52 to 57 copies a state:
+        // above, red 171-237 lit against 25-28; below, green 219-237 against 19-22, and 137-202 with the chat open over it.
+        // The ornament right of it has the table behind it, and the bracket and the word move later or lie under the chat.
+        // For a moment at a change both are lit: 0. The places go by the window's left edge and its height; other shapes of
+        // window are not measured yet, and where nothing is lit the turns are counted from the cards.
+        static int TurnShown()
+        {
+            int up = Lamp(0.2222, 2, 1), low = Lamp(0.7926, 1, 2);
+            return up == low ? 0 : low > 0 ? 1 : -1;
+        }
+        // Whether the ornament at this height is lit in one colour (a, against o: 2 red, 1 green, in the picture's B, G, R).
+        static int Lamp(double cy, int a, int o)
+        {
+            int mx = (int)(0.0509 * H), my = (int)(cy * H), q = Math.Max(2, (int)(0.0046 * H)); long sa = 0, so = 0; int n = 0;
+            for (int y = my - q; y < my + q; y++) for (int x = mx - q; x < mx + q; x++)
+            {
+                if (x < OX || y < OY || x >= X9 || y >= Y9) return 0;
+                int i = (y - OY) * S + (x - OX) * 3; sa += px[i + a]; so += px[i + o]; n++;
+            }
+            return sa > 100 * n && sa - so >= 30 * n ? 1 : 0;
+        }
+
+        // (2026-12-25, the owner's games against The House) The table's light: there the cards' paper was 195,205,219 (red,
+        // green, blue) in the own hand where it was 235,237,234 at the tables the reader was made on, and every cut-off below
+        // is for the latter. So each band (the slots, either hand) is brightened until its paper, the most common colour
+        // among its bright and nearly grey pixels, is what it was there, by 0.9 to 1.45 times at most. Left as it is when it is
+        // near that already or when too little paper is seen.
+        static readonly int[][] paper = { new int[256], new int[256], new int[256] }; static readonly byte[][] lift = { new byte[256], new byte[256], new byte[256] };
+        static void Even(double top, double bottom, double half, int r, int g, int b)
+        {
+            int y0 = Math.Max(OY, (int)top), y1 = Math.Min(Y9, (int)bottom), x0 = Math.Max(OX, (int)(W / 2 - half)), x1 = Math.Min(X9, (int)(W / 2 + half)), n = 0;
+            for (int c = 0; c < 3; c++) Array.Clear(paper[c], 0, 256);
+            for (int y = y0; y < y1; y += 3) for (int x = x0; x < x1; x += 3)
+            {
+                int i = (y - OY) * S + (x - OX) * 3, pb = px[i], pg = px[i + 1], pr = px[i + 2], mn = Math.Min(pr, Math.Min(pg, pb));
+                if (mn <= 120 || mn == 255 || Math.Max(pr, Math.Max(pg, pb)) - mn >= 60) continue;
+                paper[0][pb]++; paper[1][pg]++; paper[2][pr]++; n++;
+            }
+            if (n < 0.0005 * H * H) return;
+            var want = new[] { b, g, r }; var by = new double[3]; bool same = true;
+            for (int c = 0; c < 3; c++)
+            {
+                int best = 0, at = 0;
+                for (int v = 122; v < 254; v++) { int q = paper[c][v - 2] + paper[c][v - 1] + paper[c][v] + paper[c][v + 1] + paper[c][v + 2]; if (q > best) { best = q; at = v; } }
+                if (at == 0) return;
+                by[c] = Math.Max(0.9, Math.Min(1.45, (double)want[c] / at)); if (Math.Abs(want[c] - at) > PaperNear) same = false;
+            }
+            if (same) return;
+            for (int c = 0; c < 3; c++) for (int v = 0; v < 256; v++) lift[c][v] = (byte)Math.Min(255, (int)(v * by[c] + 0.5));
+            byte[] l0 = lift[0], l1 = lift[1], l2 = lift[2], p = px;
+            for (int y = y0; y < y1; y++) { int i = (y - OY) * S + (x0 - OX) * 3, e = i + (x1 - x0) * 3; for (; i < e; i += 3) { p[i] = l0[p[i]]; p[i + 1] = l1[p[i + 1]]; p[i + 2] = l2[p[i + 2]]; } }
+        }
+        public static int PaperNear = 6;   // how near counts as the same light; 256 leaves the picture as it is
 
         static bool White(int x, int y)
         {
-            if (x < 0 || y < 0 || x >= W || y >= H) return false;
-            int i = y * S + x * 3, b = px[i], g = px[i + 1], r = px[i + 2];
+            if (x < OX || y < OY || x >= X9 || y >= Y9) return false;
+            int i = (y - OY) * S + (x - OX) * 3, b = px[i], g = px[i + 1], r = px[i + 2];
             int mn = Math.Min(r, Math.Min(g, b)), mx = Math.Max(r, Math.Max(g, b));
             return mn > 165 && mx - mn < 60;
         }
         // Ink on a card: 1 red, 2 cyan, 3 dark, 0 none.
         static int Ink(int x, int y)
         {
-            int i = y * S + x * 3, b = px[i], g = px[i + 1], r = px[i + 2];
+            if (x < OX || y < OY || x >= X9 || y >= Y9) return 0;
+            int i = (y - OY) * S + (x - OX) * 3, b = px[i], g = px[i + 1], r = px[i + 2];
             if (r > 140 && r - g > 55 && r - b > 40) return 1;
             if (b > 120 && b - r > 45 && g > 90) return 2;
             if (Math.Max(r, Math.Max(g, b)) < 95) return 3;
@@ -2518,18 +2928,26 @@ namespace Pantheon
         }
         static bool Gold(int x, int y)
         {
-            int i = y * S + x * 3, b = px[i], g = px[i + 1], r = px[i + 2];
+            if (x < OX || y < OY || x >= X9 || y >= Y9) return false;
+            int i = (y - OY) * S + (x - OX) * 3, b = px[i], g = px[i + 1], r = px[i + 2];
             return r > 150 && g > 120 && r - b > 70 && g - b > 45;
         }
         static int Dist(string a, string b) { int d = 0; for (int i = 0; i < 256; i++) if (a[i] != b[i]) d++; return d; }
 
-        public static PortauReading Read(Bitmap bmp)
+        public static PortauReading Read(Bitmap bmp) { return Read(bmp, 0, 0, bmp.Width, bmp.Height, true); }
+        // bmp: the part of the window at left, top (TablePart); width, height: the window's own size. hands false: only
+        // the board is read (about a quarter of the work), and both hands come back empty.
+        public static PortauReading Read(Bitmap bmp, int left, int top, int width, int height, bool hands)
         {
             var d = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-            W = bmp.Width; H = bmp.Height; S = d.Stride;
-            px = new byte[S * H]; Marshal.Copy(d.Scan0, px, 0, px.Length); bmp.UnlockBits(d);
-            var rd = new PortauReading();
+            W = width; H = height; S = d.Stride; OX = left; OY = top; X9 = Math.Min(W, left + bmp.Width); Y9 = Math.Min(H, top + bmp.Height);
+            int need = S * bmp.Height;
+            if (kept == null || kept.Length < need) kept = new byte[need];
+            px = kept; Marshal.Copy(d.Scan0, px, 0, need); bmp.UnlockBits(d);
+            var rd = new PortauReading { Turn = TurnShown() };
             double h = H; int cx = W / 2;
+            Even(0.39 * h, 0.56 * h, 0.80 * h, 226, 229, 224);
+            if (hands) { Even(0.17 * h, 0.37 * h, 0.55 * h, 226, 230, 226); Even(0.63 * h, 0.97 * h, 0.55 * h, 235, 237, 234); }
             // The board: 13 slots in a row, each filled when card face covers it; a Joker has no red or cyan on it.
             for (int i = 0; i < 13; i++)
             {
@@ -2565,7 +2983,7 @@ namespace Pantheon
                     if (nn > 0 && ww >= nn * 0.6) cleft = x;
                 }
                 if (cleft < 0) continue;
-                var rb = RankBits(cleft, ctop, (int)(0.1 * h), (int)(0.14 * h));
+                var rb = RankBits(cleft, ctop, (int)(0.1 * h), (int)(0.14 * h), 0);
                 // (2026-12-20, the coach review) A Jack's J is cyan or red, a Joker's grey: by its colour first when the
                 // corner is a J (a Jack on J counted JOKER's runs in its picture and read as a Joker at the casino's
                 // orange table), the runs when the colour does not say. Only when the corner is a J: there the corner
@@ -2574,9 +2992,12 @@ namespace Pantheon
                 if (rb == null) continue;
                 int bd; string bl = NearestRank(rb, out bd);
                 if ((bl != "J" && bl != "JK") || bd > CornerMax) continue;
+                // (2026-12-25) Ink greener than both red and blue is the picture's, no letter's.
+                if (coreN > 0 && coreG - coreB >= 12 * coreN && coreG - coreR >= 12 * coreN) continue;
                 int bInk = JackOrJoker();
                 if (bInk > 0 || (bInk == 0 && rb[256] - '0' >= 2)) rd.Board[i] = "joker";
             }
+            if (!hands) { px = null; return rd; }
             rd.Theirs = Hand(0.17 * h, 0.37 * h, 0.098 * h, 0.97, 2, false);
             rd.Mine = Hand(0.63 * h, 0.97 * h, 0.155 * h, 1.27, 3, true);
             px = null;
@@ -2601,11 +3022,22 @@ namespace Pantheon
             var sorted = new List<int>();
             for (int x = xa; x < xb; x++) if (cov[x] > 0) sorted.Add(cov[x]);
             if (sorted.Count > 0) { sorted.Sort(); need = Math.Max(need, (int)(sorted[(int)(sorted.Count * 0.9)] * 0.45)); }
+            // (2026-12-25, the owner's games against The House: a card was missing beside a K, Q, J or Joker in 30 looks of 39)
+            // The dark art of a picture card leaves its columns 25-42% of that, under the cut, and so do the empty places of
+            // the own hand (up to 32%), where the table has a pale stripe further down. What tells them apart is the top: a
+            // card has its white border there, at the height the others begin. So such a column counts too when it has that.
+            int border = -1;
+            if (need > edge)
+            {
+                var tops = new List<int>();
+                for (int x = xa; x < xb; x += 4) if (cov[x] >= need) for (int y = ya; y < yb; y++) if (White(x, y) && White(x, y + 1) && White(x, y + 2)) { tops.Add(y); break; }
+                if (tops.Count > 0) { tops.Sort(); border = tops[tops.Count / 2]; }
+            }
             var runs = new List<int[]>();
             int s = -1;
             for (int x = xa; x <= xb; x++)
             {
-                bool on = x < xb && cov[x] >= need;
+                bool on = x < xb && (cov[x] >= need || (border >= 0 && cov[x] >= edge && Bordered(x, Math.Max(ya, border - (int)(0.15 * cardW)), border + (int)(0.25 * cardW), own ? 4 : 3)));
                 if (on && s < 0) s = x;
                 if (!on && s >= 0) { runs.Add(new[] { s, x }); s = -1; }
             }
@@ -2628,12 +3060,78 @@ namespace Pantheon
                 int len = run[1] - run[0];
                 int n = Math.Max(1, (int)Math.Round((len - cardW) / (cardW * 0.98)) + 1);
                 double step = n > 1 ? (len - cardW) / (n - 1) : 0;
-                for (int i = 0; i < n; i++) { var c = Card((int)(run[0] + i * step), ya, yb, cardW, shape, jokerRuns, own); if (c != null) list.Add(c); }
+                for (int i = 0; i < n; i++) { var c = Card((int)(run[0] + i * step), ya, yb, cardW, shape, jokerRuns, own, i > 0); if (c != null) { c.Raw = c.Rank; c.Face = Greys(c.X, c.Y, c.W, c.H); c.Suit = Suit(c); list.Add(c); } }
             }
             return list;
         }
 
-        static PortauCard Card(int left, int ya, int yb, double cardW, double shape, int jokerRuns, bool own)
+        // (2026-12-25, asked by the owner: the cards drawn as they look) A card's suit: "moon", "leaf", "star" or "clover";
+        // "?" when it cannot be told. The sign stands small under the rank in the corner, and large in the middle of a card
+        // that is no picture. Moon and star are red, leaf and clover blue. A moon is open to the left at half its height, where
+        // a star has a point, and no wider than high; a clover is open in the middle, where a leaf is full. Both signs are read,
+        // and where they differ nothing is said. Called while the picture is held (Hand), on the evened colours.
+        static string Suit(PortauCard c)
+        {
+            if (c.Rank == "JK") return "?";
+            string small = Sign(c, -0.04, 0.27, 0.06, 0.36, 0.035, 0.14, 0.04, 0.10);
+            string large = c.Rank == "J" || c.Rank == "Q" || c.Rank == "K" ? "?" : Sign(c, 0.20, 0.86, 0.40, 0.93, 0.22, 0.52, 0.22, 0.48);
+            return small == "?" ? large : large == "?" || large == small ? small : "?";
+        }
+        static int[] signLab = new int[0];
+        // The largest one-coloured shape between these shares of the card's width and height whose own size lies between
+        // w0, w1 (of the width) and h0, h1 (of the height) and which does not touch the window's side, told by its shape.
+        static string Sign(PortauCard c, double fx0, double fx1, double fy0, double fy1, double w0, double w1, double h0, double h1)
+        {
+            int ax = Math.Max(OX, c.X + (int)(fx0 * c.W)), ay = Math.Max(OY, c.Y + (int)(fy0 * c.H)), aw = Math.Min(X9, c.X + (int)(fx1 * c.W)) - ax, ah = Math.Min(Y9, c.Y + (int)(fy1 * c.H)) - ay;
+            if (aw < 8 || ah < 8) return "?";
+            int all = aw * ah; if (signLab.Length < all) signLab = new int[all];
+            for (int y = 0; y < ah; y++) for (int x = 0, i = (ay + y - OY) * S + (ax - OX) * 3; x < aw; x++, i += 3) signLab[y * aw + x] = px[i] < SignInk || px[i + 1] < SignInk || px[i + 2] < SignInk ? -1 : 0;
+            int id = 0, best = 0, most = 0, bx0 = 0, bx1 = 0, by0 = 0, by1 = 0; var st = new Stack<int>();
+            for (int p0 = 0; p0 < all; p0++)
+            {
+                if (signLab[p0] != -1) continue;
+                int n = 0, mx0 = aw, mx1 = 0, my0 = ah, my1 = 0; signLab[p0] = ++id; st.Push(p0);
+                while (st.Count > 0)
+                {
+                    int p = st.Pop(), x = p % aw, y = p / aw; n++;
+                    if (x < mx0) mx0 = x; if (x > mx1) mx1 = x; if (y < my0) my0 = y; if (y > my1) my1 = y;
+                    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) { int nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= aw || ny >= ah) continue; int q = ny * aw + nx; if (signLab[q] == -1) { signLab[q] = id; st.Push(q); } }
+                }
+                double sw = (mx1 - mx0 + 1.0) / c.W, sh = (my1 - my0 + 1.0) / c.H;
+                if (n <= most || mx0 == 0 || my0 == 0 || mx1 == aw - 1 || my1 == ah - 1 || sw < w0 || sw > w1 || sh < h0 || sh > h1) continue;
+                most = n; best = id; bx0 = mx0; bx1 = mx1; by0 = my0; by1 = my1;
+            }
+            if (best == 0) return "?";
+            long r = 0, g = 0, b = 0; int w = bx1 - bx0 + 1, h = by1 - by0 + 1, mid = 0, midAll = 0, rows = 0; double open = 0;
+            for (int y = by0; y <= by1; y++)
+            {
+                int first = -1; bool half = 3 * (y - by0) + 1 >= h && 3 * (y - by0) + 2 <= 2 * h;
+                for (int x = bx0; x <= bx1; x++)
+                {
+                    bool on = signLab[y * aw + x] == best;
+                    if (half && 3 * (x - bx0) + 1 >= w && 3 * (x - bx0) + 2 <= 2 * w) { midAll++; if (on) mid++; }
+                    if (!on) continue;
+                    if (first < 0) first = x; int i = (ay + y - OY) * S + (ax + x - OX) * 3; b += px[i]; g += px[i + 1]; r += px[i + 2];
+                }
+                if (half && first >= 0) { rows++; open += (first - bx0) / (double)w; }
+            }
+            if (rows == 0 || midAll == 0) return "?";
+            r /= most; g /= most; b /= most; open /= rows; double full = mid / (double)midAll;
+            if (r - g >= SignTint && r - b >= SignTint / 2) return w <= h && open >= MoonOpen || w <= 0.7 * h && open >= 0.2 ? "moon" : open <= StarOpen && w >= 0.88 * h && full >= 0.9 ? "star" : "?";
+            if (b - r >= SignTint) return full <= CloverFull ? "clover" : full >= LeafFull ? "leaf" : "?";
+            return "?";
+        }
+        public static int SignInk = 175, SignTint = 25; public static double MoonOpen = 0.32, StarOpen = 0.30, CloverFull = 0.55, LeafFull = 0.7;
+
+        // Whether this column has so many white pixels under one another between these rows.
+        static bool Bordered(int x, int y0, int y1, int many)
+        {
+            int n = 0; for (int y = y0; y < y1; y++) { if (!White(x, y)) n = 0; else if (++n >= many) return true; }
+            return false;
+        }
+
+        // loose: its left side is worked out from the cards before it, not measured.
+        static PortauCard Card(int left, int ya, int yb, double cardW, double shape, int jokerRuns, bool own, bool loose)
         {
             // (s59) Its top: the first rows mostly card face across its width (its white border and corner); its height
             // from its width, the cards' shape. One column's first ink cut The House's cards to half their height.
@@ -2650,37 +3148,175 @@ namespace Pantheon
             var card = new PortauCard { X = left, Y = top, W = (int)cardW, H = ch };
             // The big number in its middle (a number card's; a picture card has none).
             var box = new Rectangle(left, top, (int)cardW, ch);
-            int bd = 999; string bl = null;
+            int bd = 999; string bl = null; string seen = null; int seenDist = 0; double seenMargin = MiddleNet;
             foreach (var k in Blobs(box, (int)(ch * 0.16), (int)(ch * 0.5), 0.45))
             {
                 if (k.Kind == 3) continue;
                 double kx = (k.X0 + k.X1) / 2.0 - left, ky = (k.Y0 + k.Y1) / 2.0 - top;
                 if (kx < cardW * 0.2 || kx > cardW * 0.8 || ky < ch * 0.15 || ky > ch * 0.75) continue;
                 for (int t = 0; t < numBits.Count; t++) { int dd = Dist(numBits[t], k.Bits); if (dd < bd) { bd = dd; bl = numLabels[t]; } }
+                if (nets.Count == 0 || kx < cardW * 0.35 || kx > cardW * 0.65 || k.X1 - k.X0 > (k.Y1 - k.Y0) * 1.2) continue;
+                int md, mn; double mm; string mr = NetRank(k.Bits, out mm);
+                if (mm < seenMargin || mr == "none" || mr == "J" || mr == "Q" || mr == "K" || NearestRank(k.Bits, out md, out mn, true) != mr || md > NetNear) continue;
+                seen = mr; seenDist = md; seenMargin = mm;
             }
             string middle = bl != null && bd <= MiddleMax ? (bl == "0" ? "10" : bl) : null;
-            // A clear middle number wins: only a number card has one, and it was never wrong within MiddleMax (the corner
-            // was: a 10 whose corner read as a Q at 29).
-            if (middle != null) { card.Rank = middle; card.Distance = bd; return card; }
-            // (s59) The rank in its corner, matched with the taught ones (any card, either hand).
-            var rb = RankBits(left, top, (int)cardW, ch);
-            int ink = rb == null ? 0 : JackOrJoker();
-            if (rb != null && rankBits.Count > 0)
+            // (2026-12-25) The network's word on the middle number: taken when no taught number is near enough, and set
+            // against the nearest one when there is one.
+            if (seen != null) { if (middle == null) { middle = seen; bd = seenDist; } else if (middle != seen && bd > MiddleSure) middle = null; }
+            if (nets.Count == 0)
             {
+                // A clear middle number wins: only a number card has one, and it was never wrong within MiddleMax (the corner
+                // was: a 10 whose corner read as a Q at 29).
+                if (middle != null) { card.Rank = middle; card.Distance = bd; return card; }
+                // (s59) The rank in its corner, matched with the taught ones (any card, either hand).
+                var rb = RankBits(left, top, (int)cardW, ch, 0);
+                if (rb == null || rankBits.Count == 0) return card;
                 int rd, next; string rl = NearestRank(rb, out rd, out next, !own);
+                card.Distance = rd;
                 // (2026-12-20, the coach review) A corner is taken only when it is near a taught one and clearly nearer than
-                // any other rank; else the middle number; else "?" (a wrong card misleads the advice, "?" does not).
-                if (rl != null && rd <= CornerMax && next - rd >= CornerMargin)
+                // any other rank; else "?" (a wrong card misleads the advice, "?" does not).
+                if (rl == null || rl == "none" || rd > CornerMax || next - rd < CornerMargin) return card;
+                card.Rank = JackJokerOr(rl, rb, left, top, (int)cardW, ch, jokerRuns); return card;
+            }
+            // (2026-12-25) The corner, read with the ink taken as before and once more with fainter ink too (thin strokes
+            // broke up: a K read as a J). Two ranks that differ are no reading.
+            string corner = null; int cd = 0; double cm = 0; int at = left;
+            Corner(left, top, (int)cardW, ch, jokerRuns, own, 0, card, ref corner, ref cd, ref cm);
+            if (SoftInk > 0)
+            {
+                string soft = null; int sd = 0; double sm = 0;
+                Corner(left, top, (int)cardW, ch, jokerRuns, own, SoftInk, null, ref soft, ref sd, ref sm);
+                if (corner == null) { if (sm >= NetSure) { corner = soft; cd = sd; cm = sm; } }
+                else if (soft != null && soft != corner && corner != "JK") { if (sm >= NetSure) corner = null; }
+            }
+            // A Joker, by its grey letters; and a card that lies beside the place worked out for it (the others move up when one
+            // is taken): its own left edge is looked for, a dark line with card face right of it. Not for the first card of a
+            // run, whose left edge was measured (an 8 looked for from inside its own stroke read as a 6); and a Joker found so
+            // needs grey ink, not only ink that is no rank's (a Queen in the glow read as one).
+            if (JokerInk > 0 && (corner == null || corner == "J") && middle == null && GreyLetters(left, top, (int)cardW, ch)) { corner = "JK"; cd = 0; cm = NetSure; }
+            if (loose && corner == null && middle == null && SnapReach > 0) foreach (int x in Edges(left, top, cardW, ch))
+            {
+                string q = null; int qd = 0; double qm = 0;
+                Corner(x, top, (int)cardW, ch, jokerRuns, own, 0, null, ref q, ref qd, ref qm);
+                if (q == null && SoftInk > 0) Corner(x, top, (int)cardW, ch, jokerRuns, own, SoftInk, null, ref q, ref qd, ref qm);
+                if (JokerInk > 0 && (q == null || q == "J") && GreyLetters(x, top, (int)cardW, ch) && JackOrJoker() > 0) { q = "JK"; qm = NetSure; }
+                if (q == null || qm < NetSure) continue;
+                corner = q; cd = qd; cm = qm; at = x; break;
+            }
+            if (corner != null) { card.Margin = cm; card.X = at; }
+            // Two words on one card: the same, or the middle number's when it is all but one of the taught ones, else "?".
+            if (middle != null && (corner == null || corner == middle || bd <= MiddleSure)) { card.Rank = middle; card.Distance = bd; }
+            else if (middle == null && corner != null) { card.Rank = corner; card.Distance = cd; }
+            return card;
+        }
+
+        // The rank in one corner: the topmost shape there, and when that is no rank the ones below it, which must be surer.
+        // Taken when the network and the nearest taught corner say the same. In the own hand a 10's corner must be surer too
+        // (its 1 alone looks like a J). fainter: how much fainter ink may be than usual (Inky).
+        static void Corner(int left, int top, int w, int ch, int jokerRuns, bool own, int fainter, PortauCard card, ref string corner, ref int cd, ref double cm)
+        {
+            faint = fainter;
+            for (int skip = 0; skip < 4 && corner == null; skip++)
+            {
+                var rb = RankBits(left, top, w, ch, skip);
+                if (rb == null) break;
+                int rd, next; double margin; string rl = NearestRank(rb, out rd, out next, true), nr = NetRank(rb, out margin);
+                if (skip == 0 && card != null) { card.Distance = rd; card.Margin = margin; }
+                if (nr == "none" || nr != rl || rd > NetNear || margin < (rd > NetClose ? NetFar : skip > 0 || (own && nr == "10") ? NetSure : NetMargin)) continue;
+                corner = JackJokerOr(nr, rb, left, top, w, ch, jokerRuns); cd = rd; cm = margin;
+            }
+            faint = 0;
+        }
+        static int faint;
+        // Set by tools/Measure-PortauCards.ps1 -Set to weigh them; 0 leaves a step out.
+        // JokerInk, JackInk: CoolInk up to which it is a Joker's, and over which a Jack's.
+        public static int SoftInk = 30, JokerInk = 95, JackInk = 108; public static double SnapReach = 0.25, JokerRows = 0.2;
+
+        // Whether this card has JOKER down its edge: letters below where any other card has its suit mark, and the topmost
+        // shape in the corner grey (RankInk: not a rank's red or cyan).
+        static bool GreyLetters(int left, int top, int w, int ch)
+        {
+            int tint; var c = new PortauCard { X = left, Y = top, W = w, H = ch };
+            if (Letters(c, 0.27, 0.46, 30, out tint) < JokerRows) return false;
+            if (RankBits(left, top, w, ch, 0) != null && RankInk()) return false;
+            faint = SoftInk; string rb = RankBits(left, top, w, ch, 0); faint = 0;
+            return rb != null && glyphN >= 6 && !RankInk();
+        }
+
+        // The places near a card's worked-out left side where a card may begin: a column darker than the ones beside it over
+        // the card's upper half, with face right of it. The nearest first, four at most.
+        static List<int> Edges(int left, int top, double w, int ch)
+        {
+            int a = (int)(left - SnapReach * w) - 4, z = (int)(left + SnapReach * w) + (int)(0.12 * w) + 4, y0 = top + (int)(0.08 * ch), y1 = Math.Min(Y9, top + (int)(0.55 * ch));
+            var o = new List<int>(); a = Math.Max(a, OX); z = Math.Min(z, X9); if (z - a < 20 || y1 <= y0) return o;
+            var m = new int[z - a];
+            for (int x = a; x < z; x++) { long t = 0; int n = 0; for (int y = y0; y < y1; y += 2) { int i = (y - OY) * S + (x - OX) * 3; t += px[i] + px[i + 1] + px[i + 2]; n += 3; } m[x - a] = (int)(t / n); }
+            int gap = Math.Max(3, (int)(0.03 * w));
+            for (int k = 1; k + (int)(0.1 * w) < m.Length; k++)
+            {
+                if (Math.Abs(a + k - left) < 0.02 * w || Math.Abs(a + k - left) > SnapReach * w) continue;
+                if (m[k] > m[k - 1] || m[k] > m[k + 1] || m[k + gap] - m[k] < 12 || m[k + gap] < 180) continue;
+                o.Add(a + k + 1);
+            }
+            return o.OrderBy(q => Math.Abs(q - left)).Take(4).ToList();
+        }
+
+        // A J-shaped corner: a Jack's J is cyan or red, a Joker's grey (JackOrJoker, for the corner RankBits read last); when
+        // the colour does not say, (s60) a red J is a Jack whatever runs under it (JOKER is printed in navy, never red), and a
+        // J with JOKER's other letters running down under it is a Joker. Any other rank is given back as it is.
+        static string JackJokerOr(string rank, string rb, int left, int top, int w, int ch, int jokerRuns)
+        {
+            if (rank != "J" && rank != "JK") return rank;
+            int ink = JackOrJoker();
+            return ink > 0 ? "JK" : ink < 0 ? "J" : RedCorner(left, top, w, ch) ? "J" : rb[256] - '0' >= jokerRuns ? "JK" : "J";
+        }
+
+        // (2026-12-25) The same card from one look to the next. Its corner and middle are kept as greys; a card where
+        // both are the same (no spot more than FaceSame greys off) is the same card, so its looks are counted together: a rank read
+        // twice, and twice as often as any other, stands for it, also at a look that could not read it. A card that moved,
+        // was swapped or lies under the pointer looks different and starts afresh. Forget: a new game.
+        class SeenCard { public bool Own; public byte[] Face; public Dictionary<string, int> Reads = new Dictionary<string, int>(); }
+        static readonly List<SeenCard> seenCards = new List<SeenCard>();
+        public static int FaceSame = 18;
+        public static void Forget() { seenCards.Clear(); }
+        public static void Remember(PortauReading rd)
+        {
+            foreach (var own in new[] { true, false }) foreach (var c in own ? rd.Mine : rd.Theirs)
+            {
+                if (c.Face == null) continue;
+                SeenCard hit = null; int best = FaceSame + 1;
+                foreach (var k in seenCards)
                 {
-                    // A J-shaped corner: a Jack's J is cyan or red, a Joker's grey (JackOrJoker); when the colour does not
-                    // say, (s60) a red J is a Jack whatever runs under it (JOKER is printed in navy, never red), and a
-                    // J with JOKER's other letters running down under it is a Joker.
-                    if (rl == "J" || rl == "JK") rl = ink > 0 ? "JK" : ink < 0 ? "J" : RedCorner(left, top, (int)cardW, ch) ? "J" : rb[256] - '0' >= jokerRuns ? "JK" : "J";
-                    card.Rank = rl; card.Distance = rd; return card;
+                    if (k.Own != own) continue;
+                    int d = 0; for (int i = 0; i < c.Face.Length && d < best; i++) d = Math.Max(d, Math.Abs(k.Face[i] - c.Face[i]));
+                    if (d < best) { best = d; hit = k; }
+                }
+                if (hit == null) { if (seenCards.Count >= 80) seenCards.RemoveAt(0); hit = new SeenCard { Own = own, Face = c.Face }; seenCards.Add(hit); }
+                else { seenCards.Remove(hit); seenCards.Add(hit); }
+                int n; if (c.Raw != "?") { hit.Reads.TryGetValue(c.Raw, out n); hit.Reads[c.Raw] = n + 1; }
+                string top = null; int first = 0, second = 0;
+                foreach (var kv in hit.Reads) { if (kv.Value > first) { second = first; first = kv.Value; top = kv.Key; } else if (kv.Value > second) second = kv.Value; }
+                if (first >= 2) c.Rank = first >= 2 * second ? top : "?";
+            }
+        }
+        // Two parts of the face, 12x12 greys each, where one rank differs from another: the corner and the middle. (The
+        // whole face in 12x16 took different cards for one: a corner rank hardly shows in it.)
+        static byte[] Greys(int left, int top, int w, int h)
+        {
+            var o = new byte[288];
+            for (int part = 0; part < 2; part++)
+            {
+                double px0 = left + w * (part == 0 ? 0.03 : 0.25), py0 = top + h * (part == 0 ? 0.01 : 0.25), pw = w * (part == 0 ? 0.32 : 0.5) / 12, ph = h * (part == 0 ? 0.26 : 0.5) / 12;
+                for (int cy = 0; cy < 12; cy++) for (int cx = 0; cx < 12; cx++)
+                {
+                    int x0 = (int)(px0 + cx * pw), x1 = Math.Max(x0 + 1, (int)(px0 + (cx + 1) * pw)), y0 = (int)(py0 + cy * ph), y1 = Math.Max(y0 + 1, (int)(py0 + (cy + 1) * ph));
+                    long t = 0, n = 0;
+                    for (int y = Math.Max(OY, y0); y < Math.Min(Y9, y1); y++) for (int x = Math.Max(OX, x0); x < Math.Min(X9, x1); x++) { int i = (y - OY) * S + (x - OX) * 3; t += px[i] + px[i + 1] + px[i + 2]; n += 3; }
+                    o[part * 144 + cy * 12 + cx] = (byte)(n == 0 ? 0 : t / n);
                 }
             }
-            if (middle != null) { card.Rank = middle; card.Distance = bd; }
-            return card;
+            return o;
         }
 
         // (2026-12-20, the coach review) The cut-offs, from 92 cards in the owner's frames at the casino's own table (made
@@ -2697,12 +3333,34 @@ namespace Pantheon
         // red (cyan), a red Jack's red 86 over green; a Joker's J red 26-30 over green at a hue of 27-34 degrees (grey
         // letters warmed by the light). Elsewhere (the navy letters of the tables the shapes were taught at) it says
         // nothing, and the letter runs decide as before.
-        static long glyphR, glyphG, glyphB, glyphN;
+        static long glyphR, glyphG, glyphB, glyphN, coreR, coreG, coreB, coreN; static readonly int[] coreCount = new int[256];
+        // (2026-12-25, the owner's games against The House) The mean of the whole stroke did not part them: half of it is
+        // the soft side, and glow over the card adds blue. Its strongest third does (RankBits), by how far its red lies
+        // under its green or blue: a Joker's navy 28-91, a cyan Jack's 116-144. Between them nothing is said. -1: red is not
+        // the lowest.
+        static int CoolInk()
+        {
+            if (coreN == 0) return -1;
+            int r = (int)(coreR / coreN), g = (int)(coreG / coreN), b = (int)(coreB / coreN);
+            return g - r >= 20 ? Math.Max(g, b) - r : -1;
+        }
+        // Whether the corner's ink is a rank's red or cyan, which no Joker's letters are (grey ones in orange light are not red:
+        // JackOrJoker).
+        static bool RankInk()
+        {
+            if (coreN == 0) return false;
+            int r = (int)(coreR / coreN), g = (int)(coreG / coreN), b = (int)(coreB / coreN);
+            if (CoolInk() > JokerInk) return true;
+            return r - g >= 8 && !(r > b && 60.0 * (g - b) / (r - b) >= 22);
+        }
         static int JackOrJoker()
         {
             if (glyphN < 6) return 0;
             int r = (int)(glyphR / glyphN), g = (int)(glyphG / glyphN), b = (int)(glyphB / glyphN);
-            if (g - r >= 25) return -1;
+            int cool = CoolInk();
+            if (cool > JackInk) return -1;
+            if (cool >= 0 && cool <= JokerInk) return 1;
+            if (g - r >= 25) return 0;
             if (r - g >= 55) return -1;
             if (r - g >= 12 && r > b && r - b > 0)
             {
@@ -2722,7 +3380,8 @@ namespace Pantheon
             for (int y = Math.Max(0, y0); y < Math.Min(H, y1); y++)
                 for (int x = Math.Max(0, x0); x < Math.Min(W, x1); x++)
                 {
-                    int i = y * S + x * 3, bb = px[i], gg = px[i + 1], rr = px[i + 2];
+                    if (x < OX || y < OY || x >= X9 || y >= Y9) continue;
+                    int i = (y - OY) * S + (x - OX) * 3, bb = px[i], gg = px[i + 1], rr = px[i + 2];
                     if (rr + gg + bb < 450) { n++; r += rr; g += gg; }
                 }
             return n > 0 && (r - g) >= 8 * n;
@@ -2758,7 +3417,7 @@ namespace Pantheon
         // scaled by their larger side into 16x16 bits, so a small card's rank looks like a big card's; then, as a 257th
         // character, how many letter-sized runs of ink lie under it, down to half the card (JOKER's O, K, E, R; any
         // other card has one suit mark there, then white or art).
-        static string RankBits(int left, int top, int w, int ch)
+        static string RankBits(int left, int top, int w, int ch, int skip)
         {
             int ax = left + (int)(w * 0.03), ay = top + (int)(ch * 0.01), aw = (int)(w * 0.32), ah = (int)(ch * 0.30);
             if (ax < 0 || ay < 0 || ax + aw > W || ay + ah > H || aw < 4 || ah < 4) return null;
@@ -2782,28 +3441,59 @@ namespace Pantheon
                 boxes.Add(new[] { x0, y0, x1, y1, n, id });
             }
             int minH = Math.Max(3, (int)(ch * 0.045));
-            int[] first = null;
+            int[] first = null; var fit = new List<int[]>();
             foreach (var bx in boxes)
             {
                 int bh = bx[3] - bx[1] + 1, bw = bx[2] - bx[0] + 1;
                 if (bh < minH || bh > ah * 0.8 || bw > aw * 0.8 || bx[4] < 6) continue;   // too small, or the card's edge
                 if (bx[0] == 0 && bh > ah * 0.5) continue;
-                if (first == null || bx[1] < first[1]) first = bx;
+                fit.Add(bx);
             }
-            if (first == null) return null;
-            int ux0 = first[0], uy0 = first[1], ux1 = first[2], uy1 = first[3]; var ids = new List<int> { first[5] };
+            // (2026-12-25) skip: how many of the topmost shapes to pass over (0: the rank is the topmost).
+            if (fit.Count <= skip) return null;
+            fit = fit.OrderBy(q => q[1]).ToList(); first = fit[skip];
+            int ux0 = first[0], uy0 = first[1], ux1 = first[2], uy1 = first[3]; var ids = new List<int> { first[5] }; var parts = new List<int[]> { first };
             int mid = (first[1] + first[3]) / 2;
             foreach (var bx in boxes)
             {
                 if (bx == first || bx[4] < 6) continue;
                 int bh = bx[3] - bx[1] + 1;
                 if (bh < minH || bh > ah * 0.8) continue;
-                if (bx[1] <= mid && bx[3] >= mid && bx[0] - ux1 < (uy1 - uy0)) { ids.Add(bx[5]); ux0 = Math.Min(ux0, bx[0]); uy0 = Math.Min(uy0, bx[1]); ux1 = Math.Max(ux1, bx[2]); uy1 = Math.Max(uy1, bx[3]); }
+                if (bx[1] <= mid && bx[3] >= mid && bx[0] - ux1 < (uy1 - uy0)) { ids.Add(bx[5]); parts.Add(bx); ux0 = Math.Min(ux0, bx[0]); uy0 = Math.Min(uy0, bx[1]); ux1 = Math.Max(ux1, bx[2]); uy1 = Math.Max(uy1, bx[3]); }
+            }
+            // (2026-12-25) The card's own left edge taken for a digit: a thin upright line left of the rank, and not a 10's 1,
+            // which stands as tall as its 0. It is left out (one in eight of the taught corners had one).
+            for (int again = 0; again < 2 && parts.Count > 1; again++)
+            {
+                var bar = parts.OrderBy(q => q[0]).First(); int bh = bar[3] - bar[1] + 1, bw = bar[2] - bar[0] + 1, all = uy1 - uy0 + 1;
+                int rx0 = int.MaxValue, ry0 = int.MaxValue, rx1 = -1, ry1 = -1;
+                foreach (var q in parts) { if (q == bar) continue; rx0 = Math.Min(rx0, q[0]); ry0 = Math.Min(ry0, q[1]); rx1 = Math.Max(rx1, q[2]); ry1 = Math.Max(ry1, q[3]); }
+                int rest = ry1 - ry0 + 1, big = Math.Max(bh, rest);
+                if (bw > Math.Max(1, 0.34 * bh) || bh < 0.3 * all || rx0 < bar[2] - 1 || rest < 0.35 * all) break;
+                if (Math.Abs(bh - rest) <= 0.12 * big && Math.Abs(bar[1] - ry0) <= 0.1 * big) break;
+                parts.Remove(bar); ids.Remove(bar[5]); ux0 = rx0; uy0 = ry0; ux1 = rx1; uy1 = ry1;
             }
             int sw = ux1 - ux0 + 1, sh = uy1 - uy0 + 1, side = Math.Max(sw, sh);
             double ox = (side - sw) / 2.0, oy = (side - sh) / 2.0;
             var bits = new char[257]; for (int i = 0; i < 256; i++) bits[i] = '0';
-            for (int y = uy0; y <= uy1; y++) for (int x = ux0; x <= ux1; x++)
+            // (2026-12-25) A rank smaller than 16 pixels (the other side's cards) is drawn larger from its pixels: each was
+            // put in one place of the 16x16 before, which left empty rows and columns through the shape.
+            if (side < 16)
+            {
+                int gox = (int)ox, goy = (int)oy;
+                Func<int, int, double> at = (gx, gy) =>
+                {
+                    int x = Math.Max(0, Math.Min(side - 1, gx)) - gox + ux0, y = Math.Max(0, Math.Min(side - 1, gy)) - goy + uy0;
+                    if (x < ux0 || x > ux1 || y < uy0 || y > uy1) return 0;
+                    int l = lab[y * aw + x]; return l != 0 && ids.Contains(l) ? 1 : 0;
+                };
+                for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
+                {
+                    double fx = (x + 0.5) * side / 16 - 0.5, fy = (y + 0.5) * side / 16 - 0.5; int x0 = (int)Math.Floor(fx), y0 = (int)Math.Floor(fy); fx -= x0; fy -= y0;
+                    if ((at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy >= 0.5 - 1e-9) bits[y * 16 + x] = '1';
+                }
+            }
+            else for (int y = uy0; y <= uy1; y++) for (int x = ux0; x <= ux1; x++)
             {
                 int l = lab[y * aw + x]; if (l == 0 || !ids.Contains(l)) continue;
                 int bx2 = (int)((x - ux0 + ox) * 16.0 / side), by2 = (int)((y - uy0 + oy) * 16.0 / side);
@@ -2813,7 +3503,19 @@ namespace Pantheon
             for (int y = uy0; y <= uy1; y++) for (int x = ux0; x <= ux1; x++)
             {
                 int l = lab[y * aw + x]; if (l == 0 || !ids.Contains(l)) continue;
-                int pi = (ay + y) * S + (ax + x) * 3; glyphB += px[pi]; glyphG += px[pi + 1]; glyphR += px[pi + 2]; glyphN++;
+                int pi = (ay + y - OY) * S + (ax + x - OX) * 3; glyphB += px[pi]; glyphG += px[pi + 1]; glyphR += px[pi + 2]; glyphN++;
+            }
+            // Its strongest third: the pixels whose darkest colour is lowest. The rest is the stroke's soft side, half paper.
+            coreR = coreG = coreB = coreN = 0; Array.Clear(coreCount, 0, 256);
+            for (int go = 0, cut = 0; go < 2 && glyphN > 0; go++)
+            {
+                for (int y = uy0; y <= uy1; y++) for (int x = ux0; x <= ux1; x++)
+                {
+                    int l = lab[y * aw + x]; if (l == 0 || !ids.Contains(l)) continue;
+                    int pi = (ay + y - OY) * S + (ax + x - OX) * 3, mn = Math.Min(px[pi], Math.Min(px[pi + 1], px[pi + 2]));
+                    if (go == 0) coreCount[mn]++; else if (mn <= cut) { coreB += px[pi]; coreG += px[pi + 1]; coreR += px[pi + 2]; coreN++; }
+                }
+                if (go == 0) for (int all = 0; cut < 255; cut++) { all += coreCount[cut]; if (all * 3 >= glyphN) break; }
             }
             int sx0 = ax + ux0, sx1 = ax + ux1, sy0 = ay + uy1 + 2, sy1 = Math.Min(H, top + ch / 2), segs = 0, segLen = 0, rh = uy1 - uy0 + 1;
             for (int y = sy0; y < sy1; y++)
@@ -2827,12 +3529,77 @@ namespace Pantheon
             return new string(bits);
         }
 
+        // (2026-12-25, the owner's games: none of 96 looks at a Joker read) JOKER stands down a Joker's left edge in thin
+        // grey letters, each about a tenth of the card's height, close under one another down to 0.47 of it; any other card
+        // has its rank and one suit mark there, and nothing below 0.27. This gives the share of rows of a stretch of the card
+        // (from, to: in its height, worked out from its width, as the other side's cards are cut off below) that have a thin
+        // stroke where the letters stand: darker by so much than the row's face, with face on both sides of it, near the
+        // stretch's middle stroke. The table beside a card, a card over it and its art are wide or touch the side.
+        static double Letters(PortauCard c, double from, double to, int dark, out int tint)
+        {
+            double u = 1.27 * c.W; tint = 0;
+            int y0 = c.Y + (int)(from * u), y1 = Math.Min(c.Y + (int)(to * u), c.Y + c.H), x0 = c.X + (int)(0.02 * c.W), x1 = c.X + (int)(0.27 * c.W), wide = Math.Max(3, (int)(0.10 * c.W)), n = 0;
+            if (x0 < OX || y0 < OY || x1 > X9 || y1 > Y9 || y1 <= y0) return 0;
+            var at = new List<int>(); long ink = 0, inkN = 0; var g = new int[x1 - x0];
+            for (int y = y0; y < y1; y++)
+            {
+                n++; int high = 0;
+                for (int x = x0; x < x1; x++) { int i = (y - OY) * S + (x - OX) * 3; int v = (px[i] + px[i + 1] + px[i + 2]) / 3; g[x - x0] = v; if (v > high) high = v; }
+                if (high < 150) continue;
+                int first = -1, last = -1, run = -1;
+                for (int k = 0; k <= g.Length; k++)
+                {
+                    bool d = k < g.Length && high - g[k] >= dark;
+                    if (d && run < 0) run = k;
+                    if (d || run < 0) continue;
+                    // A run that begins at the strip's left is the card's edge, one that reaches its right the art.
+                    if (run > 0 && k < g.Length) { if (first < 0) first = run; last = k; }
+                    run = -1;
+                }
+                if (first < 0 || last - first > wide) continue;
+                at.Add((first + last) / 2);
+                for (int k = first; k < last; k++) if (high - g[k] >= dark) { int i = (y - OY) * S + (x0 + k - OX) * 3; ink += Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) - Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])); inkN++; }
+            }
+            if (n == 0 || at.Count == 0) return 0;
+            tint = inkN == 0 ? 0 : (int)(ink / inkN);
+            var o = at.OrderBy(q => q).ToList(); int mid = o[o.Count / 2]; double near = 0.045 * c.W + 1;
+            return (double)at.Count(q => Math.Abs(q - mid) <= near) / n;
+        }
+
+        // (2026-12-25) What the reader has to go by on one card of the last picture read, for teaching it
+        // (tools/Measure-PortauCards.ps1 -Shapes): the topmost five corner shapes as RankBits gives them, each with its mean
+        // ink; and the lettering down the card's left edge (22 % of its width, the upper 70 %) as 16x56 greys, 0 to 9.
+        public static string[] CardShapes(PortauCard c)
+        {
+            var o = new List<string>(); if (kept == null) return new string[0];
+            px = kept;   // the last picture's pixels, let go at the end of its reading
+            for (int skip = 0; skip < 5; skip++)
+            {
+                string b = RankBits(c.X, c.Y, c.W, c.H, skip); if (b == null) break;
+                o.Add(b + " " + (glyphN == 0 ? "0,0,0" : glyphR / glyphN + "," + glyphG / glyphN + "," + glyphB / glyphN));
+            }
+            var e = new char[16 * 56];
+            for (int cy = 0; cy < 56; cy++) for (int cx = 0; cx < 16; cx++)
+            {
+                int x0 = c.X + (int)(cx * 0.22 * c.W / 16), x1 = Math.Max(x0 + 1, c.X + (int)((cx + 1) * 0.22 * c.W / 16)), y0 = c.Y + (int)(cy * 0.7 * c.H / 56), y1 = Math.Max(y0 + 1, c.Y + (int)((cy + 1) * 0.7 * c.H / 56));
+                long t = 0, n = 0;
+                for (int y = Math.Max(OY, y0); y < Math.Min(Y9, y1); y++) for (int x = Math.Max(OX, x0); x < Math.Min(X9, x1); x++) { int i = (y - OY) * S + (x - OX) * 3; t += px[i] + px[i + 1] + px[i + 2]; n += 3; }
+                e[cy * 16 + cx] = (char)('0' + (n == 0 ? 0 : Math.Min(9, t / n / 26)));
+            }
+            o.Add("edge " + new string(e));
+int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (int q in new[] { 20, 30, 40, 55 }) o.Add("letters" + q + " " + Letters(c, 0.03, 0.25, q, out tint).ToString("0.00", inv) + " " + Letters(c, 0.27, 0.46, q, out tint).ToString("0.00", inv) + " " + tint + " " + Letters(c, 0.52, 0.60, q, out tint).ToString("0.00", inv));
+            px = null;
+            return o.ToArray();
+        }
+
         // Ink on a card's face for the corner: darker or more coloured than the face, but not the black table.
         static bool Inky(int x, int y)
         {
-            int i = y * S + x * 3, b = px[i], g = px[i + 1], r = px[i + 2];
+            if (x < OX || y < OY || x >= X9 || y >= Y9) return false;
+            int i = (y - OY) * S + (x - OX) * 3, b = px[i], g = px[i + 1], r = px[i + 2];
             int mn = Math.Min(r, Math.Min(g, b)), mx = Math.Max(r, Math.Max(g, b));
-            return (mn < 150 || mx - mn > 70) && mx >= 70;
+            return (mn < 150 + faint || mx - mn > 70 - faint) && mx >= 70;
         }
         // Ink shapes on card face in an area: joined pixels of one ink, kept when card face rings them (so the table
         // and the slots' art are left out), each as 16x16 bits scaled by its larger side.
@@ -3106,4 +3873,222 @@ namespace Pantheon
         }
     }
 
+    // (2026-12-26) One number of the mission panel, read at the place the game draws it, by itself. The panel's reader cuts the
+    // picture into characters first and then names them: on 59 real pictures of a Survival it named what it cut well (4 wrong),
+    // but cut nothing whole on 21, where a glow or the words above join the digits, and on every red number. Here nothing is
+    // cut: each character's taught shape is laid over every place it can stand and held against the light there (their
+    // correlation), so only the shape counts, not how bright or clean the scene is. The number that fits best as a whole is
+    // taken: 56 right of those 59, 5 of 5 red. It always finds some number, so it is only for a place where one is drawn.
+    // Score: how well its characters fit on average (0.6 to 0.9 when right); Lead: how far the next best number is behind, as
+    // for three characters;
+    // Sign: how well its last sign fits (% and the like), 1 when it ends in a digit. X, Y: 1080-high pixels.
+    public class NumberRead { public string Text = ""; public int Value = -1; public double Score, Lead, Sign; public int X, Y; public string Channel = ""; internal bool LengthOpen; }
+    // Where a number stands, in 1080-high pixels, and what it can look like. Left, Top: the least of its first character's left
+    // edge and top row; Slack, Rows: how many more places right and down it may have. Forms: '#' a digit, all else itself
+    // ("##%", "##/50", "##:##"); a number of more than one digit does not begin with 0, but in a time. Heights: its characters'.
+    // Hue, "red" or "cyan", where a number of the other colour touches it (shields in cyan, then health in red): a digit drawn in
+    // the other colour is none of this number's. By shape alone shields of 413 before a health of 9000 are 4139 as well.
+    public class NumberField {
+        public int Left, Top, Slack, Rows; public string[] Forms; public int[] Heights; public string Hue = "";
+        public NumberField(int left, int top, int slack, int rows, string[] forms, int[] heights) { Left = left; Top = top; Slack = slack; Rows = rows; Forms = forms; Heights = heights; }
+        public int WindowX { get { return Left - 4; } }
+        public int WindowY { get { return Top - 3; } }
+        public int WindowW { get { return Slack + 8 + (int)(Forms.Max(f => f.Length) * (Heights.Max() + 2.5)); } }
+        public int WindowH { get { return Rows + 7 + Heights.Max(); } }
+    }
+    public static class NumberAt {
+        class Shape { public char Ch; public double[] Cells; public double Aspect; }
+        class Fit { public char Ch; public int W, H; public float[] T; }   // drawn W x H with a rim of 1, mean 0, length 1
+        class Way { public string Text; public int End, Row, X, Y; public double Sum, Last, End1; public bool Open; }   // the characters so far
+        static readonly object gate = new object();
+        static List<Shape> shapes = new List<Shape>(); static Dictionary<int, List<Fit>> fits = new Dictionary<int, List<Fit>>();
+        // (2026-12-26) A 5 and a 6 differ by one short stroke: with few mean shapes of them a 5 passed for a 6. So more of those two.
+        const int PerChar = 5, PerCharNear = 24, MaxWays = 600; const double DigitMin = 0.45, FollowMax = 0.65, LastWorse = 0.1, OtherHue = 0.3;
+
+        // Life support in a Survival, and where it goes once the way out is open (the line GET TO EXTRACTION above it).
+        static readonly string[] Percent = { "#%", "##%", "100%" };
+        public static readonly NumberField LifeSupport = new NumberField(111, 136, 6, 7, Percent, new[] { 13, 14 });
+        public static readonly NumberField LifeSupportLow = new NumberField(111, 176, 6, 7, Percent, new[] { 13, 14 });
+
+        // The taught characters (helper\panel-glyphs.json) as a few mean shapes each: many samples would only be slower.
+        public static void Teach(string[] labels, string[] bits, double[] aspect, double[] rise) {
+            lock (gate) {
+                shapes = new List<Shape>(); fits.Clear();
+                foreach (char ch in "0123456789%/:") {
+                    var all = new List<double[]>(); var asp = new List<double>();
+                    for (int k = 0; k < labels.Length; k++) if (labels[k] == ch.ToString() && rise[k] <= 1.15 && (rise[k] >= 0.9 || ch == ':')) { all.Add(bits[k].Select(b => b == '1' ? 1.0 : 0.0).ToArray()); asp.Add(aspect[k] / rise[k]); }
+                    if (all.Count == 0) continue;
+                    // The first centre is the most usual shape, each next one the farthest from those there are.
+                    var mean = Mean(all); var cen = new List<double[]> { all.OrderBy(a => Dist(a, mean)).First() };
+                    int most = Math.Min(ch == '5' || ch == '6' ? PerCharNear : PerChar, all.Count);
+                    while (cen.Count < most) cen.Add(all.OrderByDescending(a => cen.Min(q => Dist(a, q))).First());
+                    var at = new int[all.Count];
+                    for (int turn = 0; turn < 12; turn++) {
+                        for (int i = 0; i < all.Count; i++) { int b = 0; for (int j = 1; j < cen.Count; j++) if (Dist(all[i], cen[j]) < Dist(all[i], cen[b])) b = j; at[i] = b; }
+                        for (int j = 0; j < cen.Count; j++) { var mine = all.Where((a, i) => at[i] == j).ToList(); if (mine.Count > 0) cen[j] = Mean(mine); }
+                    }
+                    for (int j = 0; j < cen.Count; j++) {
+                        if (at.Count(a => a == j) < 3 && all.Count > 20) continue;   // a shape of its own is a faulty sample
+                        shapes.Add(new Shape { Ch = ch, Cells = cen[j], Aspect = asp.Where((a, i) => at[i] == j).DefaultIfEmpty(asp[0]).Average() });
+                    }
+                }
+            }
+        }
+        static double[] Mean(List<double[]> l) { var m = new double[256]; foreach (var a in l) for (int i = 0; i < 256; i++) m[i] += a[i] / l.Count; return m; }
+        static double Dist(double[] a, double[] b) { double s = 0; for (int i = 0; i < 256; i++) { double d = a[i] - b[i]; s += d * d; } return s; }
+        // The shapes drawn at a height. (A taught shape is scaled by its larger side into 16 x 16 cells, in their middle.)
+        static List<Fit> FitsOf(int h) {
+            List<Fit> r; if (fits.TryGetValue(h, out r)) return r; r = new List<Fit>();
+            foreach (var s in shapes) {
+                int w = Math.Max(2, (int)Math.Round(s.Aspect * h)); double side = Math.Max(w, h), ox = (16 - 16.0 * w / side) / 2, oy = (16 - 16.0 * h / side) / 2;
+                var t = new double[(w + 2) * (h + 2)];
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                    double v = 0;
+                    for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+                        int cx = (int)(ox + (x + (i + 0.5) / 3) * 16 / side), cy = (int)(oy + (y + (j + 0.5) / 3) * 16 / side);
+                        if (cx >= 0 && cy >= 0 && cx < 16 && cy < 16) v += s.Cells[cy * 16 + cx] / 9;
+                    }
+                    t[(y + 1) * (w + 2) + x + 1] = v;
+                }
+                // Without its own even slope across and down: light that only grows brighter to one side then says nothing.
+                double m = t.Average(), sx = 0, sy = 0, nx = 0, ny = 0; int bw = w + 2, bh = h + 2;
+                for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) { double cx = x - (bw - 1) / 2.0, cy = y - (bh - 1) / 2.0; sx += cx * t[y * bw + x]; sy += cy * t[y * bw + x]; nx += cx * cx; ny += cy * cy; }
+                for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) t[y * bw + x] -= m + (x - (bw - 1) / 2.0) * sx / nx + (y - (bh - 1) / 2.0) * sy / ny;
+                double q = Math.Sqrt(t.Sum(v => v * v)); if (q <= 0) continue;
+                r.Add(new Fit { Ch = s.Ch, W = w, H = h, T = t.Select(v => (float)(v / q)).ToArray() });
+            }
+            fits[h] = r; return r;
+        }
+
+        // The number in a picture of the whole window (or of its top left), at any size.
+        public static NumberRead Read(Bitmap src, int windowHeight, NumberField f) {
+            double s = windowHeight / 1080.0; int W = f.WindowW, H = f.WindowH, X0 = f.WindowX, Y0 = f.WindowY;
+            var c = new byte[3][]; for (int k = 0; k < 3; k++) c[k] = new byte[W * H];
+            int l = (int)Math.Floor(X0 * s), t = (int)Math.Floor(Y0 * s), w = (int)Math.Ceiling(W * s) + 1, h = (int)Math.Ceiling(H * s) + 1;
+            if (l < 0 || t < 0 || l + w > src.Width || t + h > src.Height) return new NumberRead();
+            var d = src.LockBits(new Rectangle(l, t, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            byte[] px; int stride = d.Stride;
+            try { px = new byte[stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length); } finally { src.UnlockBits(d); }
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                int ax = (int)Math.Round((X0 + x) * s) - l, bx = Math.Max(ax + 1, (int)Math.Round((X0 + x + 1) * s) - l), ay = (int)Math.Round((Y0 + y) * s) - t, by = Math.Max(ay + 1, (int)Math.Round((Y0 + y + 1) * s) - t);
+                int n = 0, sb = 0, sg = 0, sr = 0;
+                for (int yy = ay; yy < by && yy < h; yy++) for (int xx = ax; xx < bx && xx < w; xx++) { int i = yy * stride + xx * 3; sb += px[i]; sg += px[i + 1]; sr += px[i + 2]; n++; }
+                if (n == 0) continue;
+                int o = y * W + x; c[0][o] = (byte)(sr / n); c[1][o] = (byte)(sg / n); c[2][o] = (byte)(sb / n);
+            }
+            return Read(c[0], c[1], c[2], f);
+        }
+        // The same from the field's window (WindowX, WindowY, WindowW, WindowH), a byte a pixel for each colour. It is read by
+        // each pixel's brightest channel and its dimmest, and, when neither is sure, by how red, cyan or violet it is; the
+        // surest of them counts.
+        static readonly string[] Channels = { "max", "min", "red", "cyan", "violet" };
+        public static NumberRead Read(byte[] r, byte[] g, byte[] b, NumberField f) {
+            var best = new Dictionary<string, NumberRead>();
+            float[] tint = null;   // how much more of the number's own colour than of the other each pixel has
+            if (f.Hue == "red" || f.Hue == "cyan") { tint = new float[r.Length]; for (int i = 0; i < tint.Length; i++) tint[i] = (f.Hue == "red" ? 1 : -1) * (r[i] - (g[i] + b[i]) / 2f); }
+            lock (gate) for (int c = 0; c < Channels.Length; c++) {
+                if (c == 2 && best.Count > 0 && best.Values.Max(v => v.Score) >= 0.65) break;
+                var m = new float[r.Length]; float top = 0;
+                for (int i = 0; i < m.Length; i++) {
+                    int R = r[i], G = g[i], B = b[i];
+                    m[i] = c == 0 ? Math.Max(R, Math.Max(G, B)) : c == 1 ? Math.Min(R, Math.Min(G, B)) : Math.Max(0, c == 2 ? R - Math.Max(G, B) : c == 3 ? Math.Min(G, B) - R : Math.Min(R, B) - G);
+                    if (m[i] > top) top = m[i];
+                }
+                if (top < 40) continue;
+                foreach (int h in f.Heights) Lay(m, tint, f, h, Channels[c], best);
+            }
+            var o = best.Values.OrderByDescending(v => v.Score).ThenBy(v => v.Text, StringComparer.Ordinal).ToList(); if (o.Count == 0) return new NumberRead();
+            // The score is a mean over the characters, so one doubtful digit in five counted a fifth of what it does alone: the
+            // lead is counted for three characters (a percentage's), whatever the length.
+            o[0].Lead = (o[0].Score - (o.Count > 1 ? o[1].Score : 0)) * o[0].Text.Length / 3.0;
+            if (o[0].LengthOpen) o[0].Lead = Math.Min(o[0].Lead, 0.001);
+            // A thin 1 before the digits is easily lost on a bright scene: 12% is then the better half of itself, 2%.
+            NumberRead ten; if (best.TryGetValue("1" + o[0].Text, out ten) && ten.Score > o[0].Score - 0.12) o[0].Lead = Math.Min(o[0].Lead, 0.001);
+            int n = 0, at = 0; while (at < o[0].Text.Length && char.IsDigit(o[0].Text[at])) n = n * 10 + (o[0].Text[at++] - '0');
+            o[0].Value = n; return o[0];
+        }
+        static void Lay(float[] m, float[] tint, NumberField f, int h, string channel, Dictionary<string, NumberRead> best) {
+            int W = f.WindowW, H = f.WindowH, rows = f.Rows + 2;   // rows: one more above and below, for a line drawn tilted
+            // Sums of light and of its square, for each box's mean and spread.
+            var i1 = new double[(W + 1) * (H + 1)]; var i2 = new double[(W + 1) * (H + 1)];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { double v = m[y * W + x]; int k = (y + 1) * (W + 1) + x + 1; i1[k] = v + i1[k - 1] + i1[k - W - 1] - i1[k - W - 2]; i2[k] = v * v + i2[k - 1] + i2[k - W - 1] - i2[k - W - 2]; }
+            var used = new HashSet<char>(string.Concat(f.Forms)); if (used.Contains('#')) used.UnionWith("0123456789");
+            var s = new Dictionary<char, float[]>(); var wide = new Dictionary<char, int[]>();   // by place and row: how well it fits, and its width
+            foreach (var t in FitsOf(h)) {
+                if (!used.Contains(t.Ch)) continue;
+                if (!s.ContainsKey(t.Ch)) { s[t.Ch] = new float[W * rows]; wide[t.Ch] = new int[W * rows]; }
+                var fit = s[t.Ch]; var wd = wide[t.Ch]; int bw = t.W + 2, bh = t.H + 2, n = bw * bh;
+                // Only where a form can have it: its first and last place in any form, a character 3 to h + 2 wide.
+                int first = f.Forms.Select(o => char.IsDigit(t.Ch) ? o.IndexOfAny((t.Ch + "#").ToCharArray()) : o.IndexOf(t.Ch)).Where(o => o >= 0).Min();
+                int last = f.Forms.Max(o => char.IsDigit(t.Ch) ? o.LastIndexOfAny((t.Ch + "#").ToCharArray()) : o.LastIndexOf(t.Ch));
+                int from = 4 + 3 * first, to = Math.Min(W - bw + 1, 4 + f.Slack + (h + 2) * last);
+                for (int row = 0; row < rows; row++) for (int x = from; x <= to; x++) {
+                    int y = row + 1, xl = x - 1; if (y + bh > H) continue;   // row 1 is Top: 3 below the window's top, less the rim of 1
+                    int a = y * (W + 1) + xl, e = (y + bh) * (W + 1) + xl;
+                    double s1 = i1[e + bw] - i1[e] - i1[a + bw] + i1[a], s2 = i2[e + bw] - i2[e] - i2[a + bw] + i2[a], spread = s2 - s1 * s1 / n;
+                    if (spread < n * 60) continue;
+                    float dot = 0; int q = 0;
+                    for (int yy = 0; yy < bh; yy++) { int p = (y + yy) * W + xl; for (int xx = 0; xx < bw; xx++) dot += t.T[q++] * m[p + xx]; }
+                    // The light's own slope is taken out of its spread too; only where it can matter, as it costs a second pass.
+                    double fits1 = dot / Math.Sqrt(spread); if (fits1 < 0.3) continue;
+                    double gx = 0, gy = 0, nx = bh * bw * (bw * bw - 1) / 12.0, ny = bw * bh * (bh * bh - 1) / 12.0;
+                    for (int yy = 0; yy < bh; yy++) { int p = (y + yy) * W + xl; double cy = yy - (bh - 1) / 2.0, line = 0; for (int xx = 0; xx < bw; xx++) { line += m[p + xx]; gx += (xx - (bw - 1) / 2.0) * m[p + xx]; } gy += cy * line; }
+                    double left = spread - gx * gx / nx - gy * gy / ny; if (left < n * 40) continue;
+                    float v = (float)(dot / Math.Sqrt(left)); int o = row * W + x;
+                    if (v <= fit[o]) continue;
+                    if (tint != null && v >= DigitMin && char.IsDigit(t.Ch)) {   // its strokes in the other colour: not of this number
+                        float own = 0; q = 0;
+                        for (int yy = 0; yy < bh; yy++) { int p = (y + yy) * W + xl; for (int xx = 0; xx < bw; xx++) own += t.T[q++] * tint[p + xx]; }
+                        if (own < -OtherHue * dot) continue;
+                    }
+                    fit[o] = v; wd[o] = t.W;
+                }
+            }
+            foreach (var form in f.Forms) {
+                var ways = new List<Way>();
+                for (int row = 1; row <= f.Rows; row++) for (int x = 4; x <= 4 + f.Slack; x++) ways.Add(new Way { Text = "", End = x, Row = row, X = x, Y = row });
+                for (int k = 0; k < form.Length; k++) {
+                    var next = new Dictionary<string, Way>();
+                    bool digit = form[k] == '#', noZero = k == 0 && form.Length > 1 && form[1] == '#' && form.IndexOf(':') < 0;
+                    foreach (var way in ways) foreach (char ch in digit ? "0123456789" : form[k].ToString()) {
+                        if ((noZero && ch == '0') || !s.ContainsKey(ch)) continue;
+                        var fit = s[ch]; var wd = wide[ch]; int far = k == 0 ? 0 : 4, up = k == 0 ? 0 : 1;
+                        double low = char.IsDigit(ch) ? DigitMin : 0;
+                        for (int x = way.End; x <= way.End + far && x < W; x++) for (int row = Math.Max(0, way.Row - up); row <= Math.Min(rows - 1, way.Row + up); row++) {
+                            double v = fit[row * W + x]; if (v < low) continue;
+                            string text = way.Text + ch; int end = x + Math.Max(2, wd[row * W + x]);
+                            string key = text + "|" + end + "|" + row; Way had;
+                            if (!next.TryGetValue(key, out had) || way.Sum + v > had.Sum) next[key] = new Way { Text = text, End = end, Row = row, X = way.X, Y = way.Y, Sum = way.Sum + v, Last = char.IsDigit(ch) ? 1 : v, End1 = v };
+                        }
+                    }
+                    ways = next.Count <= MaxWays ? next.Values.ToList() : next.Values.OrderByDescending(w => w.Sum).Take(MaxWays).ToList();
+                }
+                int digits = form.Count(ch => ch == '#');
+                // The first digits of a longer number fit as well as the whole of it (250 of 25000), and a stroke of the scene
+                // behind it can pass for one digit more. So where numbers of other lengths may stand too: nothing like a digit may
+                // follow the last (up to a digit's width on: a 1 is also found within a 0), and the length is open, which
+                // leaves the number unsure, when something does that would pass for a digit here or when the last fits much worse than the others.
+                if (form[form.Length - 1] == '#') {
+                    if (f.Forms.Any(o => o.Length > form.Length && o.StartsWith(form, StringComparison.Ordinal))) {
+                        foreach (var way in ways) {
+                            float on = 0;
+                            foreach (char ch in "0123456789") {
+                                float[] fit; if (!s.TryGetValue(ch, out fit)) continue;
+                                for (int x = way.End; x <= way.End + 9 && x < W; x++) for (int row = Math.Max(0, way.Row - 1); row <= Math.Min(rows - 1, way.Row + 1); row++) on = Math.Max(on, fit[row * W + x]);
+                            }
+                            if (on >= FollowMax) way.Text = null; else way.Open = on >= DigitMin;
+                        }
+                        ways.RemoveAll(way => way.Text == null);
+                    }
+                    if (form.Length > 1 && f.Forms.Any(o => o.Length < form.Length && form.StartsWith(o, StringComparison.Ordinal)))
+                        foreach (var way in ways) if (way.End1 < (way.Sum - way.End1) / (form.Length - 1) - LastWorse) way.Open = true;
+                }
+                foreach (var way in ways) {
+                    double score = way.Sum / form.Length - (digits == 1 && form.Length <= 2 ? 0.05 : 0);   // one digit alone fits by chance more often
+                    NumberRead o; if (!best.TryGetValue(way.Text, out o)) best[way.Text] = o = new NumberRead { Text = way.Text, Score = -1 };
+                    if (score > o.Score) { o.Score = score; o.Sign = way.Last; o.LengthOpen = way.Open; o.X = f.WindowX + way.X; o.Y = f.Top + way.Y - 1; o.Channel = channel; }
+                }
+            }
+        }
+    }
 }

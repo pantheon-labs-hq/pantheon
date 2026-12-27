@@ -147,7 +147,7 @@ function looksFold(summary, build, open) {
 
 function looksSection(own) {
   const box = el('div', { 'data-looks': '' });
-  const section = el('section', { class: 'section looks' }, el('h2', {}, 'Look'), looksPasteBox(), box);
+  const section = el('section', { class: 'section looks' }, el('h2', {}, 'Appearance'), looksPasteBox(), box);
   looksDraw(box, own);
   return section;
 }
@@ -204,7 +204,7 @@ function looksDraw(box, own) {
     const title = 'Appearance config ' + letter(c.index) + (c.name ? ' (' + c.name + ')' : '');
     const by = L.wornText(worn.by[c.index]);
     const body = () => looksConfig(c, { kind: looksKindOf(own.group), share: { kind: typeof PantheonLookCode !== 'undefined' ? PantheonLookCode.kindOf(own.group) : 'O', item: own.type, config: item.Configs[c.index] },
-      picture: { item: own.type, config: c.index, what: title } });
+      picture: { item: own.type, config: c.index, what: title, name: (named && named.name) || own.name || 'Look' } });
     kids.push(looksFold([title, by ? el('span', { class: 'dim looks-worn' }, ' \u00b7 ' + by + (worn.active === c.index ? ' (on now)' : '')) : null], body, c.index === open));
   }
   const blank = r.configs.length - r.saved;
@@ -245,7 +245,9 @@ function looksShareRow(share) {
 
 // (Looks, step 5) A config's picture: taken of the game window on the Arsenal (the game's own window, in front or not (2026-12-23); the
 // countdown gives time to set the Arsenal: Pantheon never brings the game forward), cropped to the middle, its background cut out on this PC when the setting is
-// on. Kept on this PC per account, item and config (Pantheon.Cutout.psm1). pic: { item, config, what }.
+// on. Kept on this PC per account, item and config (Pantheon.Cutout.psm1). pic: { item, config, what, name (the item's) }.
+// (2026-12-25) A new picture is shown first, with its background and, some seconds later, without: the one kept before
+// stays until Keep. A kept picture can be saved as a file or copied.
 const LOOKS_COUNTDOWN = 3;
 // (2026-12-20, perf) Each draw asked the helper for a picture of every saved config, folded or not, every time (6
 // requests and about 140 KB at each config switch). They are kept here by account, item and config, a missing one too,
@@ -255,30 +257,111 @@ function looksPictureKept(k, value) {
   looksPictureCache.delete(k); looksPictureCache.set(k, value);
   while (looksPictureCache.size > LOOKS_PICTURE_KEEP) looksPictureCache.delete(looksPictureCache.keys().next().value);
 }
+// The picture just taken, not kept yet: { of: account|item|config, id, jpg, png, state ('cutting', 'cutout', 'plain'),
+// mode ('cutout' or 'plain': what Keep keeps), reason }. Here, not in the row, so a page drawn again still shows it.
+let looksShot = null;
+const LOOKS_SHOT_EVERY = 500, LOOKS_SHOT_TRIES = 240;   // the cut-out is asked for twice a second, two minutes at most
+// Asks how the cut-out is until it is there; draw() after each change. Stops when another picture took its place.
+async function looksShotWatch(shot, draw) {
+  for (let n = 0; n < LOOKS_SHOT_TRIES && looksShot === shot && shot.state === 'cutting'; n++) {
+    await new Promise(done => setTimeout(done, LOOKS_SHOT_EVERY));
+    if (looksShot !== shot) return;
+    let r = null;
+    try { r = await api('/api/looks/picture/shot?id=' + encodeURIComponent(shot.id)); } catch (e) { continue; }
+    if (looksShot !== shot) return;
+    if (r.state === 'cutout') { shot.state = 'cutout'; shot.png = r.png; if (!shot.chosen) shot.mode = 'cutout'; }
+    else if (r.state === 'plain') { shot.state = 'plain'; shot.reason = r.reason || ''; }
+    else if (r.state === 'none') { looksShot = null; }
+  }
+  if (looksShot === shot && shot.state === 'cutting') { shot.state = 'plain'; shot.reason = 'it took too long'; }
+  draw();
+}
+function looksPngBlob(base64) {
+  const raw = atob(base64), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], { type: 'image/png' });
+}
+// A file name for a kept picture: the item's name and the config's letter, without what Windows refuses in a name.
+function looksPictureFile(pic) {
+  return (String(pic.name || 'Look').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'Look') + ' ' + (LOOKS_LETTERS[pic.config] || String(pic.config + 1)) + '.png';
+}
+
 function looksPictureRow(pic) {
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (!meta || !meta.key) return null;
   const q = 'key=' + encodeURIComponent(meta.key) + '&item=' + encodeURIComponent(pic.item) + '&config=' + pic.config;
-  const frame = el('div', { class: 'looks-picture' });
-  const note = el('span', { class: 'dim', role: 'status' }, '');
-  const del = el('button', { class: 'btn btn-secondary', type: 'button', hidden: '' }, 'Delete picture');
   const kept = meta.key + '|' + pic.item + '|' + pic.config;
+  const frame = el('div', { class: 'looks-picture' }), preview = el('div', { class: 'looks-shot', hidden: '' });
+  const note = el('span', { class: 'dim', role: 'status' }, '');
+  const second = (text, go) => el('button', { class: 'btn btn-secondary', type: 'button', hidden: '', onclick: go }, text);
+  let png = '';
+  const save = second('Save as file', async () => {
+    const r = await friendsSaveBlob(looksPngBlob(png), looksPictureFile(pic), 'Picture', 'image/png', '.png').catch(() => 'failed');
+    note.textContent = r === 'cancelled' ? '' : r === 'failed' ? ' The picture couldn\u2019t be saved.' : r === 'downloaded' ? ' Saved in your Downloads folder.' : ' Saved.';
+  });
+  const copy = second('Copy picture', async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': looksPngBlob(png) })]); note.textContent = ' Copied. Paste it in any chat.'; }
+    catch (e) { note.textContent = ' Copying didn\u2019t work here. Use Save as file.'; }
+  });
+  const del = second('Delete picture', async () => {
+    try { await postJson('/api/looks/picture/delete', { key: meta.key, item: pic.item, config: pic.config }); note.textContent = ' Picture deleted.'; }
+    catch (e) { note.textContent = ' The picture couldn\u2019t be deleted.'; }
+    show(true);
+  });
   const draw = p => {
-    if (p && p.exists) {
-      frame.replaceChildren(el('img', { src: 'data:image/png;base64,' + p.png, alt: 'Your ' + pic.what + ' as you pictured it', class: 'looks-picture-img' }));
-      del.hidden = false;
-    } else { frame.replaceChildren(); del.hidden = true; }
+    png = p && p.exists ? p.png : '';
+    frame.replaceChildren(...(png ? [el('img', { src: 'data:image/png;base64,' + png, alt: 'Your ' + pic.what + ' as you pictured it', class: 'looks-picture-img' })] : []));
+    for (const b of [save, copy, del]) b.hidden = !png;
   };
   const show = again => {
     if (!again && looksPictureCache.has(kept)) { draw(looksPictureCache.get(kept)); return Promise.resolve(); }
     return api('/api/looks/picture?' + q).then(p => { const v = p && p.exists ? { exists: true, png: p.png } : { exists: false }; looksPictureKept(kept, v); draw(v); }, () => {});
   };
+
+  // The new picture, before it is kept.
+  const drawShot = () => {
+    const shot = looksShot && looksShot.of === kept ? looksShot : null;
+    preview.hidden = !shot;
+    if (!shot) { preview.replaceChildren(); return; }
+    const without = shot.mode === 'cutout';
+    const choice = (mode, text, off) => {
+      const i = el('input', { type: 'radio', name: 'looks-shot-mode' }); i.checked = shot.mode === mode; i.disabled = off;
+      i.addEventListener('change', () => { shot.mode = mode; shot.chosen = true; drawShot(); });
+      return el('label', { class: 'looks-shot-choice' }, i, ' ' + text);
+    };
+    const say = shot.state === 'cutting' ? 'Cutting out the background\u2026 this takes some seconds. You can keep the picture as it is without waiting.'
+      : shot.reason ? 'The background stays: ' + shot.reason.replace(/\.$/, '') + '.' : '';
+    preview.replaceChildren(
+      el('p', {}, png ? 'New picture. The one you kept stays until you press Keep.' : 'New picture, not kept yet.'),
+      el('img', { src: without ? 'data:image/png;base64,' + shot.png : 'data:image/jpeg;base64,' + shot.jpg, alt: 'The new picture of your ' + pic.what + (without ? ', without its background' : ', with its background'), class: 'looks-picture-img' }),
+      ...(shot.state === 'cutout' || shot.state === 'cutting' ? [el('div', { class: 'row-actions', role: 'radiogroup', 'aria-label': 'Background' }, choice('cutout', 'Without background', shot.state !== 'cutout'), choice('plain', 'With background', false))] : []),
+      ...(say ? [el('p', { class: 'dim', role: 'status' }, say)] : []),
+      el('div', { class: 'row-actions' },
+        el('button', { class: 'btn btn-main', type: 'button', onclick: () => keepShot(shot) }, 'Keep'),
+        el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => takeIt() }, 'Take again'),
+        el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => dropShot(shot) }, 'Throw away')));
+  };
+  const keepShot = async shot => {
+    try {
+      const answer = await fetch('/api/looks/picture/keep', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: shot.id, mode: shot.mode }) });
+      const r = await answer.json().catch(() => ({}));
+      if (!answer.ok) { note.textContent = ' ' + (r.error || 'The picture couldn\u2019t be kept.'); return; }
+    } catch (e) { note.textContent = ' The picture couldn\u2019t be kept.'; return; }
+    if (looksShot === shot) looksShot = null;
+    note.textContent = ' Picture kept.';
+    await show(true); drawShot();
+  };
+  const dropShot = shot => {
+    postJson('/api/looks/picture/drop', { id: shot.id }).catch(() => {});   // the helper lets it go by itself later
+    if (looksShot === shot) looksShot = null;
+    note.textContent = ''; drawShot();
+  };
   let busy = false;
-  const take = el('button', { class: 'btn btn-main', type: 'button', onclick: async () => {
+  const takeIt = async () => {
     if (busy) return;
     busy = true; take.disabled = true;
     for (let n = LOOKS_COUNTDOWN; n > 0; n--) {
-      note.textContent = ' Have Warframe on the Arsenal showing this look (it can stay behind this window): ' + n + '\u2026';
+      note.textContent = ' Have Warframe on the Arsenal showing this look, the pointer off it (it can stay behind this window): ' + n + '\u2026';
       await new Promise(done => setTimeout(done, 1000));
     }
     note.textContent = ' Taking the picture\u2026';
@@ -287,22 +370,25 @@ function looksPictureRow(pic) {
         body: JSON.stringify({ key: meta.key, item: pic.item, config: pic.config }) });
       const r = await answer.json().catch(() => ({}));
       if (!answer.ok) note.textContent = ' ' + (r.error || 'The picture couldn\u2019t be taken.');
-      else { note.textContent = r.mode === 'cutout' ? ' Picture kept, with its background cut out.' : ' Picture kept with its background. ' + (r.reason || ''); await show(true); }
+      else {
+        note.textContent = '';
+        const shot = looksShot = { of: kept, id: r.id, jpg: r.jpg, png: '', state: r.cutting ? 'cutting' : 'plain', mode: 'plain', chosen: false, reason: r.reason || '' };
+        drawShot();
+        if (r.cutting) looksShotWatch(shot, () => looksShotDraw());
+      }
     } catch (e) { note.textContent = ' The picture couldn\u2019t be taken.'; }
     busy = false; take.disabled = false;
-  } }, 'Take a picture');
-  del.addEventListener('click', async () => {
-    try { await postJson('/api/looks/picture/delete', { key: meta.key, item: pic.item, config: pic.config }); note.textContent = ' Picture deleted.'; }
-    catch (e) { note.textContent = ' The picture couldn\u2019t be deleted.'; }
-    show(true);
-  });
-  const cutOn = typeof userSettings === 'undefined' || userSettings.lookCutout !== 'off';
+  };
+  const take = el('button', { class: 'btn btn-main', type: 'button', onclick: takeIt }, 'Take a picture');
   const cut = el('input', { type: 'checkbox', 'aria-label': 'Cut out the background' });
-  cut.checked = cutOn;
+  cut.checked = typeof userSettings === 'undefined' || userSettings.lookCutout !== 'off';
   cut.addEventListener('change', () => { if (typeof saveSettings === 'function') saveSettings({ lookCutout: cut.checked ? 'on' : 'off' }); });
-  const row = el('div', { class: 'looks-picture-row' }, frame,
-    el('div', { class: 'row-actions' }, take, del, note),
-    el('label', { class: 'dim looks-cut-switch' }, cut, ' Cut out the background (uses a small AI model on this PC; nothing is sent)'));
+  const row = el('div', { class: 'looks-picture-row' }, preview, frame,
+    el('div', { class: 'row-actions' }, take, save, copy, del, note),
+    el('label', { class: 'dim looks-cut-switch' }, cut, ' Cut out the background (an AI model on this PC, about 12 seconds and 2 GB of memory for each picture; nothing is sent)'));
+  // The row that is on the page now redraws the new picture when its cut-out comes (the page may have been drawn again).
+  looksShotRows.set(kept, { row, draw: drawShot });
+  drawShot();
   // Kept or open: drawn now. In a folded config: asked for when it is opened (the row is put in it right after this).
   if (looksPictureCache.has(kept)) show();
   else queueMicrotask(() => {
@@ -313,6 +399,9 @@ function looksPictureRow(pic) {
   });
   return row;
 }
+// The newest row drawn for each account, item and config: where a new picture is shown.
+const looksShotRows = new Map();
+function looksShotDraw() { for (const [k, r] of [...looksShotRows]) { if (r.row.isConnected) r.draw(); else looksShotRows.delete(k); } }
 
 // (Looks, step 3) "Paste a look code": a friend's look drawn like your own, with what you don't have marked (its name
 // opens its page in Mímir, which says where to get it) and the colours in palettes you don't have.

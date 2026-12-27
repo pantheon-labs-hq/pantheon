@@ -15,14 +15,18 @@
       .concat([{ label: 'acct.stats', pick: null, name: 'Stats', holds: 'Your shareable mission stats (plan 51)', audience: 'all' }])
       // (Social step 2, piece 7, presence.js) Off by default; live: published by itself, never in a share file.
       .concat([{ label: 'presence', pick: null, live: true, name: 'Online now', holds: 'Whether you are in a mission or a hub and which, while Pantheon is open (no squad, no chat); each lasts 15 minutes', audience: 'nobody' }])
+      // (faces.js) The owner, 2026-12-25: Pantheon shares the chosen glyph as the profile picture. On for all friends; faces.js sends it by itself.
+      .concat([{ label: 'profile', pick: null, live: true, name: 'Profile picture', holds: 'The glyph you have chosen in Warframe (which one it is, not a picture file)', audience: 'all' }])
       // (Social step 3, help.js) The help parts: made from the account by help.js, friends only, nobody by default.
       .concat([{ label: 'relics', pick: null, help: true, name: 'Relics', holds: 'The relics you hold and the Prime parts you still need, for radshares and relic help with friends', audience: 'nobody' }])
       // (piece 10) Nothing goes until you post a squad; then those friends see it until an hour after its time. Nobody by
       // default, like every part; the post window offers "all my friends" the first time.
       .concat([{ label: 'goals', pick: null, help: true, name: 'Goals', holds: 'What your open goals still miss (names and counts), for help and farming together', audience: 'nobody' }])
       .concat([{ label: 'wishlist', pick: null, help: true, name: 'Wishlist', holds: 'The items you want (those you list, and the tradeable parts your goals miss), for trades with friends', audience: 'nobody' }])
-      .concat([{ label: 'tradeables', pick: null, help: true, name: 'Tradeables', holds: 'The tradeable things you hold beyond what your goals use, with counts and mod ranks', audience: 'nobody' }])
-      .concat([{ label: 'squads', pick: null, help: true, name: 'Squad posts', holds: 'A squad you post (what, when, free slots, a note) and who joined; nothing until you post one', audience: 'nobody' }]);
+      .concat([{ label: 'tradeables', pick: null, help: true, name: 'Tradeables', holds: 'What you marked "to trade" or "to give away" in your trade list (the Trade tab), with counts and mod ranks', audience: 'nobody' }])
+      .concat([{ label: 'squads', pick: null, help: true, name: 'Squad posts', holds: 'A squad you post (what, when, free slots, a note) and who joined; nothing until you post one', audience: 'nobody' }])
+      // (Social step 4, feed.js) Nothing goes until you write a post; the post box offers "all my friends" the first time.
+      .concat([{ label: 'posts', pick: null, help: true, name: 'Posts', holds: 'What you post on the Feed tab (your newest 30 posts, with the comments and reactions on them); nothing until you post', audience: 'nobody' }]);
   }
   const LABEL_SET = () => new Set(labels().map(l => l.label));
 

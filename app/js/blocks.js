@@ -1194,16 +1194,22 @@ function buildGrid(b) {
 
 // A sub-tab bar under a page's title. page: the page's id (the last tab is remembered per page, in this browser);
 // tabs: [{ id, label, draw: () => node or [nodes], count (optional small number beside the label) }];
-// opts: { open (a tab to open now, over the remembered one), onChange (id => ...) }.
+// opts: { open (a tab to open now, over the remembered one), onChange (id => ...) }. A tab with bare: true has nothing
+// in it now (costs without a goal): the page opens on the first tab with something, until the player picks the bare one.
 // Only the panel under the bar is drawn again when the tab changes, and the page stays where it was scrolled to; a
 // page that is drawn again as a whole comes back on the same tab (it is remembered).
+const bareTabPicked = {};   // page -> the bare tab the player opened by hand since Pantheon started
 function subTabs(page, tabs, opts) {
   const B = PantheonBlocks, o = opts || {}, ids = tabs.map(t => t.id);
+  const isBare = id => { const t = tabs.find(x => x.id === id); return !!(t && t.bare); };
   let current = B.pickTab(ids, B.rememberedTab(page), o.open);
+  const steppedOver = !o.open && isBare(current) && bareTabPicked[page] !== current && tabs.some(t => !t.bare);
+  if (steppedOver) current = tabs.find(t => !t.bare).id;
   const bar = el('div', { class: 'subtabs', role: 'tablist' });
   const panel = el('div', { class: 'subtab-panel', role: 'tabpanel', tabindex: '0' });
   const root = el('div', { class: 'subtabs-wrap', 'data-page': page }, bar, panel);
   const buttons = new Map();
+  let drawnOnce = false;
   const show = (id, focus) => {
     const tab = tabs.find(t => t.id === id);
     if (!tab) return;
@@ -1219,7 +1225,12 @@ function subTabs(page, tabs, opts) {
     panel.style.minHeight = '';
     if (typeof window !== 'undefined' && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
     if (focus) buttons.get(id).focus();
-    if (changed) { B.rememberTab(page, id); if (o.onChange) o.onChange(id); }
+    if (changed) {
+      // The remembered tab stays the player's own while the page only stepped over it.
+      if (!(steppedOver && !drawnOnce)) { B.rememberTab(page, id); if (isBare(id)) bareTabPicked[page] = id; else delete bareTabPicked[page]; }
+      drawnOnce = true;
+      if (o.onChange) o.onChange(id);
+    }
   };
   tabs.forEach(t => {
     const btn = el('button', { class: 'subtab', type: 'button', role: 'tab', id: 'subtab-' + page + '-' + t.id, onclick: () => show(t.id, false) }, t.label,
@@ -1237,10 +1248,11 @@ function subTabs(page, tabs, opts) {
 // Plan 22 (s48): a page built as a row of sections (each a <section> with an <h2>) sorted under sub-tabs by the
 // sections' titles. parts: the page's nodes in order; tabs: [{ id, label, titles: [a title, or a RegExp on it], count,
 // empty (the words for a tab with nothing in it) }]. What comes before the first sorted section stays above the tabs,
-// anything else after them. With no section to sort, the page is returned as it is.
+// anything else after them. top: a node shown first on that tab (the page's filters, on the tabs they act on; one node
+// may serve several tabs, since one is drawn at a time). With no section to sort, the page is returned as it is.
 function sectionsToTabs(page, parts, tabs) {
   if (typeof subTabs !== 'function') return parts;
-  const head = [], tail = [], groups = new Map(tabs.map(t => [t.id, []]));
+  const head = [], tail = [], groups = new Map(tabs.map(t => [t.id, t.top ? [t.top] : []]));
   let seen = false;
   for (const p of parts) {
     const h = p && p.tagName === 'SECTION' ? p.querySelector('h2') : null, text = h ? h.textContent : null;

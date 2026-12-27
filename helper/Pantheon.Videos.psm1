@@ -28,6 +28,7 @@
 #         (<name>.status holds an HTTP status). PANTHEON_VIDEOS_AUTO=0: no automatic checks.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:VidUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:VidAgent = 'Pantheon (personal Warframe companion; reads YouTube lists for its user)'
@@ -84,7 +85,7 @@ function Save-PantheonVideosJson {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $tmp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.part'
     [IO.File]::WriteAllText($tmp, ($Data | ConvertTo-Json -Depth $Depth -Compress), $script:VidUtf8)
-    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    Move-PantheonFileOver -From $tmp -To $Path
 }
 
 function Write-PantheonVideosLog {

@@ -49,7 +49,7 @@
     RedVeilSyndicate: 'Red Veil', SteelMeridianSyndicate: 'Steel Meridian', CetusSyndicate: 'Ostron', QuillsSyndicate: 'The Quills',
     SolarisSyndicate: 'Solaris United', VoxSyndicate: 'Vox Solaris', VentKidsSyndicate: 'Ventkids', EntratiSyndicate: 'Entrati',
     NecraloidSyndicate: 'Necraloid', ZarimanSyndicate: 'The Holdfasts', KahlSyndicate: "Kahl's Garrison", EntratiLabSyndicate: 'Cavia',
-    HexSyndicate: 'The Hex', LibrarySyndicate: 'Cephalon Simaris', ConclaveSyndicate: 'Conclave'
+    HexSyndicate: 'The Hex', LibrarySyndicate: 'Cephalon Simaris', ConclaveSyndicate: 'Conclave', EventSyndicate: 'Operations Syndicate'
   };
   const INTRINSICS = {
     LPS_TACTICAL: 'Railjack Tactical', LPS_PILOTING: 'Railjack Piloting', LPS_GUNNERY: 'Railjack Gunnery', LPS_ENGINEERING: 'Railjack Engineering', LPS_COMMAND: 'Railjack Command',
@@ -164,7 +164,17 @@
   ).trim().split(' ').map(p => p.split('=')));
   // Name lookups from the catalogue rows (gamedata.js) plus frame abilities nested in ExportWarframes.
   // guess (optional, s57): a name for a path the catalogue does not have (PantheonNamer), shown as a guess.
-  function buildNames(catalogue, guess) {
+  // The maps are the same for every caller of one catalogue: a page that names hundreds of rewards in one drawing (Lachesis)
+  // made them anew for each. They are kept only until that drawing is over, so nothing stays in memory between pages.
+  let namesKept = null;
+  function nameMaps(catalogue) {
+    const size = catalogue ? catalogue.length : 0;
+    if (namesKept && namesKept.of === catalogue && namesKept.size === size) return namesKept.maps;
+    const maps = makeNameMaps(catalogue);
+    if (typeof setTimeout === 'function') { if (!namesKept) setTimeout(() => { namesKept = null; }, 0); namesKept = { of: catalogue, size, maps }; }
+    return maps;
+  }
+  function makeNameMaps(catalogue) {
     const byId = new Map();
     const byParent = new Map();
     const abilities = new Map();
@@ -177,6 +187,10 @@
       for (const a of e.abilities || []) abilities.set(a.abilityUniqueName, a.abilityName);
       if (row.category === 'Helminth ability') abilities.set(row.id, row.name);
     }
+    return { byId, byParent, abilities, acts };
+  }
+  function buildNames(catalogue, guess) {
+    const { byId, byParent, abilities, acts } = nameMaps(catalogue);
     // (s57) The Helminth's ability recipes (/Lotus/Types/Recipes/AbilityOverrides/RhinoRoarBlueprint) are in no list:
     // each is named after the ability it makes (HELMINTH_RECIPES), whose name ExportWarframes gives.
     const helminthRecipe = id => { const m = /\/AbilityOverrides\/(.+)Blueprint$/.exec(String(id || '')); const a = m && HELMINTH_RECIPES.get(m[1]); const n = a && abilities.get('/Lotus/Powersuits/' + a); return n ? n + ' (Helminth ability)' : null; };
@@ -833,6 +847,88 @@
     return { inv, applied };
   }
 
+  // ---- Items bought or traded since the copy (2026-12-25) ----
+  // The log says at once what was bought at a shop and what a trade gave and took; the copy says it only when AlecaFrame
+  // writes the next one. gainsSince() works out what that does to the owned counts, withItems() lays it over a copy of
+  // the inventory. Both are provisional: made anew from what the log saw after the copy each time the account is built,
+  // so the next copy, which has them, takes their place and nothing counts twice. Never kept and never put in the history.
+  // purchases: PantheonPurchases.assign()'s rows; trades: eelogSince.trades ([{ at, gave, got: [{ name, count, rank }] }]);
+  // o: { idOf(name) -> id or null, known(id) }.
+  // Returns { items: [{ id, rank, count (below 0: gone), atLeast, how: 'bought' | 'traded' }], unmatched: [name] }.
+  // atLeast: how many were bought is not settled (the log never says it), so the count is the least it can be.
+  const PACK = /\/(?:BoosterPacks?|Packages|Bundles?)\/|\b(?:Pack|Bundle|Collection)$/i;   // opened as it is bought: not a thing you hold
+  const STACK_ID = /\/MiscItems\/|\/Resources\/|\/Restoratives\/|\/Upgrades\/(?:Mods|CosmeticEnhancers)\//;
+  function amountIn(name) {
+    const m = /^([\d,]+)\s*x?\s+\D/i.exec(String(name || '')) || /(?:\sx\s*|\(\s*x?\s*)([\d,]+)\s*x?\s*\)?$/i.exec(String(name || ''));
+    return m ? Math.max(1, Number(m[1].replace(/,/g, '')) || 1) : 0;
+  }
+  function gainsSince(purchases, trades, o) {
+    const items = [], unmatched = [], idOf = (o && o.idOf) || (() => null), known = (o && o.known) || (() => true);
+    for (const r of purchases || []) {
+      if (!r || r.outcome !== 'done') continue;
+      const own = r.item ? global.PantheonCodex.idOf(r.item) : '';
+      if (PACK.test(own) || PACK.test(String(r.name || ''))) continue;
+      const id = own && known(own) ? own : own ? null : idOf(r.name);
+      if (!id) { if (r.name) unmatched.push(String(r.name)); continue; }
+      const stack = STACK_ID.test(id), amount = stack ? amountIn(r.name) : 0;
+      items.push({ id, rank: 0, count: Math.max(1, Number(r.count) || 1) * (amount || 1), atLeast: !(r.match && r.match.state === 'matched') || (stack && !amount), how: 'bought' });
+    }
+    for (const t of trades || []) for (const [list, sign] of [[t && t.got, 1], [t && t.gave, -1]]) for (const x of Array.isArray(list) ? list : []) {
+      if (!x || !x.name || !(Number(x.count) > 0)) continue;
+      const id = idOf(x.name);
+      if (!id) { unmatched.push(String(x.name)); continue; }
+      items.push({ id, rank: Math.max(0, Number(x.rank) || 0), count: sign * Number(x.count), atLeast: false, how: 'traded' });
+    }
+    return { items, unmatched: unmatched.filter((n, i, a) => a.indexOf(n) === i) };
+  }
+  // Returns { inv, notes: Map(id -> { change, atLeast, how: [..] }) }: notes holds what was really laid (a count never
+  // goes below none). Weapons, cosmetics and the like go into OtherHeld (held, with a count): a made-up weapon in its own
+  // list would lack all that makes it one.
+  function withItems(inventory, items) {
+    const inv = Object.assign({}, inventory || {}), notes = new Map(), own = new Set();
+    const listOf = name => { if (!own.has(name)) { inv[name] = Array.isArray(inv[name]) ? inv[name].slice() : []; own.add(name); } return inv[name]; };
+    const at = (name, id) => (Array.isArray(inv[name]) ? inv[name] : []).findIndex(e => e && e.ItemType === id);
+    const lay = (name, id, n) => {
+      const i = at(name, id), was = i < 0 ? 0 : Number(inv[name][i].ItemCount) || 0, now = Math.max(0, was + n);
+      if (now === was) return 0;
+      const list = listOf(name);
+      if (i < 0) list.push({ ItemType: id, ItemCount: now }); else if (now) list[i] = Object.assign({}, list[i], { ItemCount: now }); else list.splice(i, 1);
+      return now - was;
+    };
+    for (const x of items || []) {
+      if (!x || !x.id || !x.count) continue;
+      let done = 0;
+      if (/\/Upgrades\/(?:Mods|CosmeticEnhancers)\//.test(x.id)) {
+        if (!x.rank) done = lay('RawUpgrades', x.id, x.count);
+        else if (x.count > 0) { const list = listOf('Upgrades'); for (let i = 0; i < x.count; i++) list.push({ ItemType: x.id, UpgradeFingerprint: '{"lvl":' + x.rank + '}' }); done = x.count; }
+        else for (let left = -x.count; left > 0; left--) {
+          const i = (inv.Upgrades || []).findIndex(u => u && u.ItemType === x.id && Number(parseJson(u.UpgradeFingerprint).lvl) === x.rank);
+          if (i < 0) break;
+          listOf('Upgrades').splice(i, 1); done--;
+        }
+      } else {
+        const name = ['MiscItems', 'Recipes', 'Consumables'].find(l => at(l, x.id) >= 0) || (/Blueprint$/.test(x.id) ? 'Recipes' : /\/Restoratives\//.test(x.id) ? 'Consumables'
+          : /\/MiscItems\/|\/Resources\/|\/Projections\/|\/Recipes\/|\/WeaponParts\//.test(x.id) ? 'MiscItems' : null);
+        if (name) done = lay(name, x.id, x.count);
+        else if (x.count > 0) {
+          const other = Object.assign({}, inv.OtherHeld), since = Object.assign({}, other.SinceCopy);
+          since[x.id] = (since[x.id] || 0) + x.count; other.SinceCopy = since; inv.OtherHeld = other; done = x.count;
+        }
+      }
+      if (!done) continue;
+      const n = notes.get(x.id) || { change: 0, atLeast: false, how: [] };
+      n.change += done; n.atLeast = n.atLeast || !!x.atLeast; if (!n.how.includes(x.how)) n.how.push(x.how);
+      notes.set(x.id, n);
+    }
+    return { inv, notes };
+  }
+  // A note in words: "Includes at least 2 more, bought since AlecaFrame's copy (until its next copy)"; '' for none.
+  function sinceText(note) {
+    if (!note || (!note.change && !note.atLeast)) return '';
+    const n = global.PantheonFormat.num(Math.abs(note.change));
+    return 'Provisional: ' + (note.atLeast ? 'at least ' : '') + n + (note.change < 0 ? ' fewer' : ' more') + ' than AlecaFrame\'s copy, ' + note.how.join(' or ') + ' since then by the game\'s log. Its next copy decides.';
+  }
+
   // (2026-12-19, data convergence step 3) The account record (the helper's Get-PantheonAccountRecord, from
   // /api/account/record) laid over the copy. The record has already chosen every value by one rule set (the copy as the
   // base; DE's profile and what EE.log saw since laid over it: a newer higher reading wins, a newer lower one never
@@ -1078,6 +1174,9 @@
     if (SYNDICATES[tag]) return SYNDICATES[tag];
     const nw = nightwaveSeason(tag);
     if (nw) return 'Nightwave (' + nw + ')';
+    // One this list lacks but the shared vocabulary names (HighMoonSyndicate: Cleaving Glaive), as Ebisu shows it.
+    const known = global.PantheonVocab ? global.PantheonVocab.name('syndicate', tag) : null;
+    if (known) return known;
     // Unknown tags are cleaned up rather than shown raw: "SomeNewSyndicate" -> "Some New".
     return String(tag || '').replace(/Syndicate$/, '').replace(/([a-z])([A-Z0-9])/g, '$1 $2') || String(tag || '');
   }
@@ -1494,7 +1593,7 @@
       .map(p => ({ store: p, id: codexLooseIdOf(p) }));
   }
 
-  const api = { buildAccount, withEeLog, fromRecord, recordSource, loadoutsWith, adversaries, adversaryExtras, progenitorElement, progressLines, beasts, crew, specters, wishlist, SHARD_BUFFS, shardBuffName, railjack, describeChanges, pickChanges, features, valence, shards, lensOf, fittings, rankOf, gameWeek, invigorationState, invigoration, invigorationOf, invigorationActive, infusions, infusionCosts, INVIGORATIONS, presets, vehicles, parazon, nightwave, nightwaveSeason, syndicateName, actName, buildNames, kairosFacts, slotFor, intrinsicPoints, slotBins };
+  const api = { buildAccount, gainsSince, withItems, sinceText, withEeLog, fromRecord, recordSource, loadoutsWith, adversaries, adversaryExtras, progenitorElement, progressLines, beasts, crew, specters, wishlist, SHARD_BUFFS, shardBuffName, railjack, describeChanges, pickChanges, features, valence, shards, lensOf, fittings, rankOf, gameWeek, invigorationState, invigoration, invigorationOf, invigorationActive, infusions, infusionCosts, INVIGORATIONS, presets, vehicles, parazon, nightwave, nightwaveSeason, syndicateName, actName, buildNames, kairosFacts, slotFor, intrinsicPoints, slotBins };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAccount = api;
 })(typeof window !== 'undefined' ? window : globalThis);

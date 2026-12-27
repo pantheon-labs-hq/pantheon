@@ -5,7 +5,7 @@
 
 (function (global) {
   const KINDS = { update: 'Update', hotfix: 'Hotfix', notes: 'Patch notes', workshop: 'Developer Workshop', announcement: 'Announcement', news: 'In-game news' };
-  const SOURCES = { 'pc-notes': 'PC Update Notes', workshop: 'Developer Workshops', announcements: 'Announcements', world: 'In-game news' };
+  const SOURCES = { 'pc-notes': 'PC Update Notes', workshop: 'Developer Workshops', announcements: 'Announcements', world: 'In-game news', steam: 'Steam' };
 
   // Posts matching the filter { source, kind, q, leftOut }: source/kind 'all' or a key; q = words that must all be
   // in the title (any case); leftOut = also show posts that are not about the game. Newest first.
@@ -124,7 +124,8 @@
     const a = Math.abs(d);
     if (a < 60000) return 'now';
     const min = Math.round(a / 60000), h = Math.floor(min / 60), days = Math.floor(h / 24);
-    const text = days >= 2 ? days + ' days' : h >= 1 ? h + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min';
+    // A thing past by a day or more needs no minutes; one still to come keeps them until two days before.
+    const text = days >= 2 ? days + ' days' : days === 1 && d < 0 ? '1 day' : h >= 1 ? h + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min';
     return d > 0 ? 'in ' + text : text + ' ago';
   }
 

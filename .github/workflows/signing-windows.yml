@@ -1,0 +1,27 @@
+# Signed updates on Windows PowerShell 5.1, the one players have, with throwaway keys. Only when a pull request changes
+# that part, since Windows minutes cost more of the free ones. Read-only; it holds no secrets and no real key.
+name: signing on Windows
+on:
+  pull_request:
+    paths:
+      - helper/Pantheon.AppUpdate.psm1
+      - helper/Pantheon.Signature.psm1
+      - helper/release-keys.json
+      - tools/Pantheon.Signing.psm1
+      - tools/Test-ReleaseSigning.ps1
+      - .github/workflows/signing-windows.yml
+permissions:
+  contents: read
+concurrency:
+  group: signing-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  signing:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\Test-ReleaseSigning.ps1
+        shell: cmd

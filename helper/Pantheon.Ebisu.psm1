@@ -5,6 +5,7 @@
 # { at, seen: { "<kind>|<game id>": count } }. Counts and game ids only; nothing else about the account.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:EbisuUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:EbisuMaxEntries = 3000
@@ -53,8 +54,7 @@ function Save-PantheonEbisuSeen {
     if (-not $path -or $null -eq $clean) { return $false }
     $json = ([ordered]@{ at = $NowMs; seen = $clean } | ConvertTo-Json -Compress -Depth 3)
     [System.IO.File]::WriteAllText($path + '.part', $json, $script:EbisuUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     return $true
 }
 
@@ -102,8 +102,7 @@ function Save-PantheonEbisuList {
     $path = Join-Path (Split-Path -Parent $path) 'ebisu-list.json'
     $json = ConvertTo-Json -InputObject ([ordered]@{ at = $NowMs; items = @($clean) }) -Compress -Depth 4
     [System.IO.File]::WriteAllText($path + '.part', $json, $script:EbisuUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     return $true
 }
 
@@ -162,8 +161,7 @@ function Save-PantheonEbisuHidden {
     $path = Join-Path (Split-Path -Parent $path) 'ebisu-hidden.json'
     $json = ConvertTo-Json -InputObject ([ordered]@{ at = $NowMs; items = @($clean.items); cats = @($clean.cats) }) -Compress -Depth 4
     [System.IO.File]::WriteAllText($path + '.part', $json, $script:EbisuUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     return $true
 }
 

@@ -1,0 +1,8 @@
+{
+    "about": [
+        "The public halves of the keys Pantheon's releases are signed with. They are no secret: with them a copy can check a signature, not make one.",
+        "The updater (Pantheon.Signature.psm1) installs a release only when one of these keys signed it. While the list is empty no key has been made yet, and only the checksum is checked.",
+        "Made by tools\\New-ReleaseKey.ps1, run by the maintainer alone. How keys are used, replaced and retired: tools\\release-signing.md."
+    ],
+    "keys": []
+}

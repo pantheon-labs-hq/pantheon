@@ -31,9 +31,12 @@
     const what = str(d.what, WHAT_MAX), slots = Math.floor(Number(d.slots) || 0), at = Math.floor(Number(d.at) || 0), made = Math.floor(Number(d.made) || 0);
     if (!what || !(slots >= 1 && slots <= SLOTS_MAX) || !(at > 0) || !STATES.includes(d.state)) return null;
     const joined = (Array.isArray(d.joined) ? d.joined : []).slice(0, 10).map(j => j && ({ tag: str(j.tag, 11), name: str(j.name, 40) })).filter(j => j && j.tag).slice(0, SLOTS_MAX);
-    return { id: d.id, what, relic: str(d.relic, WHAT_MAX), slots, at, note: str(d.note, NOTE_MAX), joined, state: d.state, made };
+    const p = { id: d.id, what, relic: str(d.relic, WHAT_MAX), slots, at, note: str(d.note, NOTE_MAX), joined, state: d.state, made };
+    const find = d.find && global.PantheonSquadFinder ? global.PantheonSquadFinder.cleanFind(d.find) : null;   // (step 4) a search: social-finder.js
+    return find ? Object.assign(p, { find }) : p;
   }
-  const expOf = p => p.at + AFTER_MS;
+  // (step 4) A search that has not found its squad ends sooner.
+  const expOf = p => p.at + (p.find && !p.find.go && global.PantheonSquadFinder ? global.PantheonSquadFinder.POST_MS : AFTER_MS);
   // open | full | closed | cancelled | expired
   function stateOf(p, now) {
     if (!p) return 'expired';

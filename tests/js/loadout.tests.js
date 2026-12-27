@@ -255,6 +255,19 @@
       /C\(\)\.slotsFromAccount\(c, own\.polarity\)/.test(companionSrc) && /polarities: C\(\)\.heldPolarities\(state\.pols, C\(\)\.slotsOf\(c\)\)/.test(companionSrc) && /C\(\)\.fitSlots\(c, slots, state\.pols/.test(companionSrc) &&
       /pols: C\(\)\.heldPolarities\(b\.polarities/.test(companionSrc) && /C\(\)\.keepWeaponBuild\(old, weaponBuildSaved\(/.test(companionSrc) && /C\(\)\.withMissingPrecepts\(idx\.mods\)/.test(companionSrc) && /!C\(\)\.isVenari\(c\)/.test(companionSrc);
   });
+  // (2026-12-25) Brysko's Corecracker, Laika and her weapon opened blank from a loadout: which of their configs goes on.
+  T('a carried item opens with the config its Warframe config\'s in-game loadout uses, the one you have on first', () => {
+    const P = (name, active, frame, exalted, blade) => ({ name, active, items: { frame: FRAME, exalted: GUN2, exalted2: BLADE }, configs: { frame, exalted, exalted2: blade } });
+    const all = [P('One', false, 1, 2, 0), P('Two', true, 1, 1, 0), P('Three', false, 0, 0, 2), null, { name: 'No items' }];
+    const at = (frame, config, item) => { const r = L.carriedConfig(all, frame, config, item); return r ? r.name + r.config : ''; };
+    return at(FRAME, 1, GUN2) === 'Two1' && at(FRAME, 0, BLADE) === 'Three2' && at(FRAME.toUpperCase(), null, BLADE) === 'Two0' && at(FRAME, 2, GUN2) === '' &&
+      at(FRAME2, 1, GUN2) === '' && at(FRAME, 1, SWORD) === '' && at('', 1, '') === '' && L.carriedConfig(null, FRAME, 1, GUN2) === null;
+  });
+  T('your copy opens with the config an in-game loadout has it on, else its first with mods', () => {
+    const own = (item, ...configs) => ({ id: item, builds: configs.map(config => ({ config })) }), n = o => { const c = L.usedConfig(all, o); return c ? c.config : null; };
+    const all = [{ name: 'Old', active: false, items: { primary: GUN }, configs: { primary: 0 } }, { name: 'On', active: true, items: { primary: GUN, melee: SWORD }, configs: { primary: 2, melee: 1 }, more: { items: { companion: BLADE }, configs: { companion: 1 } } }];
+    return n(own(GUN, 0, 1, 2)) === 2 && n(own(GUN, 0, 1)) === 0 && n(own(SWORD, 0)) === 0 && n(own(BLADE, 0, 1)) === 1 && n(own(PISTOL, 1, 2)) === 1 && n(own(PISTOL)) === null && n(null) === null && n(own('', 1)) === 1;
+  });
 })(window.PantheonTest);
 // (2026-12-19, later) The bench's own wiring in app/js/hephaestus.js, read from its source and run alone like the
 // Loadout tab's helpers above: an exalted weapon's Exilus and stance Forma, Venari's claws, the precepts DE's export

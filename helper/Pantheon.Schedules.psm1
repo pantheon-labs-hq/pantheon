@@ -13,6 +13,7 @@
 # Tests: PANTHEON_SCHEDULES points at a folder of made-up files; 'off' fetches nothing and uses what is kept.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
 
@@ -100,9 +101,10 @@ function Update-PantheonSchedule {
     if ($problem) { return @{ at = $at; problem = $problem } }
     Clear-PantheonSourceDown -Book $script:SchedDown -Source $source
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
-    [System.IO.File]::WriteAllText($path + '.part', (($kept -join "`n") + "`n"), $script:SchedUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    # (2026-12-25) A part file of its own for each fetch: the alerts' background job may fetch while the page does.
+    $part = $path + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.part'
+    [System.IO.File]::WriteAllText($part, (($kept -join "`n") + "`n"), $script:SchedUtf8)
+    Move-PantheonFileOver -From $part -To $path
     [System.IO.File]::WriteAllText($metaPath, ([ordered]@{ fetchedAt = $NowMs; lines = $kept.Count } | ConvertTo-Json -Compress), $script:SchedUtf8)
     [void]$script:SchedTried.Remove($Key)
     [void]$script:SchedLines.Remove($Key)

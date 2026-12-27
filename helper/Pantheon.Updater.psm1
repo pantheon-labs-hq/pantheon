@@ -85,6 +85,22 @@ function Read-PantheonLogHead {
     } catch { return @() }
 }
 
+# (2026-12-25, memory) What was read out of a log, kept until the file changes. The loop asks every 15 seconds; with nothing
+# going on it read up to 4 MB of the launcher's log each time, only to find the same. One entry per reader, for the
+# last file asked about, and only what was found: never the log's text.
+$script:UpdLogKept = @{}
+
+function Get-PantheonLogStamp {
+    # A log's path, length and time of writing, or '' when it cannot be told (it is read then). The length comes from
+    # the open file: Windows' folder listing can be behind while another program holds the file open.
+    param([string]$Path)
+    try {
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+        try { $len = $fs.Length } finally { $fs.Dispose() }
+        return ('{0}|{1}|{2}' -f $Path, $len, [System.IO.File]::GetLastWriteTimeUtc($Path).Ticks)
+    } catch { return '' }
+}
+
 function Get-PantheonInstalledBuild {
     # The build of the game installed here: the newest "Build Label" among the first lines of EE.log (written when
     # the game runs) and Preprocess.log (written when the launcher updates). '' when neither says.
@@ -94,11 +110,19 @@ function Get-PantheonInstalledBuild {
     # read as unknown right after the update was seen through; EE.log passes it in most play sessions).
     $best = ''
     foreach ($name in 'EE.log', 'Preprocess.log') {
-        $lines = @(Read-PantheonLogHead -Path (Join-Path $LogDir $name))
-        foreach ($line in ($lines | Select-Object -First 40)) {
-            $m = [regex]::Match([string]$line, 'Build Label:\s*(\d{4}\.\d{2}\.\d{2}\.\d{2}\.\d{2})')
-            if ($m.Success) { if ([string]::CompareOrdinal($m.Groups[1].Value, $best) -gt 0) { $best = $m.Groups[1].Value }; break }
+        $path = Join-Path $LogDir $name
+        $stamp = Get-PantheonLogStamp -Path $path
+        $kept = $script:UpdLogKept[$name]
+        if ($stamp -and $kept -and $kept.stamp -ceq $stamp) { $build = $kept.value }
+        else {
+            $build = ''
+            foreach ($line in (@(Read-PantheonLogHead -Path $path) | Select-Object -First 40)) {
+                $m = [regex]::Match([string]$line, 'Build Label:\s*(\d{4}\.\d{2}\.\d{2}\.\d{2}\.\d{2})')
+                if ($m.Success) { $build = $m.Groups[1].Value; break }
+            }
+            $script:UpdLogKept[$name] = @{ stamp = $stamp; value = $build }
         }
+        if ([string]::CompareOrdinal($build, $best) -gt 0) { $best = $build }
     }
     return $best
 }
@@ -118,6 +142,9 @@ function Get-PantheonLauncherProgress {
     if (-not (Test-Path -LiteralPath $path)) { return [pscustomobject]$out }
     $out.exists = $true
     try { $out.writtenAt = [long]([System.IO.File]::GetLastWriteTimeUtc($path) - [datetime]'1970-01-01').TotalMilliseconds } catch { }
+    $stamp = Get-PantheonLogStamp -Path $path
+    $kept = $script:UpdLogKept['launcher']
+    if ($stamp -and $kept -and $kept.stamp -ceq $stamp) { return $kept.value.PSObject.Copy() }
     $steps = New-Object System.Collections.ArrayList
     $failedBefore = 0
     foreach ($line in (Read-PantheonLogLines -Path $path)) {
@@ -145,7 +172,8 @@ function Get-PantheonLauncherProgress {
     if ($out.fetchFailed -gt 0 -and ($out.steps -contains 'Preprocess')) { $out.retrying = $true }
     $out.updateDone = (($out.steps -contains 'Preprocess') -and $out.fetchFailed -eq 0 -and -not $out.retrying)
     $out.tries++
-    return [pscustomobject]$out
+    $script:UpdLogKept['launcher'] = @{ stamp = $stamp; value = [pscustomobject]$out }
+    return ([pscustomobject]$out).PSObject.Copy()
 }
 
 function Get-PantheonDefragProgress {
@@ -156,13 +184,17 @@ function Get-PantheonDefragProgress {
     if (-not (Test-Path -LiteralPath $path)) { return [pscustomobject]$out }
     $out.exists = $true
     try { $out.writtenAt = [long]([System.IO.File]::GetLastWriteTimeUtc($path) - [datetime]'1970-01-01').TotalMilliseconds } catch { }
+    $stamp = Get-PantheonLogStamp -Path $path
+    $kept = $script:UpdLogKept['defrag']
+    if ($stamp -and $kept -and $kept.stamp -ceq $stamp) { return $kept.value.PSObject.Copy() }
     foreach ($line in (Read-PantheonLogLines -Path $path -MaxBytes 262144)) {
         $m = [regex]::Match([string]$line, 'Defragged (\d{1,18})/(\d{1,18})\s*$')
         if ($m.Success) { $out.done = [long]$m.Groups[1].Value; $out.total = [long]$m.Groups[2].Value; continue }
         if ([string]$line -match 'Main Shutdown Complete\.\s*$') { $out.finished = $true }
     }
     if ($out.total -gt 0) { $out.percent = [int][math]::Floor(100.0 * $out.done / $out.total) }
-    return [pscustomobject]$out
+    $script:UpdLogKept['defrag'] = @{ stamp = $stamp; value = [pscustomobject]$out }
+    return ([pscustomobject]$out).PSObject.Copy()
 }
 
 function Select-PantheonOptimizeButton {
@@ -490,8 +522,27 @@ function Get-PantheonUpdaterRecord {
 }
 
 function Save-PantheonUpdaterRecord {
+    # (2026-12-25) Written only when it says something new: it was written every 15 seconds, all day.
     param($Settings, $Record)
-    try { [System.IO.File]::WriteAllText((Get-PantheonUpdaterPath -Settings $Settings), ($Record | ConvertTo-Json -Depth 5), $script:UpdUtf8) } catch { }
+    try {
+        $path = Get-PantheonUpdaterPath -Settings $Settings
+        $text = $Record | ConvertTo-Json -Depth 5
+        if ([System.IO.File]::Exists($path) -and [System.IO.File]::ReadAllText($path, $script:UpdUtf8) -ceq $text) { return }
+        [System.IO.File]::WriteAllText($path, $text, $script:UpdUtf8)
+    } catch { }
+}
+
+function Test-PantheonUpdaterLooksAtPrograms {
+    # (2026-12-26, the helper's memory) Whether the next step (Get-PantheonUpdaterStep) can depend on which programs run.
+    # With nothing under way and no newer build out it can't, and listing every program on the PC, twice, every 15
+    # seconds, all day, was most of what the updater's check cost.
+    param($Record, [string]$WorldBuild, [string]$InstalledBuild)
+    if (@('', 'idle') -notcontains [string]$Record.phase) { return $true }
+    $have = ConvertTo-PantheonBuildStamp $InstalledBuild
+    if (-not $have) { return $false }                      # the build is not known: nothing is started
+    if ([long]$Record.awakeFor -gt 0) { return $true }     # an update is waited for: the launcher may be started anyway
+    $world = ConvertTo-PantheonBuildStamp $WorldBuild
+    return [bool]($world -and [string]::CompareOrdinal($world, $have) -gt 0)
 }
 
 function Update-PantheonGameUpdater {
@@ -507,9 +558,10 @@ function Update-PantheonGameUpdater {
     $rec = Get-PantheonUpdaterRecord -Settings $Settings
     if (-not $On -and [string]$rec.stoppedBuild) { $rec.stoppedBuild = ''; Save-PantheonUpdaterRecord -Settings $Settings -Record $rec }   # off: a stopped update may be tried again
     if (-not $On -and [string]$rec.phase -eq 'idle') { return $null }   # off, and nothing under way: nothing is read
-    $procs = Get-PantheonWarframeProcesses
-    $launcherOn = (@($procs.launcher).Count -gt 0)
     $logDir = Get-PantheonWarframeLogDir
+    $installed = Get-PantheonInstalledBuild -LogDir $logDir
+    $procs = $(if (Test-PantheonUpdaterLooksAtPrograms -Record $rec -WorldBuild $WorldBuild -InstalledBuild $installed) { Get-PantheonWarframeProcesses } else { [pscustomobject]@{ game = $false; launcher = @() } })
+    $launcherOn = (@($procs.launcher).Count -gt 0)
     $dialog = $null; $button = ''
     if ($launcherOn -and @('updated', 'optimizing') -contains [string]$rec.phase) {
         foreach ($d in @(Get-PantheonLauncherDialogs -Launcher $procs.launcher)) {
@@ -519,7 +571,6 @@ function Update-PantheonGameUpdater {
         }
     }
     $launcherLog = Get-PantheonLauncherProgress -LogDir $logDir
-    $installed = Get-PantheonInstalledBuild -LogDir $logDir
     # (s58) Signs of work while updating: a newer line in the launcher's or the update's log, or the disk and network
     # work of the launcher and the game's update tool (Windows' own I/O counts for those processes) having grown.
     if ([string]$rec.phase -eq 'updating' -and $launcherOn) {
@@ -947,7 +998,7 @@ function Update-PantheonUpdateWake {
 }
 
 Export-ModuleMember -Function Get-PantheonWarframeLogDir, ConvertTo-PantheonBuildStamp, Get-PantheonInstalledBuild, Get-PantheonLauncherProgress, Get-PantheonDefragProgress,
-    Select-PantheonOptimizeButton, Get-PantheonUpdaterStep, Get-PantheonWarframeProcesses, Start-PantheonWarframeLauncher, Get-PantheonLauncherDialogs, Invoke-PantheonLauncherButton,
+    Select-PantheonOptimizeButton, Get-PantheonUpdaterStep, Test-PantheonUpdaterLooksAtPrograms, Get-PantheonWarframeProcesses, Start-PantheonWarframeLauncher, Get-PantheonLauncherDialogs, Invoke-PantheonLauncherButton,
     Test-PantheonLauncherPath, Stop-PantheonWarframeLauncher, Get-PantheonUpdaterRecord, Save-PantheonUpdaterRecord, Update-PantheonGameUpdater,
     Get-PantheonUpdaterIo, Get-PantheonWakeRepeat, Test-PantheonWakeTaskRepeats,
     Test-PantheonWakeWindow, Get-PantheonWakePlan, Get-PantheonWakeStep, Get-PantheonWakeTaskTime, Test-PantheonWakeTaskStale, Get-PantheonSleepCountdown, Get-PantheonUpdaterPanel, Stop-PantheonUpdaterTask, ConvertTo-PantheonWakeTime, Set-PantheonWakeTask, Get-PantheonWakeNote, Update-PantheonUpdateWake, Set-PantheonKeepAwake, Get-PantheonLastInputMs

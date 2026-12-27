@@ -299,12 +299,9 @@ function heimdallWhere(a) {
   try { if (a.node && typeof placeLabel === 'function') place = placeLabel({ node: a.node }) || place; } catch (e) { /* the same */ }
   return [type && !place.toLowerCase().includes(type.toLowerCase()) ? type : null, place].filter(Boolean).join(' · ');
 }
-// (s59) What an attacker used, as the log names it ("TscSoldatoQuadPistols"), in words ("Soldato Quad Pistols"); its
+// (s59) What an attacker used, as the log names it ("TscSoldatoQuadPistols"), in words ("pistols"); its
 // body ("TscEsoptrolystSuitC") is no weapon and gives none. The helper words its event lines the same way.
-function heimdallWeapon(w) {
-  if (!w || /Suit[A-Z]?$/.test(w)) return '';
-  return String(w).replace(/^Tsc(?=[A-Z])/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
-}
+function heimdallWeapon(w) { return PantheonLabels.weapon(w); }
 // (s59) The challenges of a mission as the log tells them: each step the game's pop-up showed (Fornax node challenges,
 // Nightwave), each one finished, and a bounty's own challenge. The log gives no counts or targets, so none are shown.
 // totals (optional): { counts: { CasinoNodeBChallenge: 350, ... }, at: ms } from the account file, whose count is as of
@@ -362,7 +359,7 @@ function heimdallActivityCards(a, now, live) {
   const where = a.kind === 'hub' ? 'In a hub' : heimdallWhere(a);
   // A mission the log gave no name for is named by its node ("TauNode125"): its place in words stands for the name.
   const unnamed = a.kind !== 'hub' && a.node && a.name === a.node;
-  cards.push(heimdallCard(a.kind === 'hub' ? 'Where you are' : 'Mission', unnamed ? where : a.name, unnamed ? null : where,
+  cards.push(heimdallCard(a.kind === 'hub' ? 'Where you are' : 'Mission', unnamed ? where : PantheonLabels.mission(a.name), unnamed ? null : where,
     a.kind === 'mission' ? [HEIMDALL_STATES[a.state] || a.state, a.outcome ? (a.state === 'ended' ? a.outcome : 'so far ' + a.outcome) : null, a.steelPath ? 'Steel Path' : null].filter(Boolean).join(' · ') : null,
     ran == null ? null : until !== now ? ranText(now) : timed(ranText)));
   // C2: each player's downs (revived or not) beside their name; who left.
@@ -382,6 +379,7 @@ function heimdallActivityCards(a, now, live) {
   // (2026-12-12, the owner's Incursion: one left and another took the place) The squad now, without those who left.
   const inSquad = a.squad ? a.squad - (a.left || []).length : 0;
   cards.push(heimdallCard('Squad', a.squad ? String(inSquad) + (inSquad === 1 ? ' player' : ' players') + (inSquad !== a.squad ? ' (' + a.squad + ' in all)' : '') : null, ...(a.players || []).map(playerLine),
+    downs.some(d => d.what === 'unknown') ? 'Down, a player or a companion (the log does not say): ' + downs.filter(d => d.what === 'unknown').length : null,
     a.migrations ? a.migrations + (a.migrations === 1 ? ' host migration' : ' host migrations') : null,
     heimdallVote(a.vote, a.votes)));
   const pets = downs.filter(d => d.what === 'companion');
@@ -389,12 +387,23 @@ function heimdallActivityCards(a, now, live) {
     const named = pets.map(d => /Avatar\d+$/.test(d.who) ? 'Companion' : d.who);
     const names = [...new Set(named)];
     cards.push(heimdallCard('Companions', names.join(', ') || 'Companion',
-      pets.filter(d => d.how === 'downed').length + ' downs, ' + pets.filter(d => d.revivedAt).length + ' revived',
+      // (2026-12-25) Yours and each squad mate's apart, as far as the log ties a companion to its owner.
+      ...[...new Set(pets.map(d => d.owner || ''))].sort((x, y) => (y === self) - (x === self) || (x === '') - (y === '')).map(o => {
+        const his = pets.filter(d => (d.owner || '') === o), fell = his.filter(d => d.how === 'downed').length;
+        const count = PantheonFormat.plural(fell, 'down') + ', ' + his.filter(d => d.how === 'downed' && d.revivedAt).length + ' back up';
+        return o ? (o === self ? 'Yours: ' : o + '\u2019s: ') + count : pets.some(d => d.owner) ? 'Not known whose: ' + count : count;
+      }),
       a.companionDeaths ? a.companionDeaths + (a.companionDeaths === 1 ? ' death' : ' deaths') : null,
       a.state !== 'ended' && pets.some(d => d.how === 'downed' && !d.revivedAt) ? 'Down now' : null));
   }
   const lastDown = downs.filter(d => d.what === 'player').slice(-1)[0];
-  if (lastDown) cards.push(heimdallCard('Last down', who(lastDown.who) + (lastDown.how === 'killed' ? ' (killed)' : ''),
+  // (2026-12-25) Second Chance's clock. A rescue can still come after it, so it is "about", and never counts below 0.
+  const chance = lastDown && lastDown.chance && !lastDown.revivedAt && a.state !== 'ended' ? lastDown.chance : null;
+  const chanceLine = !chance ? null : chance.failedAt ? 'Second Chance ran out: bleeding out' : timed(now => {
+    const left = chance.at + 1000 * chance.seconds - now;
+    return left > 0 ? 'Second Chance: about ' + Math.ceil(left / 1000) + ' s left' : 'Second Chance: may run out any moment';
+  });
+  if (lastDown) cards.push(heimdallCard('Last down', who(lastDown.who) + (lastDown.how === 'killed' ? ' (killed)' : ''), chanceLine,
     [lastDown.level ? 'level ' + lastDown.level : null, lastDown.by || null, heimdallWeapon(lastDown.with) ? '(with ' + heimdallWeapon(lastDown.with) + ')' : null].filter(Boolean).join(' ') || null,
     heimdallClock(lastDown.at) + (lastDown.revivedAt ? ' · back up after ' + heimdallSpan(lastDown.revivedAt - lastDown.at) : ''),
     a.secondChances ? 'Second Chance used ' + a.secondChances + (a.secondChances === 1 ? ' time' : ' times') : null));
@@ -442,9 +451,10 @@ function heimdallActivityCards(a, now, live) {
       // is a difficulty: 2.5, 3.5...) and the rounds done.
       const fd = o.detail || {};
       value = fd.pollenOf ? 'Pollen ' + (fd.pollen || 0) + ' of ' + fd.pollenOf : fd.floraWave ? 'Wave ' + fd.floraWave : o.wave ? 'Wave ' + o.wave : 'Defending';
-      note = [fd.pollenOf && fd.floraWave ? 'wave ' + fd.floraWave : null,
+      const next = o.nextWaveAt && !ended ? now => (o.nextWaveAt > now ? 'Next wave in ' + Math.ceil((o.nextWaveAt - now) / 1000) + ' s' : 'Next wave starts') : null;
+      note = next ? timed(next) : [fd.pollenOf && fd.floraWave ? 'wave ' + fd.floraWave : null,
         fd.rounds ? fd.rounds + (fd.rounds === 1 ? ' round' : ' rounds') + ' done' : null,
-        o.waveTotal ? o.waveTotal + ' enemies this wave' : null].filter(Boolean).join(' \u00b7 ') || null;
+        o.waveTotal ? o.waveTotal + ' enemies this wave' : null, o.waveAllOut && !fd.pollenOf ? (o.waveLeft ? o.waveLeft + ' left, all of them out' : 'all of them out') : null].filter(Boolean).join(' \u00b7 ') || null;
     }
     else if (o.mode === 'mobiledefense') {
       // Each terminal is a stage the game writes with its length and the target's health when it began.
@@ -508,6 +518,14 @@ function heimdallActivityCards(a, now, live) {
       note = d.stateAt && !ended && d.state !== 'extract' ? timed(now => 'For ' + heimdallSpan(now - d.stateAt)) : null;
       extra = [d.assaults ? d.assaults + (d.assaults === 1 ? ' assault squad' : ' assault squads') + ' on the elevator' : null, d.beacons && !d.sisterAt ? 'Sister beacons being collected' : null, d.sisterDone && d.sisterAt ? 'Sister killed in ' + heimdallSpan(d.sisterDone - d.sisterAt) : null].filter(Boolean).join(' · ');
     }
+    // (2026-12-25) Pontis Tower's Railjack missions, The Kuva Wytch and Scoria's Angel: the step asked for now; their
+    // stages have a card of their own below.
+    else if (o.mode === 'railjob') {
+      const d = o.detail || {}, on = (d.rjStages || []).filter(s => s.at).slice(-1)[0];
+      value = d.rjStep || (on ? on.name : null) || 'Railjack';
+      note = on ? 'Stage ' + (d.rjStages.indexOf(on) + 1) + ' of ' + d.rjStages.length + ': ' + on.name : null;
+      extra = [d.rjWith ? d.rjWith + ' fights beside you' : null, d.rjNodesOf ? 'security nodes ' + d.rjNodes + ' of ' + d.rjNodesOf : null].filter(Boolean).join(' \u00b7 ') || null;
+    }
     // (2026-12-13) A reactor Sabotage (and a Kuva Flood's siphon on it).
     else if (o.mode === 'sabotage' && o.detail && (o.detail.coolant || o.detail.fuel || o.detail.hacked || o.detail.siphonAt)) {
       const d = o.detail;
@@ -526,7 +544,7 @@ function heimdallActivityCards(a, now, live) {
     else if (o.mode === 'disruption') {
       const d = o.detail || {};
       value = d.round ? 'Round ' + d.round + ': ' + (d.roundDone || 0) + ' of 4 conduits' : 'Disruption';
-      note = d.active && !ended ? timed(now => 'Conduit running for ' + heimdallSpan(now - d.activeAt) + ': kill the Demolyst before it reaches one') : d.round && (d.roundDone || 0) + (d.roundLost || 0) < 4 && !ended ? 'Find the next key' : null;
+      note = d.active && !ended ? timed(now => 'Conduit running for ' + heimdallSpan(now - d.activeAt) + (d.effect ? ', ' + d.effect + ' effect' : '') + ': kill the Demolyst before it reaches one') : d.round && (d.roundDone || 0) + (d.roundLost || 0) < 4 && !ended ? 'Find the next key' + (d.good ? (d.goodOpened ? ', only bad effects are left' : ', the good effect is still to come') : '') : null;
       extra = [(d.done || 0) + ' conduits done in all', d.lost ? d.lost + ' lost' : null, d.demolysts ? d.demolysts + ' Demolysts killed' : null, d.score ? 'score ' + d.score : null].filter(Boolean).join(', ');
     }
     else if (o.mode === 'voidflood') {
@@ -545,7 +563,7 @@ function heimdallActivityCards(a, now, live) {
       const d = o.detail || {};
       value = d.wave ? 'Wave ' + d.wave : 'Mirror Defense';
       note = [d.targets ? d.targets + ' targets' : null, d.moves ? 'moved ' + d.moves + (d.moves === 1 ? ' time' : ' times') : null, d.rewards ? d.rewards + (d.rewards === 1 ? ' reward' : ' rewards') : null].filter(Boolean).join(' · ') || null;
-      extra = 'Glyph pickups and the targets\' health are on the screen only';
+      extra = null;
     }
     else if (o.mode === 'interception') {
       const d = o.detail || {};
@@ -568,6 +586,11 @@ function heimdallActivityCards(a, now, live) {
         d.state <= 2 && d.terminals ? d.terminals + ' of 3 search terminals' : null].filter(Boolean).join(' · ') || null;
       extra = ['Keyglyphs ' + (d.keyglyphs || 0) + ' of 4', (d.burdens || []).length ? 'burdens: ' + d.burdens.join(', ') : null, d.bleeding ? 'bleeding' : null].filter(Boolean).join(' · ');
     }
+    else if (o.mode === 'excavation') {
+      const d = o.detail || {};
+      value = (d.digs || 0) + (d.digs === 1 ? ' dig done' : ' digs done');
+      note = d.deployed ? 'Excavators set down: ' + d.deployed : ended ? null : 'Find a dig site';
+    }
     else if (o.mode) { value = o.mode.charAt(0).toUpperCase() + o.mode.slice(1); note = 'Its progress is not in the game\'s log yet'; }
     // (s59) The panel's numbers read from the screen (Pantheon.Live.psm1, Add-PantheonLivePanelSample).
     const pn = o.panel || {};
@@ -575,21 +598,36 @@ function heimdallActivityCards(a, now, live) {
     const raw = (k, label) => pn[k] ? label + ' ' + Number(pn[k].value).toLocaleString() + (pn[k].of ? ' / ' + pn[k].of : '') : null;
     // A conduit's timer, counted on from its last look while it was seen in the last 5 s (it goes when the conduit ends).
     const conduitLeft = now => pn.conduitTime && now - pn.conduitTime.at < 5000 ? Math.max(0, Math.round(pn.conduitTime.value - (now - pn.conduitTime.at) / 1000)) : -1;
+    // An excavator's numbers, only while its block was seen in the last 10 s (it goes when the dig ends).
+    const digger = (now, k, label) => { const p = pn[k + 'Health']; if (!p || now - p.at > 10000) return [];
+      const on = x => pn[k + x] && now - pn[k + x].at <= 10000 ? pn[k + x] : null, time = on('Time'), power = on('Power');
+      // Lotus' words on its power, until a number is read after them; a dig that never ran out ends 100 s after it began.
+      const d = o.detail || {}, one = k === 'excavator', said = one && d.exPower && !(power && power.at > d.exPowerAt) ? d.exPower : null;
+      const left = time ? 1000 * time.value - (now - time.at) : one && d.digAt && !d.exOut && !pn.excavator2Health ? d.digAt + 100000 - now : 0;
+      return [pct(k + 'Health', label + ' health'), on('Shields') ? pct(k + 'Shields', 'shields') : null, said === 'out' ? 'out of power' : said ? 'power full' : power ? 'power ' + power.value + '%' : null,
+        left > 0 ? 'time left about ' + heimdallSpan(left) : null]; };
     const screen = now => [
+      ...digger(now, 'excavator', 'Excavator'), ...digger(now, 'excavator2', 'Second excavator'),
       pn.lifeSupport ? 'Life support ' + pn.lifeSupport.value + '%' : null,
-      raw('glyphs', 'Glyphs'), pct('target', 'Target health'),
+      raw('glyphs', 'Glyphs'), pct('targetShields', 'Target shields'), pct('target', 'Target health'),
       pct('cryopodShields', 'Cryopod shields'), pct('cryopodHealth', 'Cryopod health'),
       raw('reactant', 'Reactant'), pn.tenno ? 'Tenno ' + pn.tenno.value + '%' : null, pn.opponent ? 'Opponent ' + pn.opponent.value + '%' : null,
       pct('exodamperA', 'Exodamper A'), pct('exodamperB', 'Exodamper B'),
-      pn.conversion ? 'Conversion ' + pn.conversion.value + '%' : null,
+      // Alchemy mixes two elements, then converts: only the step on the screen now (the other's last look is older).
+      ...[['elementLeft', 'Left element'], ['elementRight', 'Right element']].map(([k, label]) => pn[k] && !(pn.conversion && pn.conversion.at > pn[k].at) ? label + ' ' + pn[k].value + '%' : null),
+      pn.conversion && ![pn.elementLeft, pn.elementRight].some(e => e && e.at > pn.conversion.at) ? 'Conversion ' + pn.conversion.value + '%' : null,
       pn.alert ? 'Netracell alert level ' + pn.alert.value + '%' : null,
       conduitLeft(now) >= 0 ? 'Conduit time left ' + Math.floor(conduitLeft(now) / 60) + ':' + String(conduitLeft(now) % 60).padStart(2, '0') : null
     ].filter(Boolean);
     const onScreen = now => screen(now).length ? 'On screen: ' + screen(now).join(' · ') : null;
     cards.push(heimdallCard('Objective', value, note, extra,
-      pn.conduitTime ? timed(onScreen) : onScreen(now),
+      pn.conduitTime || pn.excavatorHealth ? timed(onScreen) : onScreen(now),
+      // (2026-12-25) A Hollvania Exterminate's supply crate.
+      (c => c.crateDoneAt ? 'Supply crate opened' + (c.crateAt ? ' after ' + heimdallSpan(c.crateDoneAt - c.crateAt) : '')
+        : c.crateState === 4 ? 'Supply crate lost: time ran out'
+        : c.crateState === 2 && !ended ? timed(now => 'Supply crate: ' + PantheonFormat.plural(c.crateKeys || 0, 'key', 'keys') + ' picked up, ' + heimdallSpan(Math.max(0, c.crateUntil - now)) + ' left') : null)(o.detail || {}),
       a.focus ?'Focus from orbs: ' + Number(a.focus).toLocaleString() : null,
-      a.faction || a.enemyLevels ? (a.faction ? a.faction + ' enemies' : 'Enemies') + (a.enemyLevels ? ', level ' + a.enemyLevels.min + (a.enemyLevels.max !== a.enemyLevels.min ? '–' + a.enemyLevels.max : '') : '') : null,
+      a.faction || a.enemyLevels ? (a.crossfire ? 'Crossfire: ' : '') + (a.faction ? a.faction + ' enemies' : 'Enemies') + (a.enemyLevels ? ', level ' + a.enemyLevels.min + (a.enemyLevels.max !== a.enemyLevels.min ? '–' + a.enemyLevels.max : '') : '') : null,
       heimdallArchimedeaLine(a),
       a.syndicate ? 'A ' + a.syndicate.name + ' mission' + (a.syndicate.bonus ? ': ' + Number(a.syndicate.bonus).toLocaleString() + ' standing on success' : '') + (a.syndicate.rank ? ' (asks for rank ' + a.syndicate.rank + ')' : '') : null,
       a.standing ? 'Standing so far: ' + Number(a.standing).toLocaleString() + (a.standingAt ? ' (at ' + heimdallClock(a.standingAt) + ')' : '') : null,
@@ -601,6 +639,9 @@ function heimdallActivityCards(a, now, live) {
       a.larvlings ? 'Kuva Larvlings: ' + a.larvlings + ' (a mercy on one makes a Kuva Lich)' : null,
       a.fastUntil && !ended ? timed(now => a.fastUntil > now ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null) : null,
       a.bypassKeys || a.bypassUsed ? 'Security Bypasses dropped: ' + (a.bypassKeys || 0) + ', picked up: ' + (a.bypassUsed || 0) + (a.bypassMine ? ' (' + a.bypassMine + ' by you)' : '') + ', used: ' + (a.bypassSpent || 0) : null));
+    const jobStages = o.mode === 'railjob' && (o.detail || {}).rjStages || [];
+    if (jobStages.length) cards.push(heimdallCard('Stages', jobStages.filter(s => s.doneAt).length + ' of ' + jobStages.length + ' done',
+      ...jobStages.map((s, i) => (i + 1) + '. ' + s.name + (s.doneAt ? ': done in ' + heimdallSpan(s.doneAt - s.at) : s.at ? (ended ? ': not finished' : ': now, since ' + heimdallClock(s.at)) : ''))));
     // The gear that gained XP (written at the mission's end), named from the account when it is loaded.
     if ((a.used || []).length) {
       const name = u => (typeof itemNameById === 'function' ? itemNameById(u.itemId, u.slot) : u.itemId);
@@ -634,10 +675,19 @@ function heimdallActivityCards(a, now, live) {
           // A boss that got away (an Acolyte not killed in time) has no kill rate.
           const r = !b.escaped && typeof PantheonLiveBosses !== 'undefined' && typeof wiki !== 'undefined' && wiki ? PantheonLiveBosses.bossRate(wiki.enemies, b, a.steelPath) : null;
           return b.name + (b.level ? ' (level ' + b.level + ')' : '') + ': ' + (b.killedAt ? (b.escaped ? 'got away after ' : 'killed in ') + heimdallSpan(b.killedAt - b.spawnedAt) : 'spawned ' + heimdallClock(b.spawnedAt))
+            + (b.phaseAt && !b.killedAt ? ' \u00b7 changing phase' : '')
             + (r ? ' · ' + heimdallBig(r.pool) + ' health and shields, ' + heimdallBig(r.perSecond) + ' a second' : '')
             + heimdallBarLine(b, r);
         }),
         heimdallBossNote(bosses, a.steelPath), nextBoss, bossChance));
+    }
+    // (2026-12-25) A Lich, Sister or Coda that came for one player of the squad (the host's log names them).
+    const hunters = a.nemeses || [];
+    if (hunters.length) {
+      const last = hunters[hunters.length - 1], whose = h => (h.mine ? 'Your ' : h.who + '\u2019s ') + h.kind;
+      cards.push(heimdallCard('Lich, Sister or Coda', last.endedAt ? (last.fled ? 'Got away' : 'Beaten') : ended ? 'Mission over' : last.hereAt ? 'Here now' : 'On its way',
+        ...hunters.map(h => whose(h) + (h.names.length ? ' (' + h.names.join(' and ') + ')' : '') + ': '
+          + (h.endedAt ? (h.fled ? 'got away' : 'beaten') + (h.hereAt ? ' after ' + heimdallSpan(h.endedAt - h.hereAt) : '') : h.hereAt ? 'came ' + heimdallClock(h.hereAt) : 'coming since ' + heimdallClock(h.comingAt)))));
     }
     const r = a.blackRain || {};
     if (r.possible || r.starts) {
@@ -727,16 +777,13 @@ function renderHeimdall() {
   // the cards on the screen, and shown over the game too).
   const pg = live.portau;
   if (pg) {
-    const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-    const board = (pg.board || []).map((s, i) => s === 'joker' ? 'Joker' : s ? ranks[i] : '·').join('  ');
-    const named = c => c === 'JK' ? 'Joker' : c;
     parts.push(el('h2', {}, 'Portau'),
       el('p', {}, pg.on ? 'You ' + pg.me + ', your opponent ' + pg.them + ' · ' + (pg.myTurn ? 'your turn' : 'your opponent\'s turn')
         : 'Last game: ' + (pg.outcome || 'over') + ' ' + pg.me + '-' + pg.them + (pg.endedAt ? ' at ' + heimdallClock(pg.endedAt) : '')),
-      el('p', { class: 'dim' }, 'Board: ' + board),
-      (pg.mine || []).length ? el('p', { class: 'dim' }, 'Your hand: ' + pg.mine.map(named).join(', ') + ' · Your opponent: ' + (pg.theirs || []).map(named).join(', ')) : null,
+      portauLiveTable(pg),
       pg.on && (pg.advice || []).length ? el('ul', {}, ...pg.advice.map(l => el('li', {}, l))) : null);
   }
+  parts.push(...portauGamesButton(!!pg));   // (2026-12-25) the games played, set out again move by move (portau-table.js)
   // (s59) Trades with players and purchases from vendors this game session (who with, since 2026-12-12; a shop
   // window does not name the price: that comes from the price tables, as in the mission records).
   const trades = (live.trades || []).filter(t => t.outcome !== 'open'), buys = (live.purchases || []);
@@ -766,7 +813,8 @@ function renderHeimdall() {
     parts.push(el('h2', {}, 'What happened'), el('table', { class: 'data' }, ...rows));
   }
   if (live.previous && live.previous.kind === 'mission' && (!a || a.kind !== 'mission')) {
-    parts.push(el('h2', {}, 'Last mission'), el('div', { class: 'cards' }, ...heimdallActivityCards(live.previous, now, { self: live.self })));
+    const summary = typeof missionCardLive === 'function' ? missionCardLive(live.previous) : null;   // (2026-12-25) against your bests, once it is in the records
+    parts.push(el('h2', {}, 'Last mission'), ...(summary ? [summary] : []), el('div', { class: 'cards' }, ...heimdallActivityCards(live.previous, now, { self: live.self })));
     parts.push(...heimdallEnemies(live.previous));
   }
   // (s59) The two switches for what Heimdall does beside the log, both on unless turned off.
@@ -798,11 +846,11 @@ function renderHeimdall() {
   };
   parts.push(el('h2', {}, 'Beside the log'),
     sw('liveOverlay', 'Alerts over the game', 'Short notes over the game when a teammate goes down, something you defend gets low, or a teammate finds reactant faster; rings at the left edge with the chance of a boss and of Black Rain (their alerts slide out of them); a health ring on each Kuva siphon; life support\'s time left. Clicks go through them. They stay over the game\'s window also while you are in another program, and hide while the game is minimised. Shown in borderless or windowed mode, not in exclusive full screen.'),
-    sw('liveTrail', 'Movement trail on the map', 'While you play a mission with the map shown (the overlay or the corner map), a line over it shows where you went in the last 10 seconds. Pantheon finds your place by looking at the map a few times a second; the pictures are read and thrown away at once, and the trail is kept only while this is on. Needs "Alerts over the game" and "Read the game\'s screen" on too.'),
+    sw('liveTrail', 'Movement trail on the map', 'While you play a mission with the map shown (the overlay or the minimap in the corner), a line over it shows where you went in the last 10 seconds. Pantheon finds your place by looking at the map about ten times a second; the pictures are read and thrown away at once, and the trail is kept only while this is on. Needs "Alerts over the game" and "Read the game\'s screen" on too.'),
     trailColour(),
     trailBand(),
     vendorPrices(),
-    sw('liveScreen', 'Read the game\'s screen', 'While Warframe runs, in front or behind other windows (its own window only, never the screen), Pantheon looks at a boss\'s health bar, the mission panel\'s numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.'));
+    sw('liveScreen', 'Read the game\'s screen', 'While Warframe runs, in front or behind other windows (its own window only, never the screen), Pantheon looks at a boss\'s health bar, the mission panel\'s numbers in a fissure the reactant counts and, at the ship\'s 1999 computer, which calendar day is open. Pictures are read and thrown away at once, never kept.'));
   return parts;
 }
 

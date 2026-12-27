@@ -9,7 +9,6 @@ let huginnPost = null;      // the post open now (its full record), or null for 
 let huginnFilter = { source: 'all', kind: 'all', q: '', leftOut: false };
 let huginnPoll = null;
 let huginnProblem = '';
-let huginnView = 'posts';     // 'posts' or 'releases' (the Latest list)
 let huginnRelease = null;     // the open release: { key, name, posts (full), read, mode: 'items' | 'sections' | 'numbers', q, open (item id), check (N-C) }
 let huginnIndex = null;       // names to look for (PantheonNews.nameIndex), built once the game data is read; false = no game data
 
@@ -579,7 +578,8 @@ function renderHuginnSettings(d) {
     i.addEventListener('change', () => save(k, Number(i.value)));
     return el('label', { class: 'field-small' }, i, ' ' + unit);
   };
-  const alerts = el('input', { type: 'checkbox', disabled: 'disabled' }); alerts.checked = !!o.alerts;
+  const alerts = el('input', { type: 'checkbox' }); alerts.checked = !!o.alerts;
+  alerts.addEventListener('change', () => save('newsAlerts', alerts.checked ? 'on' : 'off'));
   // (2026-12-14) The forum's feeds answer programs with Cloudflare's bot check since 2026-12-02: opt-in, they are
   // read through the player's own browser instead. The check, when it asks, shows in the Cephalon panel.
   const viaBrowser = el('input', { type: 'checkbox' }); viaBrowser.checked = !!o.browser;
@@ -591,7 +591,8 @@ function renderHuginnSettings(d) {
   // (Bug hunt 2026-12-17, BH-004) append() writes a null out as the word "null": what is not there is left out first.
   sec.append(...[
     el('p', {}, el('label', {}, on, ' Read Warframe news')),
-    el('p', { class: 'dim' }, el('label', {}, alerts, ' Alerts for new updates and hotfixes'), ' (coming later)'),
+    el('p', {}, el('label', {}, alerts, ' Alerts for new updates and hotfixes')),
+    el('p', { class: 'dim' }, 'Told once each, after Pantheon has read the notes, and never during a mission: a Windows notification and Pantheon\'s bell, and your phone when you ticked it for your alerts. Kairos\'s Alerts tab has those choices.'),
     el('p', {}, el('label', {}, viaBrowser, ' Read the forum through your browser')),
     el('p', { class: 'dim' }, 'The Warframe forum now answers programs with a bot check, so its update notes, Workshops and announcements can\'t be read the usual way. With this on, Pantheon opens your own browser (Chrome, Edge or another Chromium browser) out of sight a few times a day, reads the three forum feeds and closes it again. If the forum asks you to confirm you\'re human, Pantheon shows it in its side panel and waits for your click. It never clicks by itself.'),
     o.browser && d.status.browserFound === false ? el('p', { role: 'status' }, 'No supported browser was found on this PC (Chrome, Edge, Chromium, Brave, Vivaldi or Opera).') : null,
@@ -612,10 +613,8 @@ function renderHuginn() {
   if (huginnRelease) return parts.concat(renderHuginnRelease(huginnRelease));
   const N = PantheonNews, d = huginnData, now = Date.now();
   const posts = d.posts || [];
-  const viewBtn = (v, text) => el('button', { class: 'btn ' + (huginnView === v ? 'btn-secondary' : 'btn-quiet'), onclick: () => { huginnView = v; huginnRedraw(); } }, text);
   const rels = N.releases(posts);
-  parts.push(el('p', {}, viewBtn('posts', 'Posts'), ' ', viewBtn('releases', 'Updates (' + rels.length + ')')));
-  if (huginnView === 'releases') {
+  const updates = () => {
     const sec = el('section', { class: 'section' }, el('h2', {}, 'Updates'),
       el('p', { class: 'dim' }, 'Each update with its hotfixes. Open one to see what changed for you, item by item, or section by section.'));
     if (!rels.length) sec.append(el('p', { class: 'dim' }, 'No patch notes yet.'));
@@ -628,20 +627,18 @@ function renderHuginn() {
           r.hotfixes.length ? el('span', { class: 'world-task' }, r.hotfixes.length + ' hotfix' + PantheonFormat.word(r.hotfixes.length, '', 'es')) : null),
         el('div', { class: 'figure-note' }, new Date(r.from).toLocaleDateString(PantheonFormat.locale()) + (new Date(r.to).toDateString() !== new Date(r.from).toDateString() ? ' – ' + new Date(r.to).toLocaleDateString(PantheonFormat.locale()) : ''))))));
     }
-    parts.push(sec);
-    parts.push(renderHuginnStatus(d));
-    return parts;
-  }
+    return sec;
+  };
 
   // ---------- The list ----------
   const f = huginnFilter;
   const pick = (key, options) => {
-    const s = el('select', { 'aria-label': 'Show posts by ' + key });
+    const s = el('select', { class: 'field', 'aria-label': 'Show posts by ' + key });
     for (const [v, label] of options) { const o = el('option', { value: v }, label); if (f[key] === v) o.selected = true; s.append(o); }
     s.addEventListener('change', () => { f[key] = s.value; huginnRedraw(); });
     return s;
   };
-  const q = el('input', { type: 'search', placeholder: 'Words in the title', 'aria-label': 'Find posts by words in the title', value: f.q, style: 'width:14em' });
+  const q = el('input', { class: 'field', type: 'search', placeholder: 'Words in the title', 'aria-label': 'Find posts by words in the title', value: f.q });
   q.addEventListener('input', () => { f.q = q.value; const main = document.getElementById('main'); main.replaceChildren(...renderHuginn()); const again = main.querySelector('input[type=search]'); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); } });
   const left = el('input', { type: 'checkbox' }); left.checked = f.leftOut;
   left.addEventListener('change', () => { f.leftOut = left.checked; huginnRedraw(); });
@@ -649,7 +646,7 @@ function renderHuginn() {
   const shown = N.filterPosts(f.source === 'all' ? N.foldLinked(posts) : posts, f);
   const leftOutCount = posts.filter(p => p.relevant === false).length;
   const list = el('section', { class: 'section' }, el('h2', {}, 'Latest'),
-    el('p', {}, pick('source', [['all', 'Every source']].concat(Object.entries(N.SOURCES))), ' ', pick('kind', [['all', 'Every kind']].concat(Object.entries(N.KINDS))), ' ', q, ' ',
+    el('p', { class: 'post-filters' }, pick('source', [['all', 'Every source']].concat(Object.entries(N.SOURCES))), ' ', pick('kind', [['all', 'Every kind']].concat(Object.entries(N.KINDS))), ' ', q, ' ',
       el('label', {}, left, ' Show hidden posts (' + leftOutCount + ')')));
   if (!posts.length) list.append(el('p', { class: 'dim' }, 'No posts yet. Press Check now below to fetch them.'));
   else if (!shown.length) list.append(el('p', { class: 'dim' }, 'No post matches.'));
@@ -671,7 +668,7 @@ function renderHuginn() {
       }
       t.append(el('article', { class: 'post-card post-' + (MARK[p.kind] ? p.kind : 'other') + (p.relevant === false ? ' post-hidden' : '') },
         el('span', { class: 'post-mark', 'aria-hidden': 'true' }, MARK[p.kind] || '\u2022'),
-        el('div', { class: 'post-text' }, el('div', { class: 'post-title' }, titleLink),
+        el('div', { class: 'post-text' }, el('div', { class: 'post-title no-names' }, titleLink),
           el('div', { class: 'dim post-meta' }, N.label(p), ' \u00b7 ', el('span', { 'aria-description': formatLocal(p.publishedAt) }, N.relative(p.publishedAt, now)), ' \u00b7 ' + from),
           p.relevant === false && p.relevanceWhy ? el('div', { class: 'dim' }, 'Hidden: ' + p.relevanceWhy) : null),
         action ? el('div', { class: 'post-action' }, action) : null));
@@ -680,6 +677,7 @@ function renderHuginn() {
     if (shown.length > 300) list.append(el('p', { class: 'dim' }, '…and ' + (shown.length - 300) + ' older posts (narrow the list to see them).'));
   }
   parts.push(list);
+  parts.push(updates());
   parts.push(renderHuginnStatus(d));
   parts.push(renderHuginnSettings(d));
   parts.push(plainDetails('huginn.how', 'How we worked it out',
@@ -688,6 +686,7 @@ function renderHuginn() {
   // Plan 22 (s48): the list, the checks and the settings under sub-tabs.
   return typeof sectionsToTabs === 'function' ? sectionsToTabs('huginn', parts, [
     { id: 'latest', label: 'Latest', titles: ['Latest'] },
+    { id: 'updates', label: 'Updates', titles: ['Updates'], count: rels.length || null },
     { id: 'checks', label: 'Checks', titles: ['News checks'] },
     { id: 'settings', label: 'Settings', titles: ['Settings'] }]) : parts;
 }

@@ -56,16 +56,7 @@ namespace Pantheon
                 if (e == null)
                 {
                     string line = TakeTime(p, raw);
-                    string sample;
-                    if (p.Chat.IsMatch(line)) sample = "(a chat line: no sample is kept)";
-                    else
-                    {
-                        sample = line;
-                        if (p.Names != null) sample = p.Names.Replace(sample, "<name>");
-                        sample = p.Hex.Replace(sample, "<id>");
-                        sample = LongNumber.Replace(sample, "N");
-                    }
-                    if (sample.Length > p.SampleMax) sample = sample.Substring(0, p.SampleMax - 3) + "...";
+                    string sample = SampleOf(p, line);
                     e = cmp == null ? new Hashtable() : new Hashtable(cmp);
                     e["n"] = 0;
                     e["firstBuild"] = build; e["lastBuild"] = build; e["firstAt"] = now; e["lastAt"] = now;
@@ -79,6 +70,8 @@ namespace Pantheon
                     e["lastBuild"] = build; e["lastAt"] = now;
                     // A reader added since may know it now.
                     if (!True(e["known"]) && p.Known != null) e["known"] = p.Known.IsMatch(TakeTime(p, raw));
+                    // (2026-12-25) A sample dropped from an older file (Read-PantheonLineKinds) is made again.
+                    if ((e["sample"] as string ?? "").Length == 0) e["sample"] = SampleOf(p, TakeTime(p, raw));
                 }
                 seen[k] = true;
                 object c = e["n"];
@@ -87,6 +80,15 @@ namespace Pantheon
                 else e["n"] = Convert.ToDouble(c) + 1;
             }
             return new long[] { n, added };
+        }
+
+        // The line kept with a kind: names, ids and long numbers out, cut to its length; none of a chat line.
+        static string SampleOf(Patterns p, string line)
+        {
+            if (p.Chat.IsMatch(line)) return "(a chat line: no sample is kept)";
+            string sample = p.Names != null ? p.Names.Replace(line, "<name>") : line;
+            sample = LongNumber.Replace(p.Hex.Replace(sample, "<id>"), "N");
+            return sample.Length > p.SampleMax ? sample.Substring(0, p.SampleMax - 3) + "..." : sample;
         }
 
         static bool True(object o) { return o is bool ? (bool)o : o != null; }

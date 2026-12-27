@@ -98,18 +98,32 @@
   // beacons. Everything else (resources, non-Prime parts and blueprints) cannot be traded. Checked on 2026-12-20 against
   // the wiki's tradeable flags in app/data/wiki/shops.json (what shops sell).
   const PRIME_PART = /\b(Blueprint|Barrel|Receiver|Stock|Blade|Blades|Handle|Hilt|Neuroptics|Chassis|Systems|Link|Grip|String|Upper Limb|Lower Limb|Gauntlet|Ornament|Pouch|Stars|Head|Disc|Boot|Carapace|Cerebrum|Band|Buckle|Harness|Wings|Guard|Chain)$/;
+  // (2026-12-25) The few resources that can be traded, by name: the wiki's Category:Tradeable_Resources and Focus Lens
+  // pages, read 2026-12-25 [S]. It lists them one by one, so it wins over the shop flags. Every other resource (Orokin
+  // Cells, Kuva, Endo, Forma, Greater Lenses ...) cannot be traded. Fish: the wiki's Trading page names them and that
+  // category does not, so Pantheon leaves them out.
+  const TRADE_RESOURCES = new Set(('Abyssal Beacon|Baro Void-Signal|Cabochon Embolos|Corpus Void Key|Damaged Necramech Casing|Damaged Necramech Engine|Damaged Necramech Pod|Damaged Necramech Weapon Barrel|Damaged Necramech Weapon Pod|'
+    + 'Damaged Necramech Weapon Receiver|Damaged Necramech Weapon Stock|Enter Nihil\'s Oubliette|Esher Devar|Faceted Tiametrite|Goblite Tears|Heart Noctrul|Heart Nyth|Marquise Thyst|Marquise Veridos|Mutalist Alad V Assassinate Key|'
+    + 'Mutalist Alad V Nav Coordinate|Proof Fragment|Purged Dagonic|Purified Heciphron|Radian Sentirum|Radiant Zodian|Smooth Phasmin|Star Amarast|Star Crimzian|Stellated Necrathene|Tear Azurite|Trapezium Xenorhast').toLowerCase().split('|'));
+  const LENS = /^((Eidolon )?(Madurai|Vazarin|Naramon|Unairu|Zenurik) Lens|(Eidolon|Lua) Lens Blueprint|Ayatan (Amber|Cyan) Star)$/i;
+  // Mods that cannot be traded though their ids look like any other's: the Daily Tribute's primed ones, Amalgam mods and
+  // a few more. From the game's own flags in warframe-public-export-plus (ExportUpgrades, read 2026-12-25) [S].
+  const NO_TRADE_MOD = /^(Flawed\b.*|Amalgam .*|Primed (Fury|Shred|Sure Footed|Vigor|Charged Chamber)|Helminth Ferocity|Resilient Focus|Magnetic Might|Cannonade|Mentor's Legacy)$/;
   // flags (optional, the lead on 2026-12-20: "where an item is in shops.json, let the wiki's trade flag win"): the
   // shop table's flags by id (tradeFlags()); an id there is decided by its flag, the rule decides the rest.
   function tradable(id, name, flags) {
     const i = String(id || ''), n = String(name || '');
+    if (TRADE_RESOURCES.has(n.toLowerCase()) || LENS.test(n)) return true;
     if (flags && flags.has(plainOf(i))) return flags.get(plainOf(i));
     if (/\/Projections\//.test(i)) return true;
     if (/\/Focus\/\w*LensOstron$/.test(i)) return true;   // Eidolon lenses
     if (/\/Upgrades\/(Skins|Focus)\/|\/Antiques\/|\/Sets\/(Umbra|Sacrifice)\/|\/Randomized\/|\/TransmuteCores\/|\/Peculiars\//.test(i)) return false;
-    if (/\/Upgrades\//.test(i)) return !/^Flawed\b/.test(n);
+    if (/\/Upgrades\//.test(i)) return !NO_TRADE_MOD.test(n);
+    // A Warframe part cannot be traded once it is built; its blueprint can (the wiki's Trading page, 2026-12-25).
+    if (/\/WarframeRecipes\/\w+Component$/.test(i)) return false;
     if (/\/SongItems\//.test(i)) return /\bPrime\b/.test(n);   // Prime themes; Somachord songs cannot be traded
-    if (/\/Powersuits\/.*(Augment\w*Card|DisablePassiveMod)$|\/Weapons\/.*Augment$|\/MeleeTrees\/|\/Weapons\/Syndicates\/|\/FusionTreasures\/|\/PhotoboothTile|\/PhotoBooth\/|Precepts\/|\/InfestedMicroplanet\/Resources\/Mechs\/|\/Keys\/SyndicateCacheHunt/.test(i)) return true;
-    if (/^\/Lotus\/(Weapons|Types\/Sentinels)\//.test(i) && /\b(Wraith|Vandal|Prisma)\b/.test(n)) return true;
+    if (/\/Powersuits\/.*(Augment\w*Card|DisablePassiveMod)$|\/Weapons\/.*Augment$|\/MeleeTrees\/|\/Weapons\/Syndicates\/|\/FusionTreasures\/|\/PhotoboothTile|\/PhotoBooth\/|Precepts?\/|\/BeastWeapons\/Stances\/|\/InfestedMicroplanet\/Resources\/Mechs\/|\/Keys\/SyndicateCacheHunt/.test(i)) return true;
+    if (/\b(Wraith|Vandal|Prisma)\b/.test(n)) { const plan = / Blueprint$/.test(n); if (plan ? /\/Recipes\/Weapons\//.test(i) : /^\/Lotus\/(Weapons|Types\/Sentinels)\//.test(i)) return true; }
     return /\bPrime\b/.test(n) && !/^Forma\b/.test(n) && (/\/Recipes\//.test(i) || PRIME_PART.test(n));
   }
   // An id without its StoreItems part (codex.js keeps the id rules).

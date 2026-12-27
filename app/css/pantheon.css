@@ -235,7 +235,6 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
 .lo-pick-holds { list-style: none; margin: 0 0 8px; padding: 0; }
 .lo-pick-holds li { padding: 1px 0; }
 @media (max-width: 900px) { .lo-picker { grid-template-columns: 1fr; } .lo-pick-panel { border-left: 0; border-top: 1px solid var(--line); } }
-.lo-own-row { display: flex; align-items: center; gap: 8px; } .lo-own-row .lo-preset { flex: 1; }
 .lo-save-name { width: auto; min-width: 240px; }
 /* Plan 28 step 4 (s52): the Companion tab: its number cards, the ten slots, the slot's editor. */
 .comp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 10px 0; }
@@ -363,7 +362,7 @@ h3 { font-family: var(--display); }
 .status-wait::before { background: var(--wait); }
 .status-fail::before { background: var(--fail); }
 /* Buttons: four kinds only. */
-.btn { font: inherit; border-radius: var(--tab-radius); padding: 6px 14px; cursor: pointer; border: 1px solid var(--line); }
+.btn { font: inherit; background: var(--panel-2); color: var(--text); border-radius: var(--tab-radius); padding: 6px 14px; cursor: pointer; border: 1px solid var(--line); }
 .btn-main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 .btn-secondary { background: var(--panel-2); color: var(--text); }
 .btn-quiet { background: none; color: var(--accent); border-color: transparent; }
@@ -378,6 +377,8 @@ h3 { font-family: var(--display); }
 table.data { border-collapse: collapse; width: 100%; font-size: var(--fs-0); }
 table.data th, table.data td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.data th { color: var(--text-dim); font-weight: 600; }
+/* the Riven check's rolls (app/js/riven-check.js) */
+.rc-roll { display: inline-flex; align-items: center; gap: 8px; } .rc-bar { display: inline-block; width: 72px; height: 6px; background: var(--track); } .rc-bar > span { display: block; height: 100%; background: var(--accent); }
 .id { color: var(--text-dim); font-family: Consolas, monospace; font-size: var(--fs-0); overflow-wrap: anywhere; }
 .ok { color: var(--ok); } .bad { color: var(--fail); } .dim { color: var(--text-dim); }
 .progress { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; max-width: 420px; }
@@ -420,6 +421,11 @@ table.data .btn-quiet { padding: 0; text-align: left; }
 
 /* Hephaestus build editor */
 .field-small { width: auto; max-width: 180px; }
+/* Kairos, Your alerts: the tick boxes of one choice side by side, the picked things with their Remove. */
+.alert-ticks { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 12px; }
+.alert-picked, .alert-next { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; gap: 6px; }
+.alert-found { display: grid; justify-items: start; gap: 4px; margin: 4px 0 10px; }
+.alert-found:empty { display: none; }
 .forge-slots { display: grid; gap: 6px; }
 .forge-slot { display: grid; grid-template-columns: 5.5em minmax(160px, 320px) auto 1fr; gap: 8px; align-items: center; }
 .forge-modgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
@@ -567,8 +573,6 @@ ul.bench-trait-text { padding-left: 18px; }
 .dmg-True { -webkit-mask-image: url(/img/core/damage-true.png); mask-image: url(/img/core/damage-true.png); color: var(--dmg-True); }
 .dmg-chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .dmg-chip b { font-variant-numeric: tabular-nums; }
-.rank-stars { display: inline-flex; padding: 0 5px; vertical-align: middle; }
-.rank-star { width: 20px; height: 20px; margin: 0 -5px; }
 
 /* ---- Plan 22 step 2: shared building blocks (app/js/blocks.js, app/js/charts.js) ---- */
 /* Mod card. Drawn at the frame parts' own size (256 units wide: 372 tall open, 150 in a slot) and scaled by --mc-s. */
@@ -903,6 +907,7 @@ html[data-theme="wash"] { --ch-1: #eda100; --ch-2: #2a78d6; --ch-3: #1baf7a; --c
 .ch-spark { vertical-align: middle; }
 
 /* Plan 22 step 3: Mimir's search (filter tabs, picture results) and item pages. */
+.filter-tabs[hidden] { display: none; }
 .filter-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
 .filter-tab { background: var(--panel-2); color: var(--text-dim); border: 1px solid var(--line); border-radius: 14px; padding: 3px 11px; font: inherit; font-size: var(--fs-0); cursor: pointer; }
 .filter-tab:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
@@ -1037,6 +1042,9 @@ html[data-motion="reduced"] .shard-tau .shard-halo, html[data-motion="reduced"] 
 .need-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .need-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-solid); font-size: 0.92em; }
 .goal-hits { list-style: none; padding-left: 0; }
+.goal-wish .goal-hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); column-gap: 28px; }
+.goal-wish .goal-hits li { flex-wrap: nowrap; }
+.goal-wish .goal-hits .btn { margin-left: auto; flex-shrink: 0; }
 .goal-hits li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
 
 /* Muninn's arsenal as pictures (plan 22, s48). */
@@ -2458,12 +2466,81 @@ html[data-motion="reduced"] .gm-rc-ice { animation: none; }
 .share-preview { width: 100%; height: auto; max-width: 900px; border-radius: var(--radius); border: 1px solid var(--line); }
 .share-status:empty { display: none; }
 .friends-list { display: grid; gap: 8px; }
-/* (Piece 6) The relay moderator's queue (moderation.js): one card per report, its actions in a wrapping row. */
+/* Players' profile pictures (faces.js): their Warframe glyph in a circle, or the first letter of their name. The ring is
+   what they are doing now; a word beside it says so too. */
+.face { display: inline-grid; place-items: center; flex: none; overflow: hidden; width: 40px; height: 40px; border-radius: 50%; background: var(--panel); color: #fff; font-weight: 600; vertical-align: middle; }
+.face-s { width: 24px; height: 24px; font-size: 12px; }
+.face-l { width: 72px; height: 72px; font-size: 28px; }
+.face-line { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; } .face-line p { margin: 0; }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.face-is-mission { box-shadow: 0 0 0 3px var(--accent-hot); }
+.face-is-hub { box-shadow: 0 0 0 3px var(--text-dim); }
+.face-is-playing { box-shadow: 0 0 0 3px var(--wait); }
+.face-is-pantheon { box-shadow: 0 0 0 3px var(--line); }
+/* (Social step 4) Mitra's Feed tab (feed.js): who is playing in a row that wraps, then one column of posts. */
+.feed { max-width: 760px; }
+.feed-friends { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.feed-friend { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 10px 8px; text-align: center; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.finder-start { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.finder-start > .btn-main { flex: 1; min-width: 200px; }
+.finder-start > .share-status { flex-basis: 100%; }
+.finder { padding: 14px; border: 1px solid var(--line); border-top: 3px solid var(--ok); border-radius: var(--radius); background: var(--panel); }
+.finder h3 { margin: 12px 0 6px; }
+.finder-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
+.finder-clock { font-size: 22px; color: var(--accent-hot); font-variant-numeric: tabular-nums; }
+.finder-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0; }
+.finder-slot { display: grid; justify-items: center; align-content: start; gap: 4px; min-width: 0; padding: 10px 8px; text-align: center; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--radius); }
+.finder-free { align-content: center; min-height: 70px; border-style: dashed; color: var(--text-dim); }
+.finder-ok { color: var(--ok); }
+.finder-crack .field { width: 100%; max-width: 480px; margin-top: 10px; }
+.finder-crack ul { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.finder-lines { display: grid; gap: 6px; margin: 10px 0; }
+.finder-lines > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.finder-bar { position: fixed; z-index: 60; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 10px 14px; border: 1px solid var(--ok); border-radius: var(--radius); background: var(--panel); }
+.feed-text { width: 100%; max-width: none; resize: vertical; }
+.feed-compose { display: grid; gap: 8px; }
+.feed-send { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.feed-send > .dim:first-child { flex: 1; min-width: 180px; }
+.feed-pick[aria-pressed="true"] { border-color: var(--accent-hot); color: var(--accent-hot); }
+.feed-list { display: grid; gap: 10px; margin-top: 10px; }
+.feed-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.feed-squad { border-left: 3px solid var(--ok); }
+.feed-squad .friend-row .face { display: none; }
+.feed-squad .friend-row { padding: 6px 0 0; border: 0; background: none; }
+.feed-head { display: flex; align-items: center; gap: 10px; }
+.feed-pic-card { display: flex; align-items: center; gap: 14px; margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.feed-pic-card > div { flex: 1; min-width: 0; }
+.feed-loadout { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.feed-loadout > ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin: 8px 0; }
+.feed-loadout > ul > li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.feed-loadout > ul > li > div { flex: 1; min-width: 0; }
+.feed-chosen > .feed-loadout { width: 100%; box-sizing: border-box; }
+.feed-mods { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.feed-riven { margin: 10px 0; }
+.feed-chosen { display: grid; justify-items: start; }
+.feed-chosen > .feed-pic-card { width: 100%; box-sizing: border-box; }
+.feed-hits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+/* (2026-12-25) Mitra's Trade tab (trade-link.js, trade-board.js): my trade list, matches with a linked friend, the board. */
+.field.trade-max { width: 84px; min-width: 0; }
+table.trade-table td { vertical-align: middle; } .trade-table .chip-row { flex-wrap: nowrap; gap: 4px; margin: 0; }
+.trade-keeps { display: grid; gap: 6px; } .trade-keeps label { display: flex; align-items: center; gap: 8px; }
+.trade-save { position: sticky; bottom: 0; padding: 8px 0; background: var(--panel-solid); box-shadow: 0 24px 0 var(--panel-solid); }
+.trade-rows { display: grid; gap: 2px; }
+.trade-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; overflow-wrap: anywhere; } .trade-row > :nth-child(2) { flex: 1; min-width: 0; } .trade-row > .pic { flex: none; }
+.trade-give, .trade-match { color: var(--ok); }
+.trade-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 24px; margin: 10px 0; } .trade-side h4 { margin: 0 0 4px; }
+.feed-thread { display: grid; justify-items: start; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.feed-thread > * { max-width: 100%; }
+.feed-thread > .feed-text, .feed-thread > .feed-send, .feed-comments { width: 100%; }
+.feed-count { padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+.feed-count-mine { border-color: var(--accent-hot); color: var(--accent-hot); }
+.feed-comments { display: grid; gap: 10px; }
+.feed-comment { padding-left: 10px; border-left: 2px solid var(--line); overflow-wrap: anywhere; }
+.feed-by { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.feed-comment .feed-words { margin: 4px 0; }
+.feed-words { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Settings, Relay moderation (moderation.js): the relay's tilesets. */
 .mod-list { display: grid; gap: 12px; }
-.mod-report { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 10px 12px; }
-.mod-report h3 { margin: 0 0 6px; font-size: 1rem; }
-.mod-report p { margin: 4px 0; }
-.mod-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .friend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .friend-row .dim { flex: 1; min-width: 200px; }
 .friend-name { margin: 0; flex: 1; }
@@ -2701,3 +2778,33 @@ html[data-motion="reduced"] .desk-toast { animation: none; }
   .desk-task span:last-child { display: none; }
   .desk-task { flex: none; }
 }
+
+/* ---------- The sidebar (2026-12-26): every page in sight, one click away, in the Pages layout ---------- */
+html:not([data-layout="desktop"]) body { grid-template-columns: 196px minmax(0, 1fr); }
+html:not([data-layout="desktop"]) :is(.topbar, .status-strip) { grid-column: 1 / -1; }
+html[data-layout="desktop"] .rail { display: none; }
+.rail { position: sticky; top: 57px; z-index: 2; align-self: start; height: calc(100vh - 57px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 8px 20px; background: var(--bar); border-right: 1px solid var(--line); scrollbar-width: thin; }
+.rail-group { display: grid; margin-top: 9px; }
+.rail-name { padding: 0 10px 3px; font-size: var(--fs-0); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.rail-item { display: block; width: 100%; padding: 3px 10px; border: 0; border-left: 3px solid transparent; border-radius: var(--tab-radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rail-item:hover { background: var(--tab-on); }
+.rail-item[aria-current="page"] { background: var(--tab-on); border-left-color: var(--accent-hot); color: var(--accent-hot); font-weight: 600; }
+.rail-item:focus-visible { outline: 2px solid var(--accent-hot); outline-offset: -2px; }
+/* A narrow window: the sidebar goes, and "All pages" holds every page as before. */
+@media (max-width: 900px) { html:not([data-layout="desktop"]) body { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } }
+@media (min-width: 901px) { html:not([data-layout="desktop"]) .main { max-width: 1280px; } }
+/* The build bench reaches past the page's column to the window's edges; beside the sidebar it would lie under it. */
+@media (min-width: 901px) { html:not([data-layout="desktop"]) .bench { width: 100%; margin-left: 0; } }
+.page-myth { margin-left: 4px; font-family: var(--font); font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--text-dim); }
+/* A fact that is a list (what a mission gave) takes the whole row; short facts share one. */
+.figure-wide { grid-column: 1 / -1; }
+.ebisu-notice { display: flex; flex-direction: row-reverse; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.ebisu-notice > details { flex: 1; min-width: 0; }
+.you-part:has(.you-lists) { grid-column: 1 / -1; }
+.you-lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 0 28px; }
+/* The search box of the header: a button that opens "Go to". In a narrow window it is "All pages". */
+.menu-button kbd { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: var(--fs-0); }
+.menu-all { display: none; }
+@media (min-width: 901px) { .topbar .menu-button { display: flex; align-items: center; gap: 12px; width: min(380px, 32vw); margin-left: 24px; color: var(--text-dim); } .topbar .menu-find { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } }
+@media (max-width: 900px) { .menu-find, .menu-button kbd { display: none; } .menu-all { display: inline; } .topbar .menu-button { order: -1; } }

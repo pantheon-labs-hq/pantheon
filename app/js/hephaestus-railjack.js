@@ -59,7 +59,7 @@ function railjackForgeClear() { railjackForge.build = PantheonPlexus.empty(); ra
 
 function renderRailjackForge() {
   const S = railjackForge, P = typeof PantheonPlexus !== 'undefined' ? PantheonPlexus : null;
-  const wrap = kids => { S.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, 'Railjack: the Plexus'), ...kids.filter(Boolean)); return S.wrap; };
+  const wrap = kids => { S.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, 'Railjack'), ...kids.filter(Boolean)); return S.wrap; };
   const all = P ? railjackMods() : [];
   if (!P || !all.length) return wrap([el('p', { class: 'dim' }, 'The game data lists no Railjack mods.')]);
   if (!S.build) S.build = railjackForgeLoad();
@@ -86,6 +86,7 @@ function renderRailjackForge() {
   parts.push(el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, fitted + ' of 15 slots filled' + (S.fromAccount ? ', as your Plexus has them (from your account).' : '.')),
     ownPlexus && !S.fromAccount ? el('button', { class: 'btn btn-quiet', type: 'button', 'data-plexus-own': '', onclick: () => { S.build = P.fromAccount(account.summary.railjack.plexus, all); S.open = null; railjackForgeKeep(); railjackForgeRedraw(); } }, 'Put in your Plexus') : null,
     typeof clearSelection === 'function' ? clearSelection('heph-railjack') : null));
+  const head = parts.splice(0);   // stays over both pages
   const put = (gid, i, v) => { S.build[gid] = S.build[gid].map((s, j) => (j === i ? v : s)); if (!v) S.open = null; railjackForgeKeep(); railjackForgeRedraw(); };
   // Drag and drop as on the other benches (s57, the game's upgrade screen): a mod from the tray under the Plexus onto a
   // slot of its own group, between slots of one group to move or swap, back onto the tray to come off. A click on a slot
@@ -159,12 +160,15 @@ function renderRailjackForge() {
     parts.push(plainDetails('railjack.lines', 'Every mod in its own words (' + r.lines.length + PantheonFormat.word(r.lines.length, ' line)', ' lines)'), el('ul', { class: 'lo-extra' }, ...r.lines.map(l => el('li', {}, el('b', {}, l.mod + ': '), l.text)))));
     parts.push(el('p', { class: 'dim' }, 'The mods take ' + r.drain + ' capacity before slot polarities' + (r.auraGives ? ', and the aura gives ' + r.auraGives + ' back (twice that on a matching slot)' : '') + '. Pantheon does not know your Plexus\'s polarities, so it does not say whether they fit.'));
   } else parts.push(el('p', { class: 'dim' }, 'Drag a mod from the tray onto a slot of its kind, or click a slot to choose a mod for it.'));
-  try { const shipBox = railjackShipSection(fitted ? r.lines.filter(l => l.group === 'integrated' || l.group === 'aura').map(l => l.text) : []); if (shipBox) parts.push(shipBox); } catch (e) { parts.push(el('p', { class: 'dim' }, 'The ship\'s numbers could not be worked out (' + ((e && e.message) || e) + ').')); }
-  parts.push(plainDetails('railjack.how', 'How we worked it out',
+  let ship = null;
+  try { const shipBox = railjackShipSection(fitted ? r.lines.filter(l => l.group === 'integrated' || l.group === 'aura').map(l => l.text) : []); if (shipBox) ship = shipBox; } catch (e) { ship = el('p', { class: 'dim' }, 'The ship\'s numbers could not be worked out (' + ((e && e.message) || e) + ').'); }
+  const how = plainDetails('railjack.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'The mods are the game\'s own list of Railjack mods. A Battle mod goes in a Battle slot, a Tactical mod in a Tactical slot, a mod named "... Matrix" in the aura slot and the rest in the Integrated slots. The number of slots (one, eight, three, three) is the game\'s layout as the WARFRAME Wiki describes it; it is not in the game data.'),
     el('p', { class: 'dim' }, 'The cards add up lines of the same wording ("+N% Turret Damage") across the Integrated mods and the aura. Lines worded otherwise, and every Battle and Tactical mod, stay in their own words.'),
-    el('p', { class: 'dim' }, 'Your Railjack (under the Plexus) adds the ship\'s own parts and guns from the WARFRAME Wiki\'s tables, with your account\'s rolls. The reactor gives the Battle mods their strength, duration and range; the Gunnery Intrinsic changes the turrets\' heat. Not here: crew, the other Intrinsics, the Mk III parts\' unique traits (in words on the wiki), status effects in the guns\' numbers. Mímir\'s ability view works out the Battle abilities with your reactor. The Plexus build and the ship\'s picks are kept with your saved builds.')));
-  return wrap(parts);
+    el('p', { class: 'dim' }, 'Your Railjack (its own page) adds the ship\'s own parts and guns from the WARFRAME Wiki\'s tables, with your account\'s rolls. The reactor gives the Battle mods their strength, duration and range; the Gunnery Intrinsic changes the turrets\' heat. Not here: crew, the other Intrinsics, the Mk III parts\' unique traits (in words on the wiki), status effects in the guns\' numbers. Mímir\'s ability view works out the Battle abilities with your reactor. The Plexus build and the ship\'s picks are kept with your saved builds.'));
+  // (2026-12-25, asked: "each section should be a separate page") The Plexus and the ship each on a page.
+  if (!ship) return wrap([...head, ...parts, how]);
+  return wrap([...head, subTabs('hephaestus.railjack', [{ id: 'plexus', label: 'Plexus', draw: () => parts }, { id: 'ship', label: 'Your Railjack', draw: () => [ship] }]), how]);
 }
 // ---- (s57) The ship itself: its parts and guns -----------------------------------------------------------------------
 // Each part and gun seat starts as your ship has it (the account: the fitted parts with their rolls, the guns in their

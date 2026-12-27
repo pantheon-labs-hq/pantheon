@@ -199,7 +199,7 @@ function kairosActInfo(path) {
 }
 function kairosNightwave(world, now) {
   const nw = typeof account !== 'undefined' && account ? account.nightwave : null;
-  return PantheonKairos.nightwaveActs(world, nw, now, kairosActInfo);
+  return PantheonKairos.nightwaveActs(world, nw, now, kairosActInfo, typeof accountBaseline !== 'undefined' && accountBaseline && accountBaseline.eelogSince ? accountBaseline.eelogSince.acts : null);
 }
 // One line under the checklist: where the game ticks come from and how fresh they are.
 function kairosGameLine(now) {
@@ -236,16 +236,6 @@ function kairosAdapters(tiers) {
 }
 function kairosFound(world, now) {
   return world ? PantheonKairos.alerts(world, kairosWanted(), now, { nodeName: kairosNode, itemName: kairosItemName, relicRewards: kairosRelicRewards }) : [];
-}
-// The Home page's card: what is left today and this week, and how many things in the world serve a goal.
-function kairosHomeCard() {
-  const again = () => { if (typeof current !== 'undefined' && current === 'home' && typeof show === 'function') show('home'); };
-  if (kairosState === null) { loadKairosState().then(again); return { value: 'Checking', note: '' }; }
-  if (kairosWorld === null) loadKairosWorld().then(again);
-  if (typeof ganeshaGoals !== 'undefined' && ganeshaGoals === null && typeof loadGaneshaGoals === 'function') loadGaneshaGoals().then(again);
-  const now = Date.now(), world = kairosWorld ? kairosWorld.world : null;
-  const list = PantheonKairos.checklist(kairosState, now, world, kairosNightwave(world, now), kairosGame(world, now)), found = kairosFound(world, now).length;
-  return { value: list.left.day + ' to do today', note: list.left.week + ' this week · daily reset ' + kairosIn(list.ends.day, now) + (found ? ' · ' + found + PantheonFormat.word(found, ' thing', ' things') + ' in the world for your goals' : '') + ' · see Kairos' };
 }
 // Phone alerts (opt-in) are sent by the helper alone (R143): every few minutes, with the page open or closed, by the
 // same rules (app/js/engine/watch.js). /api/kairos/watch says how its last round went.
@@ -412,6 +402,9 @@ function renderKairos() {
 
   // ---------- Shops this rotation (plan 33 step 4: S&V's rotation alerts, from Ebisu's shop tables) ----------
   if (typeof ebisuRotationSection === 'function') { const shopsNow = ebisuRotationSection(kairosRedraw); if (shopsNow) parts.push(shopsNow); }
+
+  // ---------- Your alerts: picked Arbitrations, Steel Path rotations and vendor items (app/js/alerts.js) ----------
+  if (typeof alertsSection === 'function') parts.push(alertsSection(kairosRedraw));
 
   // ---------- Phone alerts ----------
   const phone = (kairosState && kairosState.phone) || { on: false, topic: '' };
@@ -592,7 +585,7 @@ function renderKairos() {
       for (const w of u.watching) sec.append(el('p', {}, el('b', {}, 'Huginn is watching: '), PantheonNews.windowText(w, now) + '.'));
       const open = id => el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { show('huginn'); huginnOpen(id); } }, 'Read');
       if (u.items.length) sec.append(el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'What'), el('th', {}, ''), el('th', {}, '')),
-        ...u.items.map(i => el('tr', {}, el('td', {}, (i.kind === 'announced' && !i.hasTime ? new Date(i.at).toLocaleDateString(PantheonFormat.locale(), { weekday: 'short', day: 'numeric', month: 'short' }) + ' (day only)' : kairosWhen(i.at)) + ' · ' + kairosIn(i.at, now)),
+        ...u.items.map(i => el('tr', {}, el('td', {}, (i.kind === 'announced' && !i.hasTime ? new Date(i.at).toLocaleDateString(PantheonFormat.locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ' (day only)' : kairosWhen(i.at)) + ' · ' + kairosIn(i.at, now)),
           el('td', {}, i.name), el('td', {}, i.detail + (i.also ? ' (also in ' + i.also + PantheonFormat.word(i.also, ' other post)', ' other posts)') : '')), el('td', {}, i.post ? open(i.post) : ''))))));
       else sec.append(el('p', { class: 'dim' }, huginnData.status && huginnData.status.options && !huginnData.status.options.enabled ? 'News reading is off. Switch it on in Huginn\'s settings.' : 'No dates in the next 30 days in the news.'));
       how.push(el('p', { class: 'dim' }, 'From the news: the posts Huginn keeps. Dates and times DE writes in announcements, Workshops and update notes, the start and end of in-game news items, and the times Huginn checks the news closely. Posts you hid in Huginn are not used. Dates without a time are shown as the day only.'));
@@ -610,10 +603,11 @@ function renderKairos() {
   // Plan 22 (s48): the page's sections under five sub-tabs (the open one is remembered); what is above them (the
   // title and the notices) stays above.
   if (typeof subTabs === 'function') {
-    const TAB = { 'Next': 'now', 'For your goals': 'now', 'In progress': 'now', 'Checklist': 'checklist', 'Your week': 'week', 'Clocks': 'week', 'This week in the world': 'week', 'Coming up': 'ahead', 'Spiral Forecast': 'spiral', 'From the news': 'ahead', 'Phone alerts': 'alerts', '1999 calendar': 'calendar', 'Guided path': 'path' };
+    const TAB = { 'Next': 'now', 'Shops this rotation': 'now', 'Duviri\'s Cave': 'spiral', 'For your goals': 'now', 'In progress': 'now', 'Checklist': 'checklist', 'Your week': 'week', 'Clocks': 'week', 'This week in the world': 'week', 'Coming up': 'ahead', 'Spiral Forecast': 'spiral', 'From the news': 'ahead', 'Your alerts': 'alerts', 'Phone alerts': 'alerts', '1999 calendar': 'calendar', 'Guided path': 'path' };
     const head = [], groups = { now: [], checklist: [], week: [], ahead: [], calendar: [], spiral: [], alerts: [], path: [] };
     for (const p of parts) {
       if (p && p.lazyTab) { groups[p.lazyTab].push(p); continue; }
+      if (p && p.classList && p.classList.contains('today-hero')) { groups.now.push(p); continue; }   // the countdowns head the Now tab
       const h = p && p.tagName === 'SECTION' ? p.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) groups[g].push(p); else head.push(p);
     }
     // (bug hunt 6) a stand-in is built once for this draw of Kairos: clicking back to its sub-tab built the Spiral
@@ -634,7 +628,7 @@ function renderKairos() {
       { id: 'calendar', label: '1999 calendar', draw: or('calendar', 'The 1999 calendar needs live game info.') },
       { id: 'path', label: 'Guided path', draw: or('path', 'The unlock table could not be read.') },
       { id: 'spiral', label: 'Spiral Forecast', draw: or('spiral', 'The Spiral Forecast needs your account (an AlecaFrame copy) and the game data.') },
-      { id: 'alerts', label: 'Phone alerts', draw: or('alerts', 'Phone alerts are being read.') }]));
+      { id: 'alerts', label: 'Alerts', draw: or('alerts', 'Your alerts are being read.') }]));
     parts.length = 0;
     parts.push(...head);
   } else for (let i = 0; i < parts.length; i++) if (parts[i] && parts[i].lazyTab) parts[i] = parts[i].build();   // no sub-tabs: built here

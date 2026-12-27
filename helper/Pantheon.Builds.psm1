@@ -6,12 +6,57 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
+# (after 0.1.92, safe files) Read-PantheonFileSteady and Write-PantheonJsonFile (not -Force: whoever loaded it keeps it)
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')
 
 # (normalise, 2026-12-19) The fixed game words (Focus schools, Valence elements) come from the shared vocabulary
 # (app/data/vocab.json), the file the page's engine copies; this module keeps no list of its own.
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Vocab.psm1')
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+# ---- (after 0.1.92, safe files) The player's own files here (builds, Warframe and gear builds, benches, loadouts,
+# checks, samples) are read-change-save. They were written by copying the file to .prev, then Move-Item -Force, which
+# removes it and then moves (a reader in between found none, a stop in between left none), and a file another program
+# held was read from its older .prev, which the next save then wrote over: the newest build lost without a word. Now:
+#  - read through the moment of a move (Read-PantheonFileSteady); a file there but refused past its tries is marked
+#    ($script:BuildsRefused, by its name) and its .prev given to the page as before;
+#  - a save of a file whose last reading was refused is refused in plain words ($script:BuildsHeldText, answered 503
+#    by the helper), so a refused read is never the base of a save; the next reading that works clears the mark;
+#  - written by Write-PantheonJsonFile: in one step, the old file kept as .prev, tried again for a moment while held.
+$script:BuildsRefused = @{}
+$script:BuildsHeldText = 'PantheonFileHeld: Your saved builds could not be saved just now: another program has the file open. Nothing was changed; try again in a moment.'
+
+function Read-PantheonBuildsText {
+    # One candidate's text ($null: not there, or refused). -Main: the file itself (its .prev is not marked).
+    param([string]$Path, [string]$Main)
+    $leaf = Split-Path -Leaf $Main
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $Path }
+    catch {
+        # (Iris's reading of d741594e) a moment's hold (32, 33) or a file that cannot be read for good: told apart
+        $ex = $_.Exception.GetBaseException()
+        if ($Path -eq $Main) { $script:BuildsRefused[$leaf] = $(if ($ex -is [System.IO.IOException] -and (($ex.HResult -band 0xFFFF) -in 32, 33)) { 'held' } else { [string]$ex.GetType().Name }) }   # the kind only: a message names the Windows user's folder
+        return $null
+    }
+    if ($Path -eq $Main) { [void]$script:BuildsRefused.Remove($leaf) }
+    return $text
+}
+
+function Write-PantheonBuildsFile {
+    # Refused (throws $script:BuildsHeldText, nothing written) when the last reading of the file was refused, or while
+    # another program holds it past the write's tries.
+    param([string]$Path, [string]$Json)
+    $why = $(if ($script:BuildsRefused.ContainsKey((Split-Path -Leaf $Path))) { [string]$script:BuildsRefused[(Split-Path -Leaf $Path)] } else { '' })
+    if ($why -eq 'held') { throw $script:BuildsHeldText }
+    if ($why) { throw ('PantheonFileHeld: Your saved builds could not be saved: their file could not be read (' + $why + '). Nothing was changed.') }
+    try { Write-PantheonJsonFile -Path $Path -Json $Json }
+    catch {
+        $ex = $_.Exception.GetBaseException()
+        if ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException]) { throw $script:BuildsHeldText }
+        throw
+    }
+}
 $script:MaxBuilds = 500
 # (normalise step 6, 2026-12-19) The limits are the one build schema's (app/data/build-schema.json), which the page's
 # engine/build-schema.js reads too: slots, ranks, a riven's, counts and lengths.
@@ -49,9 +94,10 @@ function Get-PantheonBuilds {
     param($Settings)
     $path = Get-PantheonBuildsPath -Settings $Settings
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             # (s54) A file of version 1 was written when Steel Path added 100 levels to the level set. The level is
             # now the one the game shows, so such a build's level is raised by that 100: it is measured against the
             # same enemy as before. The file is written as version 2 the next time a build is saved.
@@ -188,7 +234,8 @@ function ConvertTo-PantheonBuild {
         $cleanRiven = [ordered]@{ rank = [int]$rRank; stats = $cleanStats; polarity = $rPol }
     }
     # Warframe arcanes: two slots, each { id, rank, active } or nothing. residual (optional): for Theorem Demulcent,
-    # the element of the Residual arcane whose zone is meant (Heat, Cold, Electricity or Toxin).
+    # the element of the Residual arcane whose zone is meant (Heat, Cold, Electricity or Toxin); for Arcane Thermodynamic,
+    # Heat or Cold when only that half is counted.
     $frameIn = @(Get-PantheonProperty $Value 'frameArcanes')
     if ($frameIn.Count -gt [int]$script:SchemaLimits.frameArcanes) { return (& $fail 'At most 2 Warframe arcanes') }
     $cleanFrame = @($null, $null)
@@ -256,6 +303,9 @@ function ConvertTo-PantheonBuild {
     $types = Get-PantheonProperty $cond 'statusTypes'; if ($null -eq $types) { $types = 0 }
     $arcStacks = Get-PantheonProperty $cond 'arcaneStacks'; if ($null -eq $arcStacks) { $arcStacks = 0 }
     if (-not (Test-PantheonNumber $stacks 0 99) -or -not (Test-PantheonNumber $types 0 99) -or -not (Test-PantheonNumber $arcStacks 0 99)) { return (& $fail 'Conditions are 0 to 99') }
+    # Tau stacks something else keeps on the enemy (0 to 10; missing = 0).
+    $tau = Get-PantheonProperty $cond 'tauStacks'; if ($null -eq $tau) { $tau = 0 }
+    if (-not (Test-PantheonNumber $tau 0 10)) { return (& $fail 'Tau stacks are 0 to 10') }
     # Which triggered mod effects are counted: aiming, a weak point hit, every other trigger (true or false; missing = false).
     $flags = [ordered]@{}
     foreach ($fl in 'aiming', 'weakPoint', 'triggered') { $fv = Get-PantheonProperty $cond $fl; if ($null -ne $fv -and $fv -isnot [bool]) { return (& $fail 'Condition switches are true or false') }; $flags[$fl] = [bool]$fv }
@@ -282,7 +332,7 @@ function ConvertTo-PantheonBuild {
         exilus = $extra['exilus']; arcane = $extra['arcane']; arcane2 = $extra['arcane2']; stance = $extra['stance']; aura = $extra['aura']; aura2 = $extra['aura2']; twoAuras = [bool]$twoAuras; use = $cleanUse
         polarities = [ordered]@{ mods = $polMods; exilus = $polExtra['exilus']; stance = $polExtra['stance'] }
         framePassive = $framePassive; framePassiveActive = [int]$framePassiveActive; frameArcanes = $cleanFrame; perks = $cleanPerks; shards = $cleanWShards; riven = $cleanRiven
-        conditions = [ordered]@{ galvanizedStacks = [int]$stacks; statusTypes = [int]$types; arcaneStacks = [int]$arcStacks; comboMultiplier = [int]$combo; setPieces = $cleanPieces; aiming = $flags.aiming; weakPoint = $flags.weakPoint; triggered = $flags.triggered; weakPointShare = [double]$wpShare; weakPointMultiplier = [double]$wpMult; weakPointHead = [bool]$wpHead }
+        conditions = [ordered]@{ galvanizedStacks = [int]$stacks; statusTypes = [int]$types; arcaneStacks = [int]$arcStacks; tauStacks = [int]$tau; comboMultiplier = [int]$combo; setPieces = $cleanPieces; aiming = $flags.aiming; weakPoint = $flags.weakPoint; triggered = $flags.triggered; weakPointShare = [double]$wpShare; weakPointMultiplier = [double]$wpMult; weakPointHead = [bool]$wpHead }
         target = [ordered]@{ name = $tName; level = [int]$level; steelPath = [bool]$sp; strip = [int]$strip }
         notes = $notes; savedAt = [long]$savedAt
     }
@@ -293,10 +343,7 @@ function Save-PantheonBuildList {
     $path = Get-PantheonBuildsPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 2; builds = @($Builds) }) -Depth 8
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Write-PantheonBuildsFile -Path $path -Json $json
 }
 
 function Save-PantheonBuild {
@@ -500,9 +547,10 @@ function Get-PantheonFrameBuilds {
     param($Settings)
     $path = Get-PantheonFrameBuildsPath -Settings $Settings
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             $list = @()
             foreach ($b in @($data.builds)) { $clean = ConvertTo-PantheonFrameBuild -Value $b; if ($clean) { $list += $clean } }
             return @($list | Sort-Object -Property @{ Expression = { $_.savedAt }; Descending = $true })
@@ -516,10 +564,7 @@ function Save-PantheonFrameBuildList {
     $path = Get-PantheonFrameBuildsPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; builds = @($Builds) }) -Depth 10
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Write-PantheonBuildsFile -Path $path -Json $json
 }
 
 function Save-PantheonFrameBuild {
@@ -644,9 +689,10 @@ function Get-PantheonGearBuilds {
     param($Settings)
     $path = Get-PantheonGearBuildsPath -Settings $Settings
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             $list = @()
             foreach ($b in @($data.builds)) { $clean = ConvertTo-PantheonGearBuild -Value $b; if ($clean) { $list += $clean } }
             return @($list | Sort-Object -Property @{ Expression = { $_.savedAt }; Descending = $true })
@@ -660,10 +706,7 @@ function Save-PantheonGearBuildList {
     $path = Get-PantheonGearBuildsPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; builds = @($Builds) }) -Depth 10
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Write-PantheonBuildsFile -Path $path -Json $json
 }
 
 function Save-PantheonGearBuild {
@@ -841,9 +884,10 @@ function Get-PantheonBenches {
     param($Settings)
     $path = Get-PantheonBenchesPath -Settings $Settings -Read
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             $out = [ordered]@{ operator = $null; railjack = $null; focus = $null }
             foreach ($b in 'operator', 'railjack', 'focus') {
                 $given = Get-PantheonProperty $data $b
@@ -866,10 +910,7 @@ function Save-PantheonBench {
     $folder = Split-Path $path
     if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; savedAt = $NowMs; operator = $all.operator; railjack = $all.railjack; focus = $all.focus }) -Depth 10
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Write-PantheonBuildsFile -Path $path -Json $json
     return [ordered]@{ ok = $true; bench = $clean }
 }
 
@@ -917,9 +958,10 @@ function Get-PantheonLoadouts {
     param($Settings)
     $path = Get-PantheonLoadoutsPath -Settings $Settings
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             $list = @()
             foreach ($b in @($data.loadouts)) { $clean = ConvertTo-PantheonLoadout -Value $b; if ($clean) { $list += $clean } }
             return @($list | Sort-Object -Property @{ Expression = { $_.savedAt }; Descending = $true })
@@ -933,10 +975,7 @@ function Save-PantheonLoadoutList {
     $path = Get-PantheonLoadoutsPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; loadouts = @($Loadouts) }) -Depth 10
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Write-PantheonBuildsFile -Path $path -Json $json
 }
 
 function Save-PantheonLoadout {
@@ -1035,9 +1074,10 @@ function Get-PantheonChecks {
     param($Settings)
     $path = Get-PantheonChecksPath -Settings $Settings
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             $list = @()
             foreach ($c in @($data.checks)) { $clean = ConvertTo-PantheonCheck -Value $c; if ($clean) { $list += $clean } }
             return @($list | Sort-Object -Property @{ Expression = { $_.at }; Descending = $true })
@@ -1051,10 +1091,7 @@ function Save-PantheonCheckList {
     $path = Get-PantheonChecksPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; checks = @($Checks) }) -Depth 10
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Write-PantheonBuildsFile -Path $path -Json $json
 }
 
 function Save-PantheonCheck {
@@ -1137,13 +1174,18 @@ function Get-PantheonSamples {
     $path = Get-PantheonSamplesPath -Settings $Settings
     $stamp = $path + '|' + (Get-PantheonSampleStamp -Path $path)
     if ($script:SampleCache -and $script:SampleCache.stamp -eq $stamp) { return @($script:SampleCache.list) }
+    # The kept list is of another version of the file: let go, so Get-PantheonSamplesJson never answers with its text
+    # (nor writes this reading's text into it) when what is read now is not kept.
+    $script:SampleCache = $null
     foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $text = Read-PantheonBuildsText -Path $candidate -Main $path
+        if ($null -eq $text) { continue }
         try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
+            $data = $text | ConvertFrom-Json
             $list = New-Object System.Collections.ArrayList
             foreach ($s in @($data.samples)) { $clean = ConvertTo-PantheonSample -Value $s; if ($clean) { [void]$list.Add($clean) } }
-            $script:SampleCache = @{ stamp = $stamp; list = @($list); json = $null }
+            # (after 0.1.92) a .prev given for a refused file is not kept for the file's stamp: read again next time
+            if (-not $script:BuildsRefused.ContainsKey((Split-Path -Leaf $path))) { $script:SampleCache = @{ stamp = $stamp; list = @($list); json = $null } }
             return @($list)
         } catch { continue }
     }
@@ -1165,10 +1207,10 @@ function Save-PantheonSampleList {
     $path = Get-PantheonSamplesPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; samples = @($Samples) }) -Depth 10 -Compress
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    # Let go before the write: a grade is set on the kept list's own entries, so a refused write ("Nothing was changed")
+    # would leave the unsaved grade in the kept list, shown and then saved with the next change.
+    $script:SampleCache = $null
+    Write-PantheonBuildsFile -Path $path -Json $json
     $script:SampleCache = @{ stamp = $path + '|' + (Get-PantheonSampleStamp -Path $path); list = @($Samples); json = $null }
 }
 

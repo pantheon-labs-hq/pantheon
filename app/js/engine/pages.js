@@ -1,4 +1,4 @@
-// Pantheon engine: the list of pages, how they are grouped in the "All pages" panel, and the "Go to" search over
+// Pantheon engine: the list of pages, how they are grouped in the sidebar and the "Go to" panel, and the "Go to" search over
 // them. Pure functions; the page shell (main.js) draws from this.
 // Each page: id, menu (the button's label: what the page is for, s57), name (its own name, the page's title), job (a few plain words: what the page is for, shown under the name in the top
 // row and in the browser tab), does (a plain line for the panel), row (it sits in the top row), words (more words a
@@ -7,41 +7,35 @@
 
 (function (global) {
   const GROUPS = [
+    { id: 'play', name: 'Play', pages: [
+      { id: 'kairos', menu: 'World', name: 'Kairos', job: 'What is on', does: 'What is on in the game now', row: true, words: 'timing today fissures sortie invasions alerts baro cycles events nightwave dark refractory archimedea helminth invigorations' },
+      { id: 'heimdall', menu: 'Live', name: 'Heimdall', job: 'Live mission', does: 'The mission you are playing, live', words: 'live now companion squad objective boss black rain fissure relic second screen watch' },
+      { id: 'lachesis', menu: 'Missions', name: 'Lachesis', job: 'Your missions', does: 'Your missions', row: true, words: 'fortune missions log rewards history last mission' },
+      { id: 'janus', menu: 'Your stats', name: 'Janus', job: 'Your stats', does: 'Your week, month, year and all time, your year in review, and what changed', words: 'stats week month year all time recap year in review replay wrapped hours played norns timeline changes history between imports' }
+    ] },
     { id: 'build', name: 'Build', pages: [
       { id: 'hephaestus', menu: 'Build', name: 'Hephaestus', job: 'Build gear', does: 'Build a weapon or a Warframe', row: true, words: 'forge mods damage weapon warframe companion bench arcane riven' },
       { id: 'athena', menu: 'Enemies', name: 'Athena', job: 'Against enemies', does: 'Your builds against each enemy', row: true, words: 'war enemy faction time to kill best build' },
       { id: 'thoth', menu: 'Build check', name: 'Thoth', job: 'Build faults', does: 'What is wrong with each build', words: 'grades check faults mistakes review' }
     ] },
-    { id: 'goals', name: 'Goals', pages: [
+    { id: 'collect', name: 'Collect', pages: [
       { id: 'ganesha', menu: 'Goals', name: 'Ganesha', job: 'Goals and costs', does: 'Goals and what they cost', row: true, words: 'paths missing buy foundry parts farm need' },
       { id: 'omoikane', menu: 'Next steps', name: 'Omoikane', job: 'What to do next', does: 'What to do next, and why', words: 'counsel advice next plan order rank up' },
+      { id: 'muninn', menu: 'Inventory', name: 'Muninn', job: 'What you own', does: 'What you own', words: 'memory account inventory arsenal import alecaframe resources rivens' },
+      { id: 'lugh', menu: 'Mastery', name: 'Lugh', job: 'Mastery', does: 'Mastery and progress', words: 'mastery rank quests star chart syndicates progress' },
+      { id: 'ebisu', menu: 'Shops', name: 'Ebisu', job: 'Shops, standing', does: 'Shops and standing', row: true, words: 'trade vendor syndicate buy standing trade-in wares' },
       { id: 'seshat', menu: 'Ledger', name: 'Seshat', job: 'The ledger', does: 'Costs, sales and earnings', words: 'ledger credits platinum sell spare earned' }
     ] },
-    { id: 'now', name: 'Now', pages: [
-      { id: 'kairos', menu: 'World', name: 'Kairos', job: 'What is on', does: 'What is on in the game now', row: true, words: 'timing today fissures sortie invasions alerts baro cycles events nightwave dark refractory archimedea helminth invigorations' },
-      { id: 'ebisu', menu: 'Shops', name: 'Ebisu', job: 'Shops, standing', does: 'Shops and standing', row: true, words: 'trade vendor syndicate buy standing trade-in wares' },
-      { id: 'heimdall', menu: 'Live', name: 'Heimdall', job: 'Live mission', does: 'The mission you are playing, live', words: 'live now companion squad objective boss black rain fissure relic second screen watch' },
+    { id: 'community', name: 'Community', pages: [
+      { id: 'friends', menu: 'Friends', name: 'Mitra', job: 'Friends', does: 'Your friends\' accounts, from their files', words: 'friends share shared account file compare friend import' },
       { id: 'huginn', menu: 'News', name: 'Huginn', job: 'News', does: 'News and update notes', words: 'news patch notes hotfix update devstream workshop' },
-      // (Plan 58) Asked: "a YouTube 'app'", with categories in several dimensions and each creator's videos by type.
-      { id: 'videos', menu: 'Videos', name: 'Bragi', job: 'Videos', does: 'YouTube channels and videos, sorted your way', words: 'videos youtube channels creators builds guides watch tags' }
-    ] },
-    { id: 'account', name: 'Account', pages: [
-      { id: 'muninn', menu: 'Account', name: 'Muninn', job: 'What you own', does: 'What you own', words: 'memory account inventory arsenal import alecaframe resources rivens' },
-      { id: 'lugh', menu: 'Mastery', name: 'Lugh', job: 'Mastery', does: 'Mastery and progress', words: 'mastery rank quests star chart syndicates progress' },
-      { id: 'lachesis', menu: 'Missions', name: 'Lachesis', job: 'Your missions', does: 'Your missions', row: true, words: 'fortune missions log rewards history last mission' },
-      // (Plan 51) Asked: "I want a 'your month/year/all time' page with player stats", then "Fold": Norns (what changed)
-      // is Janus's Changes tab now.
-      { id: 'janus', menu: 'Your stats', name: 'Janus', job: 'Your stats', does: 'Your week, month, year and all time, your year in review, and what changed', words: 'stats week month year all time recap year in review replay wrapped hours played norns timeline changes history between imports' },
-      // (Plan 50) Asked: "Friends page". Friends' accounts from the files they share; every other page stays on yours.
-      { id: 'friends', menu: 'Friends', name: 'Mitra', job: 'Friends', does: 'Your friends\' accounts, from their files', words: 'friends share shared account file compare friend import' }
+      { id: 'videos', menu: 'Videos', name: 'Bragi', job: 'Videos', does: 'YouTube channels and videos, sorted your way', words: 'videos youtube channels creators builds guides watch tags' },
+      { id: 'sites', menu: 'Websites', name: 'Iris', job: 'Warframe websites', does: 'Warframe websites in a browser of their own', words: 'browser web sites websites internet bookmarks forums wiki market overframe steamdb tabs' }
     ] },
     { id: 'reference', name: 'Reference', pages: [
       { id: 'mimir', menu: 'Look up', name: 'Mímir', job: 'Look up an item', does: 'Look up any item', words: 'mimir knowledge search item drops enemies abilities game data patch almanac' },
-      { id: 'hermes', menu: 'Sources', name: 'Hermes', job: 'Data sources', does: 'Where the data comes from', words: 'connections sources wiki out of date' },
-      // (2026-12-19) Asked: a browser "locked down to certain websites". The page opens its own window (site-browser.js).
-      { id: 'sites', menu: 'Websites', name: 'Iris', job: 'Warframe websites', does: 'Warframe websites in a browser of their own', words: 'browser web sites websites internet bookmarks forums wiki market overframe steamdb tabs' },
-      // (Plan 56b) Asked: "start learning what each tile looks like, where it connects to other tiles"; shown as a page per tileset.
       { id: 'tiles', menu: 'Tiles', name: 'Daedalus', job: 'Level tiles', does: 'The level tiles Pantheon has learned from your missions', words: 'tiles tileset rooms map level connectors labyrinth layout' },
+      { id: 'hermes', menu: 'Sources', name: 'Hermes', job: 'Data sources', does: 'Where the data comes from', words: 'connections sources wiki out of date' },
       { id: 'settings', menu: 'Settings', name: 'Settings', job: '', does: 'Themes, switches, updates', words: 'theme text size window updates phone warframe updates about' }
     ] }
   ];
@@ -55,7 +49,7 @@
     hephaestus: [
       { id: 'loadout', label: 'Loadout', words: 'loadout gear set equipped' },
       { id: 'build', label: 'Weapon', words: 'weapon build mods primary secondary melee' },
-      { id: 'frame', label: 'Warframe', words: 'warframe build frame abilities helminth shards' },
+      { id: 'frame', label: 'Warframe', words: 'warframe build frame abilities helminth shards exalted weapon appearance' },
       { id: 'companion', label: 'Companion', words: 'companion sentinel kavat kubrow moa hound pet' },
       { id: 'vehicle', label: 'Archwing and Necramech', words: 'archwing necramech vehicle mech' },
       { id: 'operator', label: 'Operator and Amp', words: 'operator amp focus drifter' },
@@ -67,7 +61,12 @@
       { id: 'kata', label: 'Check against the game', words: 'check game arsenal compare', inside: 'build', key: 'hephaestus.weapon' },
       { id: 'hits', label: 'Hit check', words: 'hits check', inside: 'build', key: 'hephaestus.weapon' },
       { id: 'notes', label: 'Patch notes', words: 'patch notes changes weapon', inside: 'build', key: 'hephaestus.weapon' },
-      { id: 'look', label: 'Look', words: 'look cosmetics skins colours colors fashion appearance', inside: 'build', key: 'hephaestus.weapon' }
+      { id: 'look', label: 'Appearance', words: 'look cosmetics skins colours colors fashion appearance', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'weapons', label: 'Weapon builds', words: 'saved weapon builds library', inside: 'saved', key: 'hephaestus.saved' },
+      { id: 'frames', label: 'Warframe builds', words: 'saved warframe builds library', inside: 'saved', key: 'hephaestus.saved' },
+      { id: 'gear', label: 'Companion and vehicle builds', words: 'saved companion archwing necramech builds', inside: 'saved', key: 'hephaestus.saved' },
+      { id: 'forma', label: 'Forma plan', words: 'forma polarity several builds', inside: 'saved', key: 'hephaestus.saved' },
+      { id: 'share', label: 'Share or add a build', words: 'share code overframe text import build', inside: 'saved', key: 'hephaestus.saved' }
     ],
     athena: [
       { id: 'best', label: 'Your best against each', words: 'best build each enemy faction' },
@@ -84,6 +83,7 @@
     ganesha: [
       { id: 'goals', label: 'Goals', words: 'goals targets' },
       { id: 'missing', label: 'Missing', words: 'missing parts need' },
+      { id: 'drops', label: 'Drops', words: 'drops drop chance rates runs farming luck' },
       { id: 'buy', label: 'Buy', words: 'buy platinum market' },
       { id: 'finished', label: 'Finished', words: 'done finished goals' }
     ],
@@ -115,7 +115,7 @@
       { id: 'calendar', label: '1999 calendar', words: 'calendar 1999 hex' },
       { id: 'path', label: 'Guided path', words: 'guided path unlocks junctions what opens next' },
       { id: 'spiral', label: 'Spiral Forecast', words: 'spiral forecast descendia' },
-      { id: 'alerts', label: 'Phone alerts', words: 'phone alerts notifications' }
+      { id: 'alerts', label: 'Alerts', words: 'phone alerts notifications tell me arbitration steel path incursions circuit teshin vendor items' }
     ],
     ebisu: [
       { id: 'standing', label: 'Standing', words: 'standing syndicates daily limit' },
@@ -132,6 +132,7 @@
     ],
     huginn: [
       { id: 'latest', label: 'Latest', words: 'latest news posts' },
+      { id: 'updates', label: 'Updates', words: 'updates hotfixes patch notes releases what changed' },
       { id: 'checks', label: 'Checks', words: 'news checks' },
       { id: 'settings', label: 'Settings', words: 'news settings' }
     ],
@@ -171,6 +172,7 @@
       { id: 'all', label: 'All time', words: 'all time lifetime total' },
       { id: 'changed', label: 'Changes (Norns)', words: 'norns changes came in went out history' },
       { id: 'timeline', label: 'Timeline', words: 'timeline everything that happened missions trades purchases helminth boosters log' },
+      { id: 'rankups', label: 'Mods ranked up', words: 'mods arcanes rivens ranked up rank fusion endo upgraded' },
       { id: 'played', label: 'Where you played', words: 'played missions places' }
     ],
     mimir: [
@@ -187,7 +189,9 @@
     ],
     friends: [
       // (Social step 1) Mitra's own top tabs (key 'mitra'); the rest are a friend's account, open on its own.
+      { id: 'feed', label: 'Feed', words: 'feed posts post timeline friends playing online squad find a squad finder', key: 'mitra' },   // (social step 4) feed.js
       { id: 'friends', label: 'Friends', words: 'friends list add friend link qr picture share file', key: 'mitra' },
+      { id: 'trade', label: 'Trade', words: 'trade list surplus spare extra give away link inventory friend wants haves board drop chance', key: 'mitra' },   // trade-link.js, trade-board.js
       { id: 'you', label: 'You', words: 'identity friend code my link my qr recovery kit restore devices key backup', key: 'mitra' },
       { id: 'requests', label: 'Requests', words: 'friend requests share file not a friend block ignore', key: 'mitra' },
       { id: 'help', label: 'Help', words: 'help friends relics radshare squad goals farm together trades wishlist', key: 'mitra' },   // (social step 3) help.js
@@ -211,7 +215,8 @@
       { id: 'updates', label: 'Warframe updates', words: 'warframe updates' },
       { id: 'ai', label: 'Local AI', words: 'ai cephalon metis model' },
       { id: 'update', label: 'Update', words: 'pantheon update version' },
-      { id: 'about', label: 'About', words: 'about' }
+      { id: 'about', label: 'About', words: 'about' },
+      { id: 'glance', label: 'All at a glance', words: 'every switch on off overview' }
     ]
   };
 

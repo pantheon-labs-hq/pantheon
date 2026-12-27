@@ -56,7 +56,7 @@
     const before = S.name('pantheon.focusPlans');
     S.use(KA);
     return before === 'pantheon.focusPlans' && S.name('pantheon.focusPlans') === 'pantheon.focusPlans:' + KA && S.name('pantheon.relicViews') === 'pantheon.relicViews' &&
-      S.BASES.length === 9 && ['pantheon.guidedAnswers', 'pantheon.foundrySeen', 'pantheon.relicsSeenAt', 'pantheon.athena.times', 'pantheon.loadout', 'pantheon.operator', 'pantheon.railjack'].every(b => S.BASES.includes(b));
+      S.BASES.length === 10 && S.BASES.includes('pantheon.tradeList') && ['pantheon.guidedAnswers', 'pantheon.foundrySeen', 'pantheon.relicsSeenAt', 'pantheon.athena.times', 'pantheon.loadout', 'pantheon.operator', 'pantheon.railjack'].every(b => S.BASES.includes(b));
   });
   T('convergence 2d: the old names move once to the first account told of, each copied to a backup first; a value the account had stays; the next account starts empty', () => {
     const st = fakeStore(), S = window.PantheonAccountStorage.create(st);

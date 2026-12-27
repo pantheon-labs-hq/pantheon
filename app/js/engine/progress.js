@@ -194,7 +194,12 @@
     const xp = k ? xpOnce(account).get(k) || 0 : 0;
     const rule = (row && masterable(row) ? masteryRule(row) : null) || (copiesIn(account, k)[0] ? arsenalRule(copiesIn(account, k)[0]) : null);
     const isMasterable = !!rule;
-    const mastered = copies.some(c => c.mastered) || (isMasterable && isMastered(xp, rule));
+    // A thing of the mastery count is mastered when the account's own mastery XP says so, as mastery() counts it: a pet at
+    // rank 30 that was never gilded gave none, and the list called it mastered while the count above it did not. The copy's
+    // own rank tells it where that XP can't: a K-Drive, a thing outside the count, or an account that keeps no such XP.
+    const xpKept = ((account.progress && account.progress.xp) || []).length > 0;
+    const byCopy = !(row && masterable(row)) || !xpKept || /\/Hoverboard\//.test(k);
+    const mastered = (byCopy && copies.some(c => c.mastered)) || (isMasterable && isMastered(xp, rule));
     const rank = rule ? rankOf(xp, rule.per, rule.top) : 0, max = rule ? rule.top : 0;
     const builtBefore = !owned && isMasterable && xp > 0;
     const best = copies.reduce((b, c) => (!b || c.rank > b.rank ? c : b), null);
@@ -297,12 +302,14 @@
 
   // Quests: the game's quest list (ExportKeys entries that are quest chains) against the account's.
   // Returns { total, done, list: [{ id, name, state: 'done' | 'started' | 'not started' }] }.
+  // (A name DE writes in capitals, "AWAKENING", is shown as the other quests are.)
+  const questName = k => (global.PantheonLabels ? global.PantheonLabels.name(k.uniqueName, k.name) : k.name);
   function quests(keys, account) {
     const mine = new Map(((account && account.progress && account.progress.quests) || []).map(q => [q.type, q.done]));
     const list = [];
     for (const k of keys || []) {
       if (!k || !k.uniqueName || !k.name || !/KeyChain$/.test(k.uniqueName)) continue;
-      list.push({ id: k.uniqueName, name: k.name, state: mine.get(k.uniqueName) === true ? 'done' : mine.has(k.uniqueName) ? 'started' : 'not started' });
+      list.push({ id: k.uniqueName, name: questName(k), state: mine.get(k.uniqueName) === true ? 'done' : mine.has(k.uniqueName) ? 'started' : 'not started' });
     }
     list.sort((a, b) => a.name.localeCompare(b.name));
     return { total: list.length, done: list.filter(q => q.state === 'done').length, list };

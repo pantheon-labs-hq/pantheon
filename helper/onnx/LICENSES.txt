@@ -1,6 +1,8 @@
 Third-party files for the Look panel's picture button (cosmetic looks, step 5: cutting a Warframe out of a picture
 of the game window, on this PC only). Added 2026-12-19 with the owner's go-ahead ("Approve as written", then "Yes,
-download both files for the picture button"). Both are unchanged; nothing from either package was run.
+download both files for the picture button"). onnxruntime.dll is unchanged; nothing from its
+package was run. 2026-12-25: BiRefNet's light model took the place of U^2-Net's small one, on the owner's choice ("Put it
+inside"); it is rewritten to need less memory and room, as told below.
 
 onnxruntime.dll
   ONNX Runtime 1.32.0, Copyright (c) Microsoft Corporation. MIT License (LICENSE-onnxruntime.txt); the notices for
@@ -38,14 +40,18 @@ onnxruntime.dll
     right after (the lead's ruling, 2026-12-19). Both findings hold for ONNX Runtime 1.32.0 only: a new version
     must be read again before its DLL replaces this one (a suite check pins this file's SHA-256).
 
-u2netp.onnx
-  U^2-Net, the small model (u2netp), by Xuebin Qin et al. Apache License 2.0 (LICENSE-u2net.txt, from
-  https://github.com/xuebinqin/U-2-Net, commit ac7e1c817ecab7c7dff5ce6b1abba61cd213ff29).
-  The ONNX export as rembg (MIT) publishes it: https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
-    (4,574,861 bytes, matching the MD5 rembg's own code checks it by, 8e83ca70e441ab06c318d82300c84806;
-    rembg/sessions/u2netp.py).
-  SHA-256: 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
-  LICENSE-u2net.txt SHA-256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+birefnet-lite.onnx
+  BiRefNet (Bilateral Reference for High-Resolution Dichotomous Image Segmentation), the light model for general use
+  (bb_swin_v1_tiny, epoch 232), by Peng Zheng et al. MIT License (LICENSE-birefnet.txt, from
+  https://github.com/ZhengPeng7/BiRefNet).
+  Made from the ONNX export that rembg (MIT) publishes:
+    https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx
+    (224,005,088 bytes, SHA-256 5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333)
+  by tools/data/make_cutout_model.py, which gives the same file every time. It changes how the model is written, not what
+  it was taught: the deformable convolutions are ONNX's own operator (the export spelled them out in many steps, which took
+  7.4 GB of memory; now about 1.6 GB), big ones are done in parts, and the weights are stored in 8 bits. On six real
+  pictures at most 0.34% of the mask's points came out differently.
+  48,829,566 bytes. SHA-256: 51e31c55ea85b2d5670208c7bad6f5e9d1d2918271c7f27aff8f19dde7e01653
+  LICENSE-birefnet.txt SHA-256: 92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb
 
-Neither file is in a release yet (tools/Pantheon.Release.psm1 ships nothing from this folder): they ship with the
-code that uses them.
+Both ship in a release with their licences (tools/Pantheon.Release.psm1).

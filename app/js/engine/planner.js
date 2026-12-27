@@ -57,9 +57,10 @@
     // incarnonFrom: 'charge' (s35: the share of time in the Incarnon form from its charge rule, incarnonUptime) or
     // 'set' (incarnonShare: 0 = never, 1 = always); stance: 'best' (the best combo of the best stance for the weapon's
     // class; with "Only what I own", of the stances you own), 'none' (plain swings) or a stance's name.
+    // thermodynamic (2026-12-26): count Arcane Thermodynamic on your Warframe, at its top rank with all its stacks.
     // strip (s48, plan 20 11b item 11): the share of the target's armour already removed, in percent, by something
     // outside the weapon's build (Corrosive Projection, an armour-stripping ability, a squad mate); 0: none.
-    fight: { galvanizedStacks: 99, arcaneStacks: 99, statusTypes: 3, statusTypesFrom: 'build', outsideStatuses: [], comboMultiplier: 4, status: false, strip: 0,
+    fight: { galvanizedStacks: 99, arcaneStacks: 99, statusTypes: 3, statusTypesFrom: 'build', outsideStatuses: [], comboMultiplier: 4, status: false, strip: 0, thermodynamic: false,
       weakPointShare: 0, weakPointMultiplier: 3, weakPointHead: true, meleeAttack: 'normal', slamSeconds: 1, incarnonFrom: 'charge', incarnonShare: 0.5, stance: 'best',
       // wideWidth: metres across a wide beam or projectile whose page gives no width; perkWhen: the conditions of
       // Incarnon perks you say hold (PantheonIncarnon.WHEN; "you cast abilities often" on by default).
@@ -340,6 +341,7 @@
   // read from the fitted thing's own text at its rank. items: [{ name, text }]; res: the weapon result (fireRate,
   // multishot, strikeFactor, statusChance, statusWeights, forcedProcs, statusDuration); o: { crowd, single (direct
   // damage a second on one target), capOne (the most one enemy can take a second: its health x attacks a second) }.
+  // o.bane: the build's faction bonus on this target (1 without), for Melee Influence.
   // Returns { crowdAdd (damage a second on the other enemies), forced: { type: statuses per shot } (statuses landed
   // on other enemies or added on the target, for the status measures), lines, sources }.
   //   Secondary Irradiate (wiki, read 2026-11-27): a direct hit on an enemy with 10 Radiation stacks deals a share of
@@ -347,13 +349,16 @@
   //     holds 10 stacks (Radiation statuses a second x their duration, over 10). The page says the real share differs
   //     from weapon to weapon and that elemental mods count a third less on it: the card's share is taken (a guess).
   //   Melee Influence: an Electricity status has a chance to start it; for its seconds, elemental melee statuses also
-  //     land on the enemies within its range. Up for seconds / (seconds + the wait for the next start).
+  //     land on the enemies within its range. Up for seconds / (seconds + the wait for the next start). Each status it
+  //     spreads also deals the hit's own damage of that element (influenceOf below, 2026-12-26), so what Arcane
+  //     Thermodynamic adds to the hit's Heat and Cold spreads too.
   //   Shivering Contagion: a Cold status spreads to the other enemies within its range.
   //   Primary Debilitate: with 10 stacks of a combined status on the target, each more of it also lands one of the two
   //     elements it is made of (half each).
   // Statuses spread this way count in the status measures (crowd control, statuses that protect). A status that deals
   // damage carries that damage with it (the owner, 2026-11-27: "If it's a damaging status, then the damage does
-  // spread. If it's viral, cold, magnetic, or corrosive then it's not damage being spread"): Heat, Toxin, Electricity
+  // spread. If it's viral, cold, magnetic, or corrosive then it's not damage being spread"; that is the status's own
+  // damage: with Melee Influence the hit's share of the element comes on top, for these four too): Heat, Toxin, Electricity
   // and Gas tick for their seconds (PantheonStatus.dotTick), Blast bursts once (blastBurst). That damage is the
   // engine's own figure before the enemy's armour and resistances, brought to this target by the same share the
   // direct damage keeps (o.single over the direct damage before the target): an estimate. Returned as crowdAdd (on
@@ -362,6 +367,58 @@
   // (normalise, 2026-12-19) From engine/damage.js, the one list.
   const SPREAD_ELEMENTAL = PantheonDamage.ELEMENTAL;
   const COMBINED_OF = PantheonDamage.COMBINED_FROM;
+  // (2026-12-26) A build with a Warframe arcane added, at its top rank with its effect up; the build itself when the
+  // arcane is missing, does nothing for the weapon, or is already on it (a build started from a saved one keeps its own).
+  function withFrameArcane(build, arcane) {
+    const own = build.frameArcanes || [];
+    if (!arcane || !global.PantheonWeapon.frameArcaneFits(arcane, build.weapon) || own.some(x => x && x.mod && x.mod.name === arcane.name)) return build;
+    return Object.assign({}, build, { frameArcanes: own.concat([{ mod: arcane, rank: arcane.levelStats.length - 1, active: true }]) });
+  }
+  // A build's Warframe arcanes as Hephaestus saves them: two slots.
+  function savedFrameArcanes(build) {
+    const list = (build.frameArcanes || []).filter(x => x && x.mod).map(x => Object.assign({ id: x.mod.uniqueName, rank: x.rank, active: x.active !== false }, x.residual ? { residual: x.residual } : {}));
+    return [list[0] || null, list[1] || null];
+  }
+
+  const INFLUENCE_TEXT = /On Melee Electricity Status: (\d+(?:\.\d+)?)% chance for elemental Melee Status Effects to apply to enemies within (\d+(?:\.\d+)?)m for (\d+(?:\.\d+)?)s/;
+  const plainText = text => String(text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  // What the fight calculation (PantheonStatus) needs of a weapon result to size one status; factions left out.
+  const statusContext = res => ({ baseTotal: Number(res.baseTotal) || 0, damageBonus: Number(res.damageBonus) || 0, faction: 1, elementBonus: res.elementBonus || {}, statusDamage: Number(res.statusDamage) || 0,
+    critMult: Number(res.avgCrit) || 1, finalMultiplier: Number(res.finalMultiplier) || 1, dotExtra: Number(res.dotExtra) || 0 });
+  // The damage one status of a damaging type deals over its life; 0 for the others.
+  function oneStatusDamage(type, ctx, duration) {
+    const S = global.PantheonStatus;
+    if (!S || !SPREAD_DAMAGING.includes(type) || !(ctx.baseTotal > 0)) return 0;
+    return type === 'Blast' ? S.blastBurst(ctx) : S.dotTick(type, ctx) * Math.max(1, Math.round(statusSeconds(type) * duration));
+  }
+  // (2026-12-26, the owner: Melee Influence must spread what Arcane Thermodynamic adds.) Melee Influence on one weapon
+  // result, by the wiki's page (read 2026-12-26): while it is up, each of the ten elemental statuses a melee hit lands
+  // also lands on every other enemy in range, and deals them the hit's damage of that element (after rounding, with
+  // Condition Overload and critical hits). A hit with no status of an element spreads none of that element. text: the
+  // arcane's own at its rank. Returns null for any other text, else { chance, radius, seconds, up (share of the time),
+  // types: [{ type, rate (statuses a second on the target), hit (the hit's damage of the type, average critical), status
+  // (what the status itself deals over its life) }], perSecond (damage a second to each other enemy, times `up`) }.
+  // Before the enemy's weaknesses and armour, and before faction mods (they count twice on the hit's part and three
+  // times on the status: see `bane` in spreading). A mode with several attacks: each attack's own damage and statuses.
+  function influenceOf(res, text) {
+    const m = INFLUENCE_TEXT.exec(plainText(text));
+    if (!m || !res) return null;
+    const by = {};
+    for (const p of res.attacks && res.attacks.length ? res.attacks.map(a => a.result) : [res]) {
+      const ctx = statusContext(p), rates = procsPerSecond(p), dur = 1 + (Number(p.statusDuration) || 0);
+      for (const type of SPREAD_ELEMENTAL) {
+        const rate = rates[type] || 0;
+        if (!(rate > 0)) continue;
+        const t = by[type] || (by[type] = { type, rate: 0, hit: 0, status: 0 });
+        t.rate += rate; t.hit += rate * ((p.perType || {})[type] || 0) * ctx.critMult; t.status += rate * oneStatusDamage(type, ctx, dur);
+      }
+    }
+    const types = Object.values(by).map(t => ({ type: t.type, rate: t.rate, hit: t.hit / t.rate, status: t.status / t.rate })).sort((a, b) => b.rate - a.rate);
+    const seconds = Number(m[3]), starts = (by.Electricity ? by.Electricity.rate : 0) * Number(m[1]) / 100;
+    const up = starts > 0 ? seconds / (seconds + 1 / starts) : 0;
+    return { chance: Number(m[1]) / 100, radius: Number(m[2]), seconds, up, types, perSecond: up * types.reduce((s, t) => s + t.rate * (t.hit + t.status), 0) };
+  }
+
   function spreading(items, res, o) {
     const out = { crowdAdd: 0, singleAdd: 0, forced: {}, lines: [], sources: [] };
     const crowd = Object.assign({}, CROWD_DEFAULT, o && o.crowd), size = Math.max(1, Number(crowd.size) || 1), sp = Math.max(0.5, Number(crowd.spacing) || 4);
@@ -374,21 +431,15 @@
     const holds = (type, n) => Math.max(0, Math.min(1, (procs[type] || 0) * statusSeconds(type) * dur / n));
     const addForced = (type, perSecond) => { if (perSecond > 0) out.forced[type] = (out.forced[type] || 0) + perSecond / shots; };
     // The damage one status of a damaging type deals over its life, against this target (see the note above).
-    const S = global.PantheonStatus;
-    const sctx = { baseTotal: Number(res.baseTotal) || 0, damageBonus: Number(res.damageBonus) || 0, faction: 1, elementBonus: res.elementBonus || {}, statusDamage: Number(res.statusDamage) || 0,
-      critMult: Number(res.avgCrit) || 1, finalMultiplier: Number(res.finalMultiplier) || 1, dotExtra: Number(res.dotExtra) || 0 };
+    const sctx = statusContext(res);
     const rawDirect = (Number(res.perShot) || 0) * (Number(res.avgCrit) || 1) * shots;
     const kept = rawDirect > 0 && Number(o && o.single) > 0 ? Math.min(1.5, o.single / rawDirect) : 1;
-    const statusDamage = type => {
-      if (!S || !SPREAD_DAMAGING.includes(type) || !(sctx.baseTotal > 0)) return 0;
-      const one = type === 'Blast' ? S.blastBurst(sctx) : S.dotTick(type, sctx) * Math.max(1, Math.round(statusSeconds(type) * dur));
-      return one * kept;
-    };
+    const statusDamage = type => oneStatusDamage(type, sctx, dur) * kept;
     const cap = n => (Number.isFinite(o && o.capOne) ? o.capOne * n : Infinity);
     let damageSpread = false;
     const N = '(\\d+(?:\\.\\d+)?)';
     for (const it of items) {
-      const t = String((it && it.text) || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(), name = (it && it.name) || 'A fitted effect';
+      const t = plainText(it && it.text), name = (it && it.name) || 'A fitted effect';
       let m;
       if ((m = new RegExp('On hitting enemies afflicted by ' + N + ' stacks of Radiation: Deal ' + N + '% of the hit damage to enemies within ' + N + 'm').exec(t))) {
         const up = holds('Radiation', Number(m[1])), n = others(Number(m[3])), share = Number(m[2]) / 100;
@@ -398,15 +449,17 @@
           out.lines.push(name + ': ' + Math.round(share * 100) + '% of a hit to ' + r2(n) + ' other enemies within ' + m[3] + ' m, ' + Math.round(up * 100) + '% of the time (the target holding ' + m[1] + ' Radiation stacks)');
           out.sources.push({ kind: 'judgement', what: name + ' at the share its card gives (the wiki: it differs by weapon, and elemental mods count a third less on it)' });
         } else if (size > 1) out.lines.push(name + ': nothing, the build lands no Radiation status');
-      } else if ((m = new RegExp('On Melee Electricity Status: ' + N + '% chance for elemental Melee Status Effects to apply to enemies within ' + N + 'm for ' + N + 's').exec(t))) {
-        const starts = (procs.Electricity || 0) * Number(m[1]) / 100, secs = Number(m[3]);
-        const up = starts > 0 ? secs / (secs + 1 / starts) : 0, n = others(Number(m[2]));
-        if (size > 1 && up > 0 && n > 0) {
+      } else if ((m = influenceOf(res, t))) {
+        const n = others(m.radius), bane = Math.max(1, Number(o && o.bane) || 1);
+        if (size > 1 && m.up > 0 && n > 0) {
           let dmg = 0;
-          for (const e of SPREAD_ELEMENTAL) { const rate = (procs[e] || 0) * up * n; addForced(e, rate); dmg += rate * statusDamage(e); }
+          // (`kept` holds the faction bonus once, as the direct damage does; the hit's part takes it twice, a status three times.)
+          for (const x of m.types) { const rate = x.rate * m.up * n; addForced(x.type, rate); dmg += rate * kept * bane * (x.hit + x.status * bane); }
           dmg = Math.min(dmg, cap(n));
-          out.crowdAdd += dmg; if (dmg > 0) damageSpread = true;
-          out.lines.push(name + ': up ' + Math.round(up * 100) + '% of the time, its elemental statuses also land on ' + r2(n) + ' other enemies within ' + m[2] + ' m' + (dmg > 0 ? ', their damage with them (' + Math.round(dmg).toLocaleString(PantheonFormat.locale()) + ' a second)' : ''));
+          out.crowdAdd += dmg;
+          if (dmg > 0) out.sources.push({ kind: 'wiki', what: name + ': each elemental status it spreads also deals the hit\'s damage of that element', page: 'Melee Influence' });
+          if (dmg > 0 && m.types.some(x => x.status > 0)) damageSpread = true;
+          out.lines.push(name + ': up ' + Math.round(m.up * 100) + '% of the time, its elemental statuses also land on ' + r2(n) + ' other enemies within ' + m.radius + ' m' + (dmg > 0 ? ', their damage with them (' + Math.round(dmg).toLocaleString(PantheonFormat.locale()) + ' a second)' : ''));
         } else if (size > 1) out.lines.push(name + ': nothing, the build lands no Electricity status');
       } else if ((m = new RegExp('On Cold Status Effect: ' + N + '% chance to spread that status to other enemies within ' + N + 'm').exec(t))) {
         const n = others(Number(m[2]));
@@ -1057,7 +1110,7 @@
   }
 
   const api = { SPOKES, SPOKE_LABEL, SOURCE_KINDS, SOURCE_LABEL, mergeSources, judgementText, sourcesByKind, reachSources, perkSources, GUESSES, sensitivityVariants, rankOrder, sensitivity, buildDiff, foldVariety, plainVerdict, PRESETS, BASELINE, WEAPON_CANNOT, VALENCE_ELEMENTS, VALENCE_MAX, CROWD_DEFAULT, crowdOf, falloffAt, discMean, crowdHits, reach, REACH_RULES, reachRule, chainExtra, blendReach, meleeStyle,
-    spreading, stanceCombo, stancesFor, stanceCcPerSecond, STANCE_CC, incarnonUptime, meleeUptime, DIRECT_HIT_CHARGE, reloadFactors, formExtras, takesValence, valenceChoices, valenceFuse, valencePlan, valenceCopySource, forWarframes, masteryAllows, baseline, profileFrom, procsPerSecond, weaponMeasures, score, scores, fit, objective, spokeObjective, searchWeapon, bests, rate, missing, statusTypesOn, STATUS_SECONDS };
+    spreading, influenceOf, withFrameArcane, savedFrameArcanes, stanceCombo, stancesFor, stanceCcPerSecond, STANCE_CC, incarnonUptime, meleeUptime, DIRECT_HIT_CHARGE, reloadFactors, formExtras, takesValence, valenceChoices, valenceFuse, valencePlan, valenceCopySource, forWarframes, masteryAllows, baseline, profileFrom, procsPerSecond, weaponMeasures, score, scores, fit, objective, spokeObjective, searchWeapon, bests, rate, missing, statusTypesOn, STATUS_SECONDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonPlanner = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -234,7 +234,8 @@
   function offerText(o) {
     const who = o.vendor ? o.vendor + ' (' + o.shop + ')' : o.shop;
     const rank = o.rankTitle ? ', rank ' + o.rankTitle : o.rank ? ', rank ' + o.rank : '';
-    const price = o.cost == null ? 'a price that varies' : Math.round(o.cost).toLocaleString(PantheonFormat.locale()) + (o.currency ? ' ' + o.currency : '');
+    const say = p => Math.round(p.cost).toLocaleString(PantheonFormat.locale()) + (p.currency ? ' ' + p.currency : '');
+    const price = o.cost == null ? 'a price that varies' : [o].concat(o.also || []).map(say).join(' + ');
     const when = o.when === 'baro' ? ', when Baro brings it' : o.when === 'event' ? ', during its event' : o.when === 'rotating' ? ', when it is in rotation' : '';
     return 'Sold by ' + who + rank + ' for ' + price + when + (o.set ? ' (as part of ' + o.name + ')' : '') + (o.mastery ? ' (mastery rank ' + o.mastery + ')' : '');
   }
@@ -269,21 +270,23 @@
     for (const m of (planResult && planResult.missing) || []) {
       const offer = (lookup(m.id) || []).find(o => !o.when && !o.set && o.cost != null);
       if (!offer) continue;
-      const cost = offer.cost * m.count;
-      lines.push({ id: m.id, count: m.count, offer, cost });
-      const isStanding = offer.currency === 'standing';
-      const key = isStanding ? 'standing|' + offer.shop : offer.currency;
-      if (!totals.has(key)) totals.set(key, { currency: offer.currency, shop: isStanding ? offer.shop : '', amount: 0, held: null, short: 0, rank: null });
-      const t = totals.get(key);
-      t.amount += cost;
-      if (isStanding) {
-        const mine = standing.get(offer.shop.toLowerCase());
-        if (mine) {
-          t.held = Number(mine.standing) || 0;
-          if (offer.rank > 0 && (!t.rank || offer.rank > t.rank.needed)) t.rank = { needed: offer.rank, title: offer.rankTitle, have: Number(mine.rank) || 0 };
-        }
-      } else if (offer.currency === 'credits') t.held = account && account.summary ? Number(account.summary.credits) || 0 : null;
-      else if (byName.has(String(offer.currency).toLowerCase())) t.held = byName.get(String(offer.currency).toLowerCase());
+      lines.push({ id: m.id, count: m.count, offer, cost: offer.cost * m.count });
+      // (offer.also: the other currencies of a price in several, as one read from the shop's panel can be)
+      for (const part of [offer].concat(offer.also || [])) {
+        const isStanding = part.currency === 'standing';
+        const key = isStanding ? 'standing|' + offer.shop : part.currency;
+        if (!totals.has(key)) totals.set(key, { currency: part.currency, shop: isStanding ? offer.shop : '', amount: 0, held: null, short: 0, rank: null });
+        const t = totals.get(key);
+        t.amount += part.cost * m.count;
+        if (isStanding) {
+          const mine = standing.get(offer.shop.toLowerCase());
+          if (mine) {
+            t.held = Number(mine.standing) || 0;
+            if (offer.rank > 0 && (!t.rank || offer.rank > t.rank.needed)) t.rank = { needed: offer.rank, title: offer.rankTitle, have: Number(mine.rank) || 0 };
+          }
+        } else if (part.currency === 'credits') t.held = account && account.summary ? Number(account.summary.credits) || 0 : null;
+        else if (byName.has(String(part.currency).toLowerCase())) t.held = byName.get(String(part.currency).toLowerCase());
+      }
     }
     for (const t of totals.values()) t.short = t.held == null ? 0 : Math.max(0, t.amount - t.held);
     return { lines, totals: [...totals.values()].sort((a, b) => b.amount - a.amount) };

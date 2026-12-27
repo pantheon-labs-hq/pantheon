@@ -279,7 +279,13 @@ function socialYouMade() {
 
   const name = el('input', { class: 'field', type: 'text', maxlength: '40', value: card.name || '', 'aria-label': 'Your in-game name', placeholder: 'Your in-game name' });
   name.addEventListener('change', async () => { try { shareState.name = PantheonAccountShare.cleanName(name.value); await socialSetName(name.value); status.textContent = 'Your name is changed; friends see it the next time you share.'; } catch (e) { status.textContent = socialErr(e); } });
-  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Your name'),
+  // (2026-12-25, faces.js) My profile picture beside my name: the glyph chosen in Warframe.
+  const glyph = faceMine(), seen = PantheonProfile.known(glyph, gameScreenRow(glyph));
+  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Your name and picture'),
+    el('div', { class: 'face-line' }, playerFace(v.dl.id, card.name, { size: 'l' }),
+      el('p', { class: 'dim' }, (seen ? 'Your picture is the glyph you have chosen in Warframe. Changed it there? It changes here when Pantheon next reads your account.'
+        : glyph ? 'Your game data does not list your Warframe glyph yet, so your first letter shows: update the game data in M\u00edmir.'
+          : 'Your picture is the glyph you have chosen in Warframe. Pantheon has not read one yet, so your first letter shows.') + ' Who sees it: "Profile picture" on the Sharing tab.')),
     el('label', { class: 'share-name' }, el('span', {}, 'In-game name'), name),
     el('p', { class: 'dim' }, 'Friends see the name you claim; what makes you you is your code, not the name.')));
 

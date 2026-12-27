@@ -445,6 +445,34 @@
       // and the statuses a second the measures read take them in
       Math.abs(P.procsPerSecond(Object.assign({}, res, { forcedProcs: con.forced })).Cold - (0.5 + 2.5)) < 1e-9 && P.spreading([], res, { crowd }).lines.length === 0;
   });
+  T('planner: Melee Influence spreads the hit\'s damage of each element with its status: Arcane Thermodynamic\'s Heat and Cold land on the others too, faction mods twice on the hit and three times on the status', () => {
+    const W = window.PantheonWeapon, near = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-6) * Math.max(1, Math.abs(b));
+    const text = 'On Melee <DT_ELECTRICITY_COLOR>Electricity Status:\r\n20% chance for elemental Melee Status Effects to apply to enemies within 20m for 18s. Cannot refresh while active.';
+    const orb = (n, tag, type) => 'On ' + n + ' Pickup:\r\n+24% <' + tag + '>Weapon ' + type + ' Damage. Stacks up to 10x. for 20s';
+    const thermo = { name: 'Arcane Thermodynamic', uniqueName: '/T/Thermodynamic', levelStats: [{ stats: [orb('Energy', 'DT_FREEZE_COLOR', 'Cold'), orb('Health', 'DT_FIRE_COLOR', 'Heat')] }] };
+    const shock = { name: 'Shocking Touch', compatName: 'Melee', levelStats: [{ stats: ['+90% <DT_ELECTRICITY_COLOR>Electricity'] }] };
+    const per = new Array(W.TYPES.length).fill(0); per[W.TYPES.indexOf('Impact')] = 100;
+    const sword = { name: 'Test Sword', uniqueName: '/T/Sword', productCategory: 'Melee', totalDamage: 100, damagePerShot: per, criticalChance: 0, criticalMultiplier: 2, procChance: 0.5, fireRate: 1 };
+    const go = arcanes => W.computeWeapon({ weapon: sword, mods: [{ mod: shock, rank: 0 }], frameArcanes: arcanes, conditions: {} });
+    const plain = go([]), hot = go([{ mod: thermo, rank: 0, active: true }]), a = P.influenceOf(plain, text), b = P.influenceOf(hot, text);
+    const of = (x, t) => x.types.find(y => y.type === t);
+    // 100 base: 90 Electricity; with the arcane 240 Heat and 240 Cold as well (rounded to 1/32 of the base).
+    const shown = a.types.length === 1 && b.types.length === 3 && near(of(b, 'Heat').hit, 240, 0.02) && near(of(b, 'Cold').hit, 240, 0.02) && near(of(b, 'Electricity').hit, 90, 0.02) && of(b, 'Cold').status === 0 &&
+      near(of(b, 'Heat').status, 0.5 * 101 * 3.4 * 6) && b.up < a.up && near(b.perSecond, b.up * b.types.reduce((s, t) => s + t.rate * (t.hit + t.status), 0)) && P.influenceOf(hot, 'Something else') === null;
+    // In a crowd of 6 (5 others, all within 20 m), nothing lost to armour; then with a +30% faction mod.
+    const items = [{ name: 'Melee Influence', text }], crowd = { size: 6, spacing: 4 }, single = hot.perShot * hot.avgCrit * hot.fireRate * hot.strikeFactor;
+    const c = P.spreading(items, hot, { crowd, single }), f = P.spreading(items, hot, { crowd, single: single * 1.3, bane: 1.3 });
+    const want = 5 * b.up * b.types.reduce((s, t) => s + t.rate * (t.hit * 1.69 + t.status * 2.197), 0);
+    return shown && near(c.crowdAdd, 5 * b.perSecond) && near(f.crowdAdd, want) && c.forced.Heat > 0 && c.forced.Cold > 0 ? true : JSON.stringify([a, b, c, f, want]);
+  });
+  T('planner: Arcane Thermodynamic is added to a build once, at its top rank, and saved in a Warframe arcane slot; no arcane leaves the build alone; no Electricity status, and Melee Influence spreads nothing', () => {
+    const stats = n => ({ stats: ['On Health Pickup:\r\n+' + n + '% Weapon Heat Damage. Stacks up to 10x. for 20s'] });
+    const mod = { name: 'Arcane Thermodynamic', uniqueName: '/T/Thermodynamic', levelStats: [stats(4), stats(8)] };
+    const b = { weapon: { name: 'Test Sword', uniqueName: '/T/Sword', productCategory: 'Melee' }, frameArcanes: [null, null] };
+    const on = P.withFrameArcane(b, mod), saved = P.savedFrameArcanes(on), none = P.savedFrameArcanes(b);
+    const cold = P.influenceOf({ fireRate: 2, multishot: 1, statusChance: 1, perType: { Cold: 100 }, statusWeights: { Cold: 1 } }, 'On Melee Electricity Status: 20% chance for elemental Melee Status Effects to apply to enemies within 20m for 18s.');
+    return P.withFrameArcane(b, null) === b && P.withFrameArcane(on, mod) === on && saved[0].id === '/T/Thermodynamic' && saved[0].rank === 1 && saved[1] === null && none[0] === null && cold.up === 0 && cold.perSecond === 0;
+  });
   T('planner: a spread status that deals damage carries its damage (Heat, Toxin, Electricity, Gas, Blast); Viral, Cold, Magnetic and Corrosive carry none', () => {
     const S = window.PantheonStatus;
     const influence = [{ name: 'Melee Influence', text: 'On Melee Electricity Status: 20% chance for elemental Melee Status Effects to apply to enemies within 20m for 18s.' }];

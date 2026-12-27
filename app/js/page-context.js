@@ -81,7 +81,7 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('se
   const u = typeof userSettings !== 'undefined' && userSettings ? userSettings : {}, onOff = v => (v ? 'on' : 'off');
   const theme = typeof THEMES !== 'undefined' && Array.isArray(THEMES) ? THEMES.find(t => t.id === u.theme) : null;
   return { title: 'Settings', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('settings') : '',
-    filters: [{ what: 'Theme', value: theme ? theme.name : '' }, { what: 'Layout', value: (u.layout || 'desktop') === 'desktop' ? 'windows' : 'pages' },
+    filters: [{ what: 'Theme', value: theme ? theme.name : '' }, { what: 'Layout', value: u.layout === 'desktop' ? 'windows' : 'pages' },
       { what: 'Local AI', value: u.cephalon === 'on' ? 'on' + (u.cephalonModel ? ' (' + u.cephalonModel + ')' : ', no model picked') : 'off' },
       { what: 'WARFRAME Wiki reading', value: onOff(u.wikiData !== 'off') }, { what: 'Trade prices', value: onOff(u.marketPrices !== 'off') },
       { what: 'Warframe updates', value: onOff(u.gameUpdater === 'on') }, { what: 'Pantheon updates by themselves', value: onOff(u.appAutoUpdate === 'on') }] };

@@ -101,5 +101,23 @@
       near(viral.perType.Viral, 64.8, 0.2) && !viral.perType.Cold && !viral.perType.Toxin && near(viral.perShot, 24 + 64.8, 0.2) &&
       near(heat.perType.Heat, 43.2, 0.2) && near(off.perType.Cold, 21.6, 0.2) && !off.perType.Viral && W.RESIDUAL_ELEMENTS['Residual Viremia'] === 'Toxin';
   });
+  // Arcane Thermodynamic (Update 45). Its words as the wiki and noxsframe.com give them, read 2026-12-26; DE's own file was
+  // not at hand, so the line breaks and colour tags are made up, and the reader takes them either way.
+  const thermoRank = (n, split) => { const cold = 'On Energy Pickup:\r\n+' + n + '% <DT_FREEZE_COLOR>Weapon Cold Damage. Stacks up to 10x. for 20s', heat = 'On Health Pickup:\r\n+' + n + '% <DT_FIRE_COLOR>Weapon Heat Damage. Stacks up to 10x. for 20s';
+    return { stats: split ? [cold, heat, '+1 Arcane Revive'] : [cold + '\r\n' + heat + '\r\n+1 Arcane Revive', '+1 Arcane Revive'] }; };
+  const thermo = split => ({ name: 'Arcane Thermodynamic', uniqueName: '/T/Thermodynamic', levelStats: [4, 8, 12, 16, 20, 24].map(n => thermoRank(n, split)) });
+  T('Arcane Thermodynamic: every weapon; +240% Heat and +240% Cold at rank 5 (40% at rank 0), additive with elemental mods, raised by damage mods, never combining; Heat raises Heat status damage; one orb alone; off adds nothing; its text in one string or several', () => {
+    const cryo = { name: 'Cryo Rounds', compatName: 'Rifle', levelStats: [{ stats: ['+90% <DT_FREEZE_COLOR>Cold'] }] }, toxin = { name: 'Infected Clip', compatName: 'Rifle', levelStats: [{ stats: ['+90% <DT_POISON_COLOR>Toxin'] }] };
+    const go = (mods, rank, o, split) => run(braton, mods, { frameArcanes: [Object.assign({ mod: thermo(split), rank, active: true }, o)] });
+    const all = go([], 5), low = go([], 0), viral = go([cryo, toxin], 5), cold = go([cryo], 5), one = go([], 5, { residual: 'Heat' }), off = go([], 5, { active: false }), split = go([], 5, {}, true);
+    const pp = run(fragor, [pressurePoint], { frameArcanes: [{ mod: thermo(), rank: 5, active: true }] });
+    // Braton 24 base: 57.6 Heat and 57.6 Cold; with Cryo Rounds 24 x 3.3 = 79.2 Cold; Cryo + Infected Clip stay 43.2 Viral.
+    return [braton, lex, fragor, hek].every(w => W.frameArcaneFits(thermo(), w)) && !W.arcaneFits(thermo(), braton) &&
+      near(all.perType.Heat, 57.6, 0.02) && near(all.perType.Cold, 57.6, 0.02) && !all.perType.Blast && near(all.elementBonus.Heat, 2.4) && near(low.perType.Heat, 9.6, 0.05) &&
+      near(viral.perType.Viral, 43.2, 0.02) && near(viral.perType.Cold, 57.6, 0.02) && !viral.perType.Toxin && near(cold.perType.Cold, 79.2, 0.02) &&
+      near(one.perType.Heat, 57.6, 0.02) && !one.perType.Cold && near(off.perShot, 24, 0.05) && near(split.perShot, all.perShot) &&
+      near(pp.perType.Heat, 200 * 2.4 * 2.2, 0.02) && all.unknown.length === 0 && W.frameArcaneElements(avenger, 0) === null
+      ? true : JSON.stringify([all.perType, low.perType, viral.perType, cold.perType, one.perType, off.perShot, split.perShot, pp.perType, all.unknown]);
+  });
   T('Primary Charger "+300% Primary Weapon Damage" is read as damage', () => near(run(braton, [], { frameArcanes: [{ mod: primaryCharger, rank: 0, active: true }] }).damageBonus, 3));
 })(window.PantheonTest);

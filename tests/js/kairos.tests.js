@@ -59,7 +59,7 @@
     return t.every((e, i) => i === 0 || (e.from || e.to) >= (t[i - 1].from || t[i - 1].to)) && t[0].id === 'deal' && by('daily').to === MONDAY + 3 * DAY && by('weekly').to === MONDAY + WEEK &&
       by('sortie').detail === 'Alad V' && /Archon Boreal \(Azure Archon Shard\)/.test(by('archon').detail) && /Garuda, Baruuk/.test(by('circuit').detail) && /Lex, Ceramic Dagger/.test(by('circuit').detail) &&
       by('baro').name === 'Baro Ki\'Teer leaves' && by('baro').to === NOW + DAY && by('booster0').name === 'Double resources picked up' && /20% off, 95 of 100 left/.test(by('deal').detail) &&
-      away.name === 'Baro Ki\'Teer arrives' && away.from === NOW + 3 * DAY && away.to === 0 && K.timeline(null, NOW).map(e => e.id).join() === 'daily,weekly';
+      away.name === 'Baro Ki\'Teer arrives' && away.detail === 'at ' + window.PantheonLabels.name('EarthHUB') && away.detail !== 'at EarthHUB' && away.from === NOW + 3 * DAY && away.to === 0 && K.timeline(null, NOW).map(e => e.id).join() === 'daily,weekly';
   });
   T('kairos: what is coming up projects the Archon Hunt in its order and Baro every two weeks', () => {
     const u = K.upcoming(world, NOW, 4), resets = u.filter(e => e.name === 'Weekly reset'), baro = u.filter(e => /Baro/.test(e.name));
@@ -94,6 +94,11 @@
       a.weekly.length === 2 && ex.name === 'Eximus Eliminator' && ex.progress === 12 && ex.required === 30 && !ex.done && a.weekly.find(x => x.id === 'aa04').done && a.weekly.find(x => x.id === 'aa04').elite &&
       !handed.weekly.find(x => x.id === 'aa04').done &&
       K.nightwaveActs(world, { history: [] }, NOW, info) === null && K.nightwaveActs(nwWorld, null, NOW, info) === null;
+  });
+  T('kairos: an act the game\'s log saw finished in its own time is done at once, until the copy knows it (2026-12-25)', () => {
+    const run = since => K.nightwaveActs(nwWorld, { history: [], progress: {} }, NOW, info, since), key = 'SeasonWeeklyPermanentKillEximus16', of = a => a.weekly.find(x => x.id === 'aa03');
+    const now = of(run([{ key, at: MONDAY + 1000 }])), early = of(run([{ key, at: MONDAY - 1000 }]));
+    return now.done && now.fromLog && now.progress === 30 && !early.done && !early.fromLog && !of(run(null)).done;
   });
   // (s57) With DE's Nightwave export missing from its index, an act is named from its game path (WFCD's names) or
   // the wiki's table (its icon file), with the target from its words and the standing by kind.
@@ -228,7 +233,7 @@
       t.circuitsp.detail === 'tier 1 of 3' && !t.circuitsp.done && t.circuitsp.tiers[1].adapter && !t.circuitsp.tiers[1].reached && t.circuitsp.tiers[0].claimed &&
       t.circuit.detail === 'not started this week' && t.descendia.done && t.descendia.detail === 'floor 21 of 21, Steel Path floor 9 of 21' &&
       t.invigorations.detail === '1 of 3 used' && K.fromGame(Object.assign({}, facts, { invigorated: [1, 2, 3].map(k => MONDAY + WEEK + k * HOUR) }), gameWorld, NOW).tasks.invigorations.done && t.acrithis.done && t.acrithis.detail === '2 bought this week' &&
-      t.calendar.detail === '5 of 12 days done' && !t.calendar.done && /2 scans of Rifle Lancer Avatar/.test(t.simaris.detail) && !t.simaris.done;
+      t.calendar.detail === '5 of 12 days done' && !t.calendar.done && /2 scans of Rifle Lancer$/.test(t.simaris.detail) && !t.simaris.done;
   });
   T('kairos (plan 21): the last reward of the running Sortie ticks it; an old inventory leaves the daily limits alone', () => {
     const f2 = Object.assign({}, facts, { lastSortie: SID, nextRefill: MONDAY + 2 * DAY });

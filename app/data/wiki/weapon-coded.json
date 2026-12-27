@@ -1035,12 +1035,25 @@
   {
    "ability": "Jade Stars",
    "frame": "Sirius",
-   "kind": "notWeaponDamage",
-   "takes": [],
-   "notes": "Not affected.",
-   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
-   "read": "2026-12-20",
-   "tag": "V"
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The motes: elemental bonuses (Nourish, Valence Formation, Arcane Thermodynamic) and flat crit reach them; base damage buffs and multipliers such as Eclipse do not.",
+   "source": "https://wiki.warframe.com/w/Jade_Stars",
+   "read": "2026-12-26",
+   "tag": "V",
+   "crit": {
+    "chance": 0,
+    "multiplier": 1.0,
+    "canCrit": true,
+    "flatCrit": true,
+    "source": "https://wiki.warframe.com/w/Jade_Stars",
+    "read": "2026-12-26",
+    "tag": "V"
+   }
   },
   {
    "ability": "Bastille",

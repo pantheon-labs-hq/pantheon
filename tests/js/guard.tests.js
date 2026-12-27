@@ -85,4 +85,9 @@
     return only.level === 'warn' && /It carries 3 Forma, lost with it\./.test(only.text) && spare.level === 'info' && /subsume the one with no Forma/.test(spare.text) &&
       both.level === 'warn' && /each of yours carries Forma \(the fewest: 1\)/.test(both.text) && !/Forma/.test(bare.text.replace(G.STEPS.subsume.loses, ''));
   });
+  T('guard: the keep list covers a thing by its name, and the parts of a Prime by the name they begin with (2026-12-25)', () => {
+    const keep = ['Test Nikana Prime', ' made mod '];
+    return G.keepCovers('Test Nikana Prime Hilt', keep) && G.keepCovers('Test Nikana Prime', keep) && G.keepCovers('Made Mod', keep) && !G.keepCovers('Made Mod Two', keep) && !G.keepCovers('Test Nikana Primed', keep) &&
+      !G.keepCovers('', keep) && !G.keepCovers('Made Mod', null);
+  });
 })(window.PantheonTest);

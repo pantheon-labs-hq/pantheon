@@ -1,11 +1,11 @@
-// Pantheon page shell (M0): a top row for the pages used most, the "All pages" panel for every page in its group
+// Pantheon page shell (M0): a sidebar with every page, the "Go to" panel with every page in its group
 // with a "Go to" box (the list and the search are in engine/pages.js), and the Home status cards. Talks only to the
 // local helper (same origin) with the session token.
 'use strict';
 
 const TOKEN = document.querySelector('meta[name="pantheon-token"]').content;
 
-// The pages (engine/pages.js). DAILY: home and the top row; MORE: the rest. Both keep their names for the code that
+// The pages (engine/pages.js). DAILY: home and the pages used most; MORE: the rest. Both keep their names for the code that
 // looks a page up by its id.
 const DAILY = [PantheonPages.all()[0]].concat(PantheonPages.row());
 const MORE = PantheonPages.all().filter(p => p.id !== 'home' && !p.row);
@@ -26,7 +26,7 @@ let dataPoll = null;
 
 // One theme for the whole app. Inspired by the owner's visual samples (design/visual-references.md).
 const THEMES = [
-  { id: 'vitruvian', name: 'Vitruvian Blueprint', about: 'Gold filament on deep indigo (default)', chips: ['#110f20', '#c9a24a', '#f3d27a', '#b5522e'], decor: '<div class="arches"></div><div class="grain"></div>', motes: 10 },
+  { id: 'vitruvian', name: 'Gold and night blue', about: 'Pantheon\'s own look (default)', chips: ['#0b1022', '#1f2a4a', '#c9a24a', '#f3ede0'], decor: '', motes: 0 },
   { id: 'pantheon', name: 'Pantheon', about: 'Gold filament, cool halo, drifting dust', chips: ['#11101f', '#c9a24a', '#6f8fe0', '#6fcfbf'], decor: '<div class="grain"></div><div class="halo"></div>', motes: 14 },
   { id: 'nocturne', name: 'Nocturne', about: 'Light on blue and red darkness', chips: ['#0a0f33', '#200712', '#4fb6ff', '#e8f6ff'], decor: '<div class="halo"></div><div class="ring"></div>', motes: 12 },
   { id: 'dune', name: 'Dune', about: 'Warm dusk, drifting sand', chips: ['#2b1a16', '#b9734a', '#f2c46d', '#fff1c2'], decor: '<div class="sun"></div>', motes: 22 },
@@ -264,7 +264,7 @@ function renderSettings() {
     // (Plan 54) The layout (Desktop or Pages) and the desktop's own settings.
     { id: 'desktop', label: 'Desktop', draw: () => typeof renderDesktopSettings === 'function' ? renderDesktopSettings() : [] },
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
-    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), typeof renderModeratorKey === 'function' ? renderModeratorKey() : null, typeof renderSiteBrowserSettings === 'function' ? renderSiteBrowserSettings() : null, renderDeCheckSettings()] },
+    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), typeof renderModeratorKey === 'function' ? renderModeratorKey() : null, typeof renderTileShare === 'function' ? renderTileShare() : null, typeof renderErrorShare === 'function' ? renderErrorShare() : null, typeof renderSiteBrowserSettings === 'function' ? renderSiteBrowserSettings() : null, renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
     { id: 'ai', label: 'Local AI', draw: () => [renderCephalon()] },
     // (s57, the owner: "Settings gets a new 'Update' tab") Pantheon's own updates (app/js/appupdate.js).
@@ -286,11 +286,11 @@ function renderSettings() {
   const glance = el('div', { class: 'figures st-glance' }, ...tiles.map(([name, value, on, tab, section]) => el('button', { class: 'figure st-tile' + (on === true ? ' st-on' : on === false ? ' st-off' : ''), type: 'button', 'aria-label': name + ': ' + (on == null ? value : on ? 'on' : 'off') + '. Open its settings', onclick: () => open(tab, section) },
     el('div', { class: 'figure-name' }, name),
     on == null ? el('div', { class: 'figure-value mm-small' }, value) : el('span', { class: 'th-pill ' + (on ? 'th-fine' : 'nr-out') }, on ? 'On' : 'Off'))));
+  TABS.push({ id: 'glance', label: 'All at a glance', draw: () => [glance] });   // (2026-12-26) on a tab of its own: it stood above every tab
   return [
     el('h1', {}, 'Settings'),
     el('p', { class: 'lead' }, 'Saved on this PC for this Windows user.'),
     settingsNoteLine(),
-    glance,
     typeof subTabs === 'function' ? subTabs('settings', TABS) : el('div', {}, ...[].concat(...TABS.map(t => t.draw())))
   ];
 }
@@ -599,7 +599,7 @@ function renderGameFiles() {
 }
 // Settings > Things to keep (s52; the owner: keep-rules are the player's to set). Names of Warframes, weapons or mods
 // Pantheon must never call safe to use up or sell: a step that would use one up gets a warning (today: subsuming a
-// Warframe in the Warframe planner), and Seshat's Selling tab leaves them and their parts out. Kept by the helper with the other settings.
+// Warframe in the Warframe planner), Seshat's Selling tab and Mitra's trade list leave them and their parts out. Kept by the helper with the other settings.
 function renderKeepRules() {
   const G = typeof PantheonGuard !== 'undefined' ? PantheonGuard : null, keep = G ? G.keepList(userSettings.keep) : [];
   const box = el('input', { class: 'field field-small', type: 'text', maxlength: '80', placeholder: 'A name, as the game writes it', 'aria-label': 'Something to keep' });
@@ -608,7 +608,7 @@ function renderKeepRules() {
   const add = () => { const n = box.value.trim(); if (!n) { note.textContent = 'Type a name first.'; return; } save(keep.concat([n])); };
   box.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
   return el('section', { class: 'section' }, el('h2', {}, 'Things to keep'),
-    el('p', { class: 'dim' }, 'Name anything Pantheon should never call safe to use up or sell: a Warframe, a weapon, a mod. A step that would use it up then comes with a warning, and Seshat leaves it and its parts out of what you could sell. Pantheon already warns about the only copy of a Warframe that carries a build; this list is yours to add to.'),
+    el('p', { class: 'dim' }, 'Name anything Pantheon should never call safe to use up or sell: a Warframe, a weapon, a mod. A step that would use it up then comes with a warning, and Seshat leaves it and its parts out of what you could sell, and Mitra out of what you could trade. Pantheon already warns about the only copy of a Warframe that carries a build; this list is yours to add to.'),
     el('div', { class: 'row-actions' }, box, el('button', { class: 'btn btn-secondary', type: 'button', 'data-keep-add': '1', onclick: add }, 'Keep this'), note),
     keep.length ? el('ul', { class: 'lo-extra' }, ...keep.map(n => el('li', {}, n + ' ', el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'aria-label': 'Stop keeping ' + n, onclick: () => save(keep.filter(x => x !== n)) }, 'Remove'))))
       : el('p', { class: 'dim' }, 'Nothing on your list yet.'));
@@ -689,6 +689,15 @@ function renderIconAndShortcuts() {
     el('div', { class: 'choice-row' }, make), result);
 }
 
+// (2026-12-26) Asked: "form handling for pantheon users". Two forms on Pantheon's own pages, opened in the player's
+// browser; the form in the page runs at Tally (tally.so). The pages are in the pantheon-relay repository, site/.
+// Pantheon sends nothing itself: the link carries its version number, which the form fills in, and nothing else.
+const TELL_US_FORMS = { problem: 'https://pantheon-labs-hq.com/report', idea: 'https://pantheon-labs-hq.com/idea' };
+function tellUsLink(kind, words) {
+  const v = lastStatus && lastStatus.version;
+  return el('a', { class: 'btn btn-secondary', href: TELL_US_FORMS[kind] + (v ? '?version=' + encodeURIComponent(v) : ''), target: '_blank', rel: 'noopener noreferrer' }, words);
+}
+
 function renderAbout() {
   const s = lastStatus || {};
   const pkg = s.package;
@@ -707,7 +716,10 @@ function renderAbout() {
   return el('section', { class: 'section' }, el('h2', {}, 'About Pantheon'),
     el('p', {}, 'Version ' + (s.version || '?') + (pkg ? ' · package built ' + formatLocal(pkg.builtAt) + ' · passed ' + pkg.testedChecks + ' checks' : ' · development copy')),
     el('p', { class: 'dim' }, 'Free and non-commercial. Game data: Digital Extremes, WFCD, WARFRAME Wiki (CC BY-NC-SA). Not affiliated with Digital Extremes.'),
-    el('div', { class: 'row-actions' }, check), result);
+    el('div', { class: 'row-actions' }, check), result,
+    el('h3', {}, 'Tell us'),
+    el('p', { class: 'dim' }, 'These forms open in your browser, on Pantheon\'s website. Tally (tally.so) runs them. The link carries Pantheon\'s version number. Everything else is what you write there.'),
+    el('div', { class: 'row-actions' }, tellUsLink('problem', 'Report a problem'), tellUsLink('idea', 'Share an idea')));
 }
 
 
@@ -836,23 +848,24 @@ function plainStatus(message) {
   return typeof message === 'string' ? el('p', { role: 'status' }, message) : el('p', { role: 'status', title: message.detail ? 'Details: ' + message.detail : '' }, message.text);
 }
 
-// The top row (the pages used most, a few plain words under each name) and the "All pages" panel (every page in its
+// The sidebar (every page by its plain name, in its group) and the "Go to" panel (every page in its
 // group, with a line for what it does). The page that is open is marked in both.
 function renderNav() {
   // (Plan 56) The page in front may have changed: the assistant's panel is told (app/js/page-context.js).
   if (typeof pageContextFrontChanged === 'function') pageContextFrontChanged();
   const myth = name => (typeof mythText === 'function' ? mythText(name) : '');
-  const tabs = document.getElementById('tabs');
-  // (a11y pass) The row and the panel are drawn anew: the button that had the keyboard's focus is given it back (a page
-  // opened from either left focus at the page's start).
+  const rail = document.getElementById('rail');
+  // (a11y pass) The sidebar and the panel are drawn anew: the button that had the keyboard's focus is given it back (a
+  // page opened from either left focus at the page's start).
   const navFocus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nav || null : null;
-  const navIn = navFocus ? (tabs.contains(document.activeElement) ? 'tabs' : 'side') : null;
-  // (Redesign, s57: the owner's pick of 2026-12-01) A button says what the page is for ("Build", "World"); the page
-  // keeps its god's name as its title once it is open, and the name is in the button's tooltip.
-  tabs.replaceChildren(...PantheonPages.row().map(m => el('button', {
-    class: 'tab tab-plain', type: 'button', 'data-nav': m.id, 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.name,
-    onclick: () => show(m.id)
-  }, m.menu || m.name)));
+  const navIn = navFocus ? (rail.contains(document.activeElement) ? 'rail' : 'side') : null;
+  // (2026-12-26, "hard to navigate") The sidebar: every page, always in sight, one click away, by what it is for. The
+  // page's god is in the button's description and beside the page's title.
+  const railItem = m => el('button', { class: 'rail-item', type: 'button', 'data-nav': m.id, 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.id === 'home' ? null : m.name + ': ' + m.does,
+    onclick: () => { show(m.id); window.scrollTo(0, 0); } }, m.menu || m.job);
+  const railAt = rail.scrollTop;
+  rail.replaceChildren(railItem(PantheonPages.HOME), ...PantheonPages.GROUPS.map(g => el('div', { class: 'rail-group', role: 'group', 'aria-label': g.name }, el('div', { class: 'rail-name', 'aria-hidden': 'true' }, g.name), ...g.pages.map(railItem))));
+  rail.scrollTop = railAt;
   const side = document.getElementById('sideNav');
   side.replaceChildren(...PantheonPages.GROUPS.map(g => el('div', { class: 'page-group', 'data-group': g.id },
     el('h2', { class: 'page-group-name' }, g.name),
@@ -861,7 +874,7 @@ function renderNav() {
       onclick: () => { show(m.id); toggleMenu(false); }
     }, m.menu || m.name, el('span', { class: 'job' }, m.name + ' · ' + m.does))))));
   filterPages();
-  if (navFocus) { const back = (navIn === 'tabs' ? tabs : side).querySelector('[data-nav="' + navFocus + '"]'); if (back && !back.closest('[hidden]')) back.focus({ preventScroll: true }); }
+  if (navFocus) { const back = (navIn === 'rail' ? rail : side).querySelector('[data-nav="' + navFocus + '"]'); if (back && !back.closest('[hidden]')) back.focus({ preventScroll: true }); }
 }
 
 // "Go to": only the pages the text finds are left in the panel, the best one marked as the one Enter opens.
@@ -1077,9 +1090,9 @@ function goToActions() {
   list.push(Object.assign({}, cmd('quit'), { run: () => pantheonClose() }));
   if (typeof appUpdateCheck === 'function') list.splice(2, 0, { id: 'appupdate', name: 'Check for Pantheon updates', words: 'look for updates new version', sub: 'Action · Settings', run: () => { PantheonBlocks.rememberTab('settings', 'update'); show('settings'); appUpdateCheck(); } });
   for (const t of THEMES) if (t.id !== userSettings.theme) list.push({ id: 'theme-' + t.id, name: 'Theme: ' + t.name, words: 'switch change colour color look', sub: 'Action · ' + t.about, run: () => saveSettings({ theme: t.id }) });
-  const layout = userSettings.layout || 'desktop';
+  const layout = userSettings.layout === 'desktop' ? 'desktop' : 'pages';
   if (layout !== 'desktop') list.push({ id: 'layout-desktop', name: 'Switch to the Desktop layout', words: 'windows taskbar start menu', sub: 'Action', run: () => saveSettings({ layout: 'desktop' }) });
-  if (layout !== 'pages') list.push({ id: 'layout-pages', name: 'Switch to the Pages layout', words: 'one page at a time no windows', sub: 'Action', run: () => saveSettings({ layout: 'pages' }) });
+  if (layout !== 'pages') list.push({ id: 'layout-pages', name: 'Switch to the Sidebar layout', words: 'pages one page at a time no windows', sub: 'Action', run: () => saveSettings({ layout: 'pages' }) });
   return list;
 }
 // Close Pantheon (Go to's action): asks first, then stops the helper (POST /api/stop) and says so on the page, as
@@ -1267,6 +1280,8 @@ const namesReady = Promise.all([
   fetch('/data/aliases.json').then(r => (r.ok ? r.json() : null)).then(t => { if (t) PantheonCodex.setAliases(t); }).catch(() => {})]);
 // A guessed name for a path the catalogue does not name, marked as a guess; null when there is none.
 function guessedName(id) {
+  const known = id && typeof PantheonLabels !== 'undefined' ? PantheonLabels.curated(id) : null;   // a name on the checked list is no guess
+  if (known) return known;
   const model = id ? namerModelNow() : null, g = model ? PantheonNamer.guess(model, id) : null;
   return g ? g.name + ' (guessed' + (g.kind ? ': ' + g.kind.toLowerCase() : '') + ')' : null;
 }
@@ -1663,6 +1678,8 @@ function dropDiffSource(diff) {
 // ---------- Account (Hermes import, Muninn arsenal, Norns history) ----------
 let accountsStatus = null;   // /api/accounts
 let account = null;          // PantheonAccount.buildAccount result for the current account
+let accountInventoryNow = null;   // the same with what was bought or traded since laid over it (provisional: PantheonAccount.withItems); for owned counts, never shared
+let accountSince = { notes: new Map(), unmatched: [] };   // what that changed, by item id
 let accountInventory = null; // the account's inventory as the helper keeps it (Ebisu's standing rules read it); in memory only
 let accountLoadedFor = null; // "<key>|<importedAt>|<catalogueBuild>"
 let accountHistory = [];
@@ -1675,10 +1692,12 @@ let accountPlay = null;       // /api/eelog: EE.log setting, status and play ses
 let accountPlayAsked = false; // (polish pass 3) whether /api/eelog has been asked once (accountPlay null before: not known yet)
 let accountPlayKey = null;    // (bug hunt 6) the account those sessions are for ('' for all), for their places
 let accountMissions = [];     // /api/missions: the mission ledger (P1), newest first
+let accountStays = [];        // (2026-12-26) its records that are no mission (PantheonPlay.apart): [{ mission, why }]
+let killGames = {};          // (2026-12-25) /api/account/kill-check: missions' kills as the game counted them { missionId: { kills, exact, own } }
 let relicReadsKept = [];      // (2026-12-18) /api/relic-reads: the relic reward screens the helper read by itself, newest first
-let lachesisView = { period: 'all', steelPath: '', squad: '', type: '', enemiesOf: '' };
+let lachesisView = { period: 'all', steelPath: '', squad: '', type: '', enemiesOf: '', listed: 100 };   // listed: how many missions the list shows
 // Plan 22 rule 2: Lachesis back to every mission (no filter picked).
-function lachesisClear() { lachesisView = { period: 'all', steelPath: '', squad: '', type: '' }; if (current === 'lachesis') show('lachesis'); }
+function lachesisClear() { lachesisView = { period: 'all', steelPath: '', squad: '', type: '', listed: 100 }; if (current === 'lachesis') show('lachesis'); }
 if (typeof clearPlace === 'function') clearPlace({
   id: 'lachesis', page: 'lachesis', label: 'Lachesis: the filters on your missions',
   picked: () => lachesisView.period !== 'all' || !!lachesisView.steelPath || !!lachesisView.squad || !!lachesisView.type,
@@ -1745,13 +1764,16 @@ async function refreshAccountsNow() {
   accountPlayAsked = true;
   accountPlayKey = metaNow ? metaNow.key : '';
   const missionsFor = metaNow ? metaNow.key + '|' + (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : 'none') : null;
-  if (!metaNow) { accountMissions = []; accountMissionsFor = null; }
+  if (!metaNow) { killGames = {}; missionTallies = []; accountMissions = []; accountStays = []; accountMissionsFor = null; }
   else if (missionsFor !== accountMissionsFor || Date.now() - accountMissionsAt > 60000) {
-    try { accountMissions = (await apiKept('/api/missions?key=' + metaNow.key)).missions || []; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissions = []; accountMissionsFor = null; }
+    try { const read = PantheonPlay.apart((await apiKept('/api/missions?key=' + metaNow.key)).missions); accountMissions = PantheonPlay.tidy(read.missions); accountStays = read.stays; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissions = []; accountStays = []; accountMissionsFor = null; }
     try { relicReadsKept = (await api('/api/relic-reads')).reads || []; } catch (e) { relicReadsKept = []; }
+    try { killGames = PantheonPlay.keptKills({ missions: accountMissions, stays: accountStays }, (await api('/api/account/kill-check?key=' + metaNow.key)).games); } catch (e) { killGames = {}; }
+    try { missionTallies = (await apiKept('/api/account/mission-tallies?key=' + metaNow.key)).rows || []; } catch (e) { missionTallies = []; }   // (2026-12-25) for the summary card (mission-card.js)
   }
   const playSig = (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : '') +
-    ':' + accountMissions.length + ':' + (accountMissions[0] ? accountMissions[0].id + '/' + accountMissions[0].endedAt : '');
+    ':' + accountMissions.length + ':' + (accountMissions[0] ? accountMissions[0].id + '/' + accountMissions[0].endedAt : '') +
+    ':' + missionTallies.length + '/' + (missionTallies.length ? missionTallies[missionTallies.length - 1].endedAt : '') + ':' + Object.keys(killGames).length;
   accountsReadData = true;   // (from here this run goes by dataStatus as it is now: a newer one needs another run)
   const signature = JSON.stringify(accountsStatus) + '|' + playSig + '|' + accountLoadedFor + '|' + (dataStatus && dataStatus.current ? dataStatus.current.build : '');
   if (signature === accountsSignature) return; // nothing changed: don't redraw (keeps open sections and scroll)
@@ -1762,7 +1784,10 @@ async function refreshAccountsNow() {
   if (meta && dataStatus && dataStatus.current) {
     // (s59, plan 43) What EE.log saw since the copy (the baseline's eelogSince) is laid over it: rebuilt when it grows.
     const ee = accountBaseline && accountBaseline.eelogSince ? accountBaseline.eelogSince : null;
-    const stamp = meta.key + '|' + meta.importedAt + '|' + dataStatus.current.build + '|' + (ee ? ee.lastAt + ':' + ee.missions : '') + '|' + (meta.profileAt || 0) + '|' + userSettings.deCheck + userSettings.deFill;
+    // (2026-12-25) What was bought or traded since: each purchase with the count its price was settled with, if it was.
+    const bought = ee && Array.isArray(ee.purchases) && ee.purchases.length ? pricedPurchases(ee.purchases).rows : [], traded = (ee && ee.trades) || [];
+    const since = bought.map(r => r.at + ':' + r.count + ':' + ((r.match && r.match.state) || '')).join(',') + ';' + traded.map(t => t.at).join(',');
+    const stamp = since + '|' + meta.key + '|' + meta.importedAt + '|' + dataStatus.current.build + '|' + (ee ? ee.lastAt + ':' + ee.missions : '') + '|' + (meta.profileAt || 0) + '|' + userSettings.deCheck + userSettings.deFill;
     if (stamp !== accountLoadedFor) {
       try {
         const cat = await loadCatalogue();
@@ -1772,22 +1797,35 @@ async function refreshAccountsNow() {
         // log is first made, or while it is behind this copy, the copy is laid as before: DE's newer or missing values
         // (Plan 52, unless switched off), then EE.log's readings since the copy (s59, plan 43).
         let rec = null;
-        try { const rr = await api('/api/account/record?key=' + meta.key); rec = rr && rr.record ? rr.record : null; } catch (e) { rec = null; }
+        // (2026-12-26) What is new is first added to that log, beside the helper's other work: asked again every 0.4 s until
+        // it is, and after 20 s the record is taken as the log stands.
+        try {
+          let rr = null; const upto = Date.now() + 20000;
+          for (;;) {
+            const late = Date.now() > upto;
+            rr = await api('/api/account/record?key=' + meta.key + (late ? '&asis=1' : ''));
+            if (late || !rr || !rr.syncing) break;
+            await new Promise(done => setTimeout(done, 400));
+          }
+          rec = rr && rr.record ? rr.record : null;
+        } catch (e) { rec = null; }
         const byId0 = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById : null;
         const byRec = rec ? PantheonAccount.fromRecord(inv, rec, { copyAt: Number(meta.sourceTime) || 0, knownItem: byId0 ? id => byId0.has(id) : null }) : null;
         accountRecord = byRec && byRec.record ? rec : null;
         let checked, applied;
+        const gains = PantheonAccount.gainsSince(bought, traded, { idOf: sinceItemId, known: id => !!catalogueById && catalogueById.has(id) });
+        const now = i => { const w = PantheonAccount.withItems(i, gains.items); accountSince = { notes: w.notes, unmatched: gains.unmatched }; return w.inv; };
         if (accountRecord) {
           // (the DE check still runs, for its report; the values laid are the record's)
           if (typeof deCheckRun === 'function') await deCheckRun(meta, inv, { fill: false, filled: byRec.laid.filled });
           checked = byRec.inv;
           applied = { descent: byRec.laid.descent, sorties: byRec.laid.sorties, periodic: byRec.laid.periodic };
-          account = PantheonAccount.buildAccount(byRec.inv, cat, { guess: guessedName, eelog: { xp: byRec.laid.xp } });
+          account = PantheonAccount.buildAccount(accountInventoryNow = now(byRec.inv), cat, { guess: guessedName, eelog: { xp: byRec.laid.xp } });
         } else {
           checked = typeof deCheckRun === 'function' ? await deCheckRun(meta, inv) : inv;
           const laid = PantheonAccount.withEeLog(checked, ee);
           applied = laid.applied;
-          account = PantheonAccount.buildAccount(laid.inv, cat, { guess: guessedName, eelog: ee });
+          account = PantheonAccount.buildAccount(accountInventoryNow = now(laid.inv), cat, { guess: guessedName, eelog: ee });
         }
         accountEeApplied = ee ? Object.assign({ since: ee.since, missions: ee.missions, xpItems: account.arsenal.filter(a => a.xpFromLog > 0).length, purchases: Array.isArray(ee.purchases) ? ee.purchases : [] }, applied) : null;
         accountInventory = checked;   // (bug hunt 3, BH3-031) with DE's values filled in, as the account is built from
@@ -1801,9 +1839,9 @@ async function refreshAccountsNow() {
         [accountInfusionLog, accountFeedingLog] = await Promise.all([logOf('infusions.json'), logOf('feedings.json')]);
         accountLoadedFor = stamp;
         accountsSignature = JSON.stringify(accountsStatus) + '|' + playSig + '|' + accountLoadedFor + '|' + dataStatus.current.build;
-      } catch (e) { account = null; accountInventory = null; accountProblem = String((e && e.message) || e); }
+      } catch (e) { account = null; accountInventory = null; accountInventoryNow = null; accountProblem = String((e && e.message) || e); }
     }
-  } else if (!meta) { account = null; accountInventory = null; accountRecord = null; accountLoadedFor = null; accountProblem = ''; }
+  } else if (!meta) { account = null; accountInventory = null; accountInventoryNow = null; accountRecord = null; accountLoadedFor = null; accountProblem = ''; }
   // The header's tabs count what is left to do: drawn again when the account or the mission history has changed.
   if (typeof worldTabsDraw === 'function') worldTabsDraw();
   if (typeof boosterDraw === 'function') boosterDraw();   // (s57) the account's own boosters and blessings
@@ -1961,13 +1999,15 @@ function accountBar() {
       await fetch('/api/account/rename', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: meta.key, name }) });
       refreshAccounts();
     } }, 'Rename');
-    parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { 'aria-description': formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
+    // (after 0.1.92) a stand-in entry (the account's own files could not be read): said so, with no source or time
+    if (meta.source === 'unreadable') parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { class: 'warn' }, ' · this account\u2019s files could not be read just now; Pantheon reads them again at its next start or import'), ' ', rename));
+    else parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { 'aria-description': formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
   }
   return el('section', { class: 'card' }, ...parts);
 }
 
 // ---------- Source provenance (Auto merge) ----------
-const SOURCE_LABEL = { aleca: 'AlecaFrame', json: 'a JSON file', 'de-profile': 'public profile', screen: 'screen reading', eelog: 'the game\'s log', manual: 'entered by hand' };
+const SOURCE_LABEL = { aleca: 'AlecaFrame', json: 'a JSON file', unreadable: 'files that could not be read', 'de-profile': 'public profile', screen: 'screen reading', eelog: 'the game\'s log', manual: 'entered by hand' };
 function sourceLabel(s) { return SOURCE_LABEL[s] || s; }
 function fmtAge(at) {
   if (!at) return '';
@@ -2042,19 +2082,53 @@ function purchaseGame() {
   }
   return purchaseGameData;
 }
-// (2026-12-12) Each purchase checked against AlecaFrame's copies before and after it (the account history).
+// (2026-12-25) What the shops' panels showed as something was bought (/api/vendors/prices?bought=1, "Read vendor prices
+// from the screen"): asked for once, and again while the newest purchase is under two minutes old when it was asked (a
+// panel's price is kept some seconds after the purchase), 20 s apart at most; the page that asked is drawn again when
+// something new came.
+let purchaseFixes = [];   // what the player said was paid (the same answer's corrections)
+let purchasePanels = null, purchasePanelsAt = 0, purchasePanelsBusy = false;
+function purchaseRead(list) {
+  const newest = (list || []).reduce((m, p) => Math.max(m, Number(p && p.at) || 0), 0), now = Date.now();
+  if (!purchasePanelsBusy && (!purchasePanelsAt || (newest + 120000 > purchasePanelsAt && now - purchasePanelsAt > 20000))) {
+    purchasePanelsAt = now; purchasePanelsBusy = true;
+    api('/api/vendors/prices?bought=1').then(d => {
+      const was = JSON.stringify([purchasePanels || [], purchaseFixes]); purchasePanels = (d && d.rows) || []; purchaseFixes = (d && d.corrections) || [];
+      if (JSON.stringify([purchasePanels, purchaseFixes]) !== was && (current === 'muninn' || current === 'seshat')) show(current);
+    }).catch(() => {}).then(() => { purchasePanelsBusy = false; });
+  }
+  return purchasePanels || [];
+}
+// Each purchase with its spending from every source, or marked not matched (PantheonPurchases.assign): the price lists,
+// the shop's panel as it was read, and (2026-12-12) AlecaFrame's copies before and after it (the account history).
 function pricedPurchases(list) {
-  const out = PantheonPurchases.priceAll(list, purchaseShops(), purchaseName, purchaseGame());
-  PantheonPurchases.checkInventory(out.rows, typeof accountHistory !== 'undefined' ? accountHistory : [], typeof accountMissions !== 'undefined' ? accountMissions : []);
-  return out;
+  return PantheonPurchases.assign(PantheonPurchases.priceAll(list, purchaseShops(), purchaseName, purchaseGame()), { vendorRows: purchaseRead(list), corrections: purchaseFixes, nameOf: purchaseName, table: purchaseShops(),
+    history: typeof accountHistory !== 'undefined' ? accountHistory : [], missions: typeof accountMissions !== 'undefined' ? accountMissions : [] });
 }
 function purchaseInventory(r) { return PantheonPurchases.inventoryText(r, purchaseName, purchaseShops()); }
 // A priced purchase in words: "2 x Syndicate Relic Pack, 40,000 Red Veil standing" (or "price not known").
 function purchaseText(r) {
-  const p = PantheonPurchases.priceText(r);
-  return (r.count > 1 ? r.count + ' x ' : '') + r.name + (p ? ', ' + p + (r.sure ? '' : " (if it was this shop's)") : r.choices && r.choices.length ? ', one of ' + r.choices.map(c => PantheonPurchases.priceText(Object.assign({}, c, { shopName: c.shopName }))).join(' or ') : r.extra ? ', ' + r.extra.charAt(0).toLowerCase() + r.extra.slice(1) : ', price not known')
-    + (r.outcome === 'done' ? '' : ' (not seen to finish)') + (purchaseInventory(r) ? '. ' + purchaseInventory(r) : '');
+  const p = PantheonPurchases.priceText(r), why = PantheonPurchases.matchText(r), low = t => t.charAt(0).toLowerCase() + t.slice(1), open = r.match && r.match.state === 'unmatched';
+  return (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.seller ? ' from ' + r.seller : '') + (p ? ', ' + p : open ? ', ' + low(why) + (r.extra ? ' (' + low(r.extra) + ')' : '') : r.extra ? ', ' + low(r.extra) : ', price not known')
+    + (r.outcome === 'done' ? '' : ' (not seen to finish)') + (!open && why ? '. ' + why : '') + (purchaseInventory(r) ? '. ' + purchaseInventory(r) : '');
 }
+// (2026-12-25) An item's id by the name a trade's lines give it (blueprints and parts by their whole name); null when none.
+let sinceNames = null;
+function sinceItemId(name) {
+  if (!sinceNames || sinceNames.cat !== catalogue) {
+    const by = new Map();
+    for (const r of catalogue || []) {
+      const k = r && r.id && /^\/Lotus\/(?!StoreItems\/)/.test(r.id) ? PantheonCodex.nameKey(String(r.name || '').replace(/<[^>]+>\s*/g, '')) : '';
+      if (k) by.set(k, by.has(k) && by.get(k) !== r.id ? null : r.id);   // (a name two things share names neither)
+    }
+    sinceNames = { cat: catalogue, by };
+  }
+  return sinceNames.by.get(PantheonCodex.nameKey(name)) || null;
+}
+// What the log changed of an owned count since AlecaFrame's copy, in words ('' for nothing).
+function sinceTip(id) { return PantheonAccount.sinceText(accountSince.notes.get(id)); }
+// A count for a table's cell, marked when it is provisional.
+function sinceCell(id, text) { const tip = sinceTip(id); return tip ? el('td', { title: tip }, text, el('span', { class: 'dim' }, ' \u00b7 from the game\'s log')) : el('td', {}, text); }
 // (s59, plan 43) The tooltip of a rank that includes affinity the game logged since AlecaFrame's copy.
 function logTip(a) { return a && a.xpFromLog > 0 ? 'Includes ' + a.xpFromLog.toLocaleString(PantheonFormat.locale()) + " affinity the game logged since AlecaFrame's copy (an estimate until its next copy)" : null; }
 // (2026-12-23, the mastered count not known) When the helper could not work out the mastered count (masteredCountNote),
@@ -2142,10 +2216,12 @@ function baselinePanel() {
     if (ee.sorties) bits.push(ee.sorties + ' Sortie or Archon Hunt mission' + PantheonFormat.s(ee.sorties) + ' done');
     if (ee.periodic) bits.push(ee.periodic + ' Steel Path incursion, Maroo, Clem or alert mission' + PantheonFormat.s(ee.periodic) + ' done');
     if (ee.xpItems) bits.push('affinity for ' + ee.xpItems + ' item' + PantheonFormat.s(ee.xpItems) + ' (an estimate: a Forma since then is not in the log)');
-    // (s59) Purchases from vendors: listed, not counted into the copy (the log has no count and no price).
+    // (2026-12-25) Purchases and trades: what they changed in the owned counts, then each purchase.
+    for (const [id, n] of accountSince.notes) bits.push('Owned count changed: ' + (purchaseName(id) || leafName(id)) + ' ' + (n.change < 0 ? '\u2212' : '+') + Math.abs(n.change).toLocaleString(PantheonFormat.locale()) + (n.atLeast ? ' or more' : '') + ' (' + n.how.join(', ') + ')');
+    if (accountSince.unmatched.length) bits.push('Not counted, because Pantheon doesn\'t know the item by that name: ' + accountSince.unmatched.join(', '));
     for (const r of pricedPurchases(ee.purchases || []).rows) bits.push('Bought: ' + purchaseText(r));
     parts.push(el('section', { class: 'section' }, el('h2', {}, 'From the game\'s log since the copy'),
-      el('p', { class: 'dim' }, ee.missions || (ee.purchases && ee.purchases.length) ? ee.missions + ' activit' + PantheonFormat.word(ee.missions, 'y', 'ies') + ' logged since AlecaFrame\'s copy of ' + when + '. Laid over the copy until AlecaFrame writes a newer one:' : 'Nothing logged since AlecaFrame\'s copy of ' + when + '.'),
+      el('p', { class: 'dim' }, ee.missions || (ee.purchases && ee.purchases.length) || accountSince.notes.size || accountSince.unmatched.length ? ee.missions + ' activit' + PantheonFormat.word(ee.missions, 'y', 'ies') + ' logged since AlecaFrame\'s copy of ' + when + '. Laid over the copy until AlecaFrame writes a newer one:' : 'Nothing logged since AlecaFrame\'s copy of ' + when + '.'),
       bits.length ? el('ul', {}, ...bits.map(t => el('li', {}, t))) : null));
   }
   return parts;
@@ -2212,8 +2288,7 @@ function helminthPanel(h) {
 }
 
 function renderMuninn() {
-  const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own, read from AlecaFrame. Nothing is sent anywhere.'), accountBar(),
-    typeof deCheckLine === 'function' ? deCheckLine(false) : null];   // (plan 52) the check against DE's profile
+  const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own, read from AlecaFrame. Nothing is sent anywhere.'), accountBar()];
   if (!dataStatus || !dataStatus.current) { parts.push(gameDataWaiting()); return parts; }
   if (!account) {
     const b = accountBaseline;
@@ -2264,19 +2339,21 @@ function renderMuninn() {
   tab.overview.push(el('div', { class: 'figures section' },
     fig('Credits', s.credits.toLocaleString(PantheonFormat.locale())), fig('Endo', s.endo.toLocaleString(PantheonFormat.locale())), fig('Platinum', platNow.toLocaleString(PantheonFormat.locale()), platNote),
     fig('Focus school', s.focus.active || 'none')));
-  if (C1 && s.focus.points.length) tab.overview.push(el('section', { class: 'section' }, el('h2', {}, 'Focus'),
+  const pair = el('div', { class: 'pair' });   // two short lists side by side
+  if (C1 && s.focus.points.length) pair.append(el('section', { class: 'section' }, el('h2', {}, 'Focus'),
     C1.bars(s.focus.points.map(p => ({ label: p.school + (p.school === s.focus.active ? ' (active)' : ''), value: p.points, text: p.points.toLocaleString(PantheonFormat.locale()) + ' points' })), { label: 'Focus points by school' })));
   // (s58, plan 39 B) Free slots per kind, from the inventory's slot bins; a full kind is marked, since a goal that
   // ends in one needs a slot first (Ganesha's path says so too).
-  if (Array.isArray(s.slots) && s.slots.length) tab.overview.push(el('section', { class: 'section' }, el('h2', {}, 'Slots'),
+  if (Array.isArray(s.slots) && s.slots.length) pair.append(el('section', { class: 'section' }, el('h2', {}, 'Slots'),
     el('ul', { class: 'plain' }, ...s.slots.map(b => el('li', {}, el('b', {}, b.label + ': '),
       (b.held != null ? b.held.toLocaleString(PantheonFormat.locale()) + ' held, ' : '') + (b.free > 0 ? b.free.toLocaleString(PantheonFormat.locale()) + ' free' : 'full, no slot free' + (b.price ? ' (the market sells ' + (b.price.slots === 1 ? 'one' : b.price.slots) + ' for ' + b.price.platinum + ' platinum)' : '')) + (b.bought ? ' (' + b.bought.toLocaleString(PantheonFormat.locale()) + ' bought or given)' : '')))),
     el('p', { class: 'dim' }, 'As of the last inventory read. A goal that ends in a kind that is full needs a slot first.')));
+  if (pair.childNodes.length) tab.overview.push(pair);
   const groupRows = [...new Set(account.arsenal.map(a => a.group))].map(g => { const inG = account.arsenal.filter(a => a.group === g); return { label: g, parts: [{ label: 'Mastered', value: inG.filter(a => a.mastered).length }, { label: 'Not yet mastered', value: inG.filter(a => !a.mastered).length }] }; });
   if (C1 && groupRows.length) tab.overview.push(el('section', { class: 'section' }, el('h2', {}, 'What you own'), C1.stackedBars(groupRows, { label: 'What you own, by kind, mastered and not' }),
     el('p', { class: 'dim' }, 'Every piece of gear you own, by kind. The Arsenal tab shows each one.')));
   // (Data convergence, step 6) You: who, what you own, how you play, the last weeks, what is left (muninn-you.js).
-  const you = typeof muninnYouPanel === 'function' ? muninnYouPanel() : null; if (you) tab.overview.unshift(you);
+  const you = typeof muninnYouPanel === 'function' ? muninnYouPanel() : null; if (you) tab.overview.push(you);
   const sl = sourcesLine(); if (sl) tab.overview.push(sl);
   // (2026-12-18, the owner: Nightwave, Dark Refractory, Archimedea and Helminth "are worldstate related") The Helminth
   // screen, its panel and the invigorations are Kairos's Helminth tab now (kairosHelminthTab, app/js/kairos.js); Focus,
@@ -2386,20 +2463,25 @@ function renderMuninn() {
   // (2026-12-19, polish pass) A name with a capital first letter: DE's data has a few in small letters ("additional mod
   // config slot for this item") among a list where every other starts with a capital.
   const capitalFirst = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
-  tab.resources.push(lazy(() => listSection('Resources', account.resources, ['Name', 'Count'], r => el('tr', {}, el('td', {}, capitalFirst(r.name)), el('td', {}, r.count.toLocaleString(PantheonFormat.locale()))), 'Filter resources')));
+  tab.resources.push(lazy(() => listSection('Resources', account.resources, ['Name', 'Count'], r => el('tr', {}, el('td', {}, capitalFirst(r.name)), sinceCell(r.type, r.count.toLocaleString(PantheonFormat.locale()))), 'Filter resources')));
   // (s57) Mods and Rivens is the game's INVENTORY / MODS screen (app/js/game-mods.js); arcanes, which the game keeps on
   // a screen of their own, are listed under it.
-  tab.mods.push(lazy(() => listSection('Arcanes', account.mods.filter(m => m.kind === 'Arcane'), ['Name', 'Copies', 'Best rank'], m => el('tr', {}, el('td', {}, m.name), el('td', {}, String(m.copies)), el('td', {}, String(m.bestRank))), 'Filter arcanes')));
+  tab.mods.push(lazy(() => listSection('Arcanes', account.mods.filter(m => m.kind === 'Arcane'), ['Name', 'Copies', 'Best rank'], m => el('tr', {}, el('td', {}, m.name), sinceCell(m.type, String(m.copies)), el('td', {}, String(m.bestRank))), 'Filter arcanes')));
   tab.standing.push(lazy(() => listSection('Standing', s.standing, ['Syndicate', 'Rank', 'Standing'], x => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.rank ?? '')), el('td', {}, x.standing.toLocaleString(PantheonFormat.locale()))), 'Filter syndicates')));
   tab.standing.push(lazy(() => listSection('Intrinsics', s.intrinsics, ['Class', 'Rank'], x => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.rank))), 'Filter intrinsics')));
   // How the account is loaded (the bar under the title) belongs to the Overview.
-  tab.overview.unshift(parts.splice(2, 1)[0]);
+  const reading = parts.splice(2, 1)[0];
   // (Plan 50) Share my account: a picture, a readable file and a Pantheon file for a friend (app/js/friends.js).
   if (typeof shareAccountSection === 'function') tab.overview.push(shareAccountSection());
+  // How the account is loaded: folded at the end while it works; first, and open, when reading is off or went wrong.
+  const aleca = (accountsStatus && accountsStatus.alecaframe) || {}, trouble = aleca.setting === 'off' || (aleca.lastResult && aleca.lastResult.ok === false) || accountProblem;
+  const check = typeof deCheckLine === 'function' ? deCheckLine(false) : null;   // (plan 52) the check against DE's profile
+  if (trouble) { tab.overview.unshift(reading); if (check) tab.overview.push(check); }
+  else tab.overview.push(plainDetails('muninn.reading', 'Where this comes from, and other ways to load your account', check, reading));
   parts.push(subTabs('muninn', [
     { id: 'overview', label: 'Overview', draw: () => opened(tab.overview) },
     { id: 'arsenal', label: 'Arsenal', count: account.arsenal.length, draw: () => opened(tab.arsenal) },
-    { id: 'mods', label: 'Mods and Rivens', draw: () => (typeof modsScreen === 'function' ? [modsScreen(() => show('muninn'))] : []).concat(opened(tab.mods)) },
+    { id: 'mods', label: 'Mods and Rivens', draw: () => (typeof modsScreen === 'function' ? [modsScreen(() => show('muninn'))] : []).concat(typeof rivenCheckSection === 'function' ? [rivenCheckSection()] : [], opened(tab.mods)) },
     { id: 'resources', label: 'Resources', draw: () => opened(tab.resources) },
     // (s57, Plan 36) The game's Foundry and Void Relics screens, as seen in the running game (app/js/game-screens.js).
     { id: 'foundry', label: 'Foundry', draw: () => typeof foundryScreen === 'function' ? [foundryScreen(() => show('muninn'))] : [] },
@@ -2418,10 +2500,11 @@ const MISSION_KINDS = ['mission', 'open world', 'railjack', 'duviri', 'quest', '
 // MT_ARTIFACT confirmed on the owner's Disruption alert, 2026-11-23).
 function missionTypeLabel(t) {
   if (!t || t === 'MT_PVP') return '';   // hubs report MT_PVP
+  if (t === 'unknown' || t === 'MT_ANY' || t === 'MT_GENERIC') return 'Not known';   // the engine's group for missions whose type the log did not say
   return PantheonKairos.missionType(t);
 }
 function placeLabel(a) {
-  if (a.name) return a.name + (a.planet ? ' (' + PantheonExplore.planetName(a.planet) + ')' : '');
+  if (a.name) return PantheonExplore.planetName(PantheonLabels.mission(a.name)) + (a.planet ? ' (' + PantheonExplore.planetName(a.planet) + ')' : '');
   const node = a.node ? String(a.node).replace(/_HUB$/, '') : '';
   if (node && catalogue) {
     const row = catalogue.find(r => r.id === node && r.category === 'Star chart node');
@@ -2675,7 +2758,7 @@ function changePicture(l) {
 }
 function changeChips(lines, limit) {
   const n = limit || 12, list = (lines || []).slice(0, n);
-  return el('span', { class: 'reward-list' }, ...list.map(l => el('span', { class: 'reward-item' }, changePicture(l), (l.change > 0 ? '+' : '') + l.change.toLocaleString(PantheonFormat.locale()) + ' ' + l.label)),
+  return el('span', { class: 'reward-list no-names' }, ...list.map(l => el('span', { class: 'reward-item' }, changePicture(l), (l.change > 0 ? '+' : '') + l.change.toLocaleString(PantheonFormat.locale()) + ' ' + l.label)),
     (lines || []).length > n ? el('span', { class: 'dim' }, 'and ' + ((lines || []).length - n) + ' more') : null);
 }
 function rewardNote(m) {
@@ -2750,13 +2833,17 @@ async function setMissionCheckOk(id, rule, ok) {
 }
 const CHECK_RULE_LABEL = { 'results-moved': 'Results moved back', 'kind-from-evidence': 'Kind of place', node: 'Node', 'no-result': 'No result', credits: 'Credits', orphan: 'Lost its play session' };
 // The checks on the recorded missions: corrected ones (listed, folded away), doubts to look at (with "Looks right").
+// The place in a check's own words: the log's code for a hub is no name to a player.
+function missionCheckText(c) {
+  return String(c.text || '').replace(/^Node "([^"]+)" is not one the star chart knows\.$/, (m, code) => PantheonLabels.name(code) + ' is not a place on the star chart.');
+}
 function missionChecksSection(missions) {
   loadMissionChecks();
   const rows = [];
   for (const m of missions || []) for (const c of m.checks || []) rows.push({ m, c, ok: !!missionChecksOk[m.id + '|' + c.rule] });
   if (!rows.length) return null;
   const doubts = rows.filter(r => r.c.action === 'doubt' && !r.ok), seen = rows.filter(r => r.c.action === 'doubt' && r.ok), fixed = rows.filter(r => r.c.action === 'corrected');
-  const line = r => el('li', {}, el('span', { class: 'dim' }, formatLocal(r.m.startedAt) + ' · ' + missionPlace(r.m) + ' · ' + (CHECK_RULE_LABEL[r.c.rule] || r.c.rule) + ': '), r.c.text,
+  const line = r => el('li', {}, el('span', { class: 'dim' }, formatLocal(r.m.startedAt) + ' · ' + missionPlace(r.m) + ' · ' + (CHECK_RULE_LABEL[r.c.rule] || r.c.rule) + ': '), missionCheckText(r.c),
     r.c.action === 'doubt' ? ' ' : '', r.c.action === 'doubt' ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => setMissionCheckOk(r.m.id, r.c.rule, !r.ok) }, r.ok ? 'Undo' : 'Looks right') : '');
   const kids = [el('h2', {}, 'Missions Pantheon wasn\'t sure about'),
     el('p', {}, doubts.length ? doubts.length + PantheonFormat.word(doubts.length, ' thing looked odd. ', ' things looked odd. ') + 'If it\'s right, press "Looks right". ' : 'Nothing to check. ',
@@ -2781,13 +2868,27 @@ async function setRewardCall(windowKey, item, call) {
   catch (e) { rewardCallNote = 'Couldn\'t save that. Try again.'; }
   if (current === 'lachesis') show('lachesis');
 }
+const ledgerPurchases = () => (accountPlay && Array.isArray(accountPlay.purchases) ? accountPlay.purchases : []);
+// Where a gain left out of a mission's rewards came from, in words.
+const movedWhere = i => !i.where ? '' : i.bought || i.invasion ? ' (' + i.where + ')' : ' (drops at ' + i.where + ')';
+// (2026-12-26) The records that are not counted as missions, with why, folded away.
+const STAY_LABEL = { unknown: 'nothing is known but when it began and ended', hub: 'a relay, a town or the Dormizone', walk: 'the road between two Fornax hubs', replaced: 'an older reading of a mission that is counted already' };
+function staysDetails(stays) {
+  if (!stays.length) return null;
+  const time = list => spanLabel(list.reduce((ms, s) => ms + Math.max(0, Number(s.mission.durationMs) || 0), 0));
+  return plainDetails('lachesis.stays', 'Not counted as missions: ' + stays.length + PantheonFormat.word(stays.length, ' record, ', ' records, ') + time(stays),
+    el('ul', { class: 'plain' }, ...Object.keys(STAY_LABEL).map(k => [k, stays.filter(s => s.why === k)]).filter(([, l]) => l.length).map(([k, l]) => el('li', {}, l.length + ' × ' + STAY_LABEL[k] + ' (' + time(l) + ')'))),
+    el('p', { class: 'dim' }, 'Pantheon keeps these records, but no count, time or best has them.'));
+}
 function correctedMissions(raw) {
   if (!auditIndex || !raw.length) return raw;
   loadRewardCalls();
+  // (2026-12-26) What was bought between two inventory checks isn't the mission's: from the game's log.
+  const purchases = ledgerPurchases(), bought = purchases.map(p => p.at + ':' + p.count + ':' + p.outcome).join(',');
   const c = correctedLedger;
-  if (c && c.raw === raw && c.index === auditIndex && c.names === catalogueById && c.calls === rewardCalls) return c.out;
-  const out = PantheonAudit.moveOutElsewhere(auditIndex, raw, auditNameOf, auditNodeOf, rewardCalls || {});
-  correctedLedger = { raw, index: auditIndex, names: catalogueById, calls: rewardCalls, out };
+  if (c && c.bought === bought && c.raw === raw && c.index === auditIndex && c.names === catalogueById && c.calls === rewardCalls) return c.out;
+  const out = PantheonAudit.moveOutElsewhere(auditIndex, raw, auditNameOf, auditNodeOf, rewardCalls || {}, purchases);
+  correctedLedger = { raw, bought, index: auditIndex, names: catalogueById, calls: rewardCalls, out };
   return out;
 }
 // A gain with the buttons to say where it came from (or to take the call back).
@@ -2795,7 +2896,7 @@ function rewardCallItem(m, i, kind) {
   const btn = (text, call, label) => el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': label, onclick: () => setRewardCall(m.windowKey, i.key, call) }, text);
   const what = '+' + i.change.toLocaleString(PantheonFormat.locale()) + ' ' + i.name;
   if (kind === 'unclear') return el('li', {}, what + ' ', btn('From the mission', 'mission', what + ' came from the mission'), ' ', btn('Not from it', 'elsewhere', what + ' did not come from the mission'));
-  if (kind === 'moved') return el('li', {}, what + (i.called ? ' (you said so) ' : (i.where ? ' (drops at ' + i.where + ') ' : ' ')),
+  if (kind === 'moved') return el('li', {}, what + (i.called ? ' (you said so) ' : movedWhere(i) + ' '),
     i.called ? btn('Undo', null, 'Take back the call on ' + what) : btn('It was from the mission', 'mission', what + ' came from the mission'));
   return el('li', {}, what + ' (you said so) ', btn('Undo', null, 'Take back the call on ' + what));
 }
@@ -2818,13 +2919,13 @@ function movedOutTotals(ms) {
     if (seen.has(wk)) continue;
     seen.add(wk);
     for (const i of m.notFromMission) {
-      if (!map.has(i.key)) map.set(i.key, { name: i.name, change: 0, where: i.where, times: 0 });
+      if (!map.has(i.key)) map.set(i.key, { name: i.name, change: 0, where: i.where, bought: i.bought, invasion: i.invasion, times: 0 });
       const r = map.get(i.key); r.change += i.change; r.times++;
     }
   }
   return [...map.values()].sort((a, b) => b.change - a.change);
 }
-const movedText = list => list.map(i => '+' + i.change.toLocaleString(PantheonFormat.locale()) + ' ' + i.name + (i.where ? ' (drops at ' + i.where + ')' : '')).join(', ');
+const movedText = list => list.map(i => '+' + i.change.toLocaleString(PantheonFormat.locale()) + ' ' + i.name + movedWhere(i)).join(', ');
 function auditText(a) {
   const c = a.counts;
   const parts = ['mission', 'enemy', 'fixed', 'pickup'].filter(k => c[k]).map(k => c[k] + ' ' + VERDICT_LABEL[k]);
@@ -2836,6 +2937,8 @@ function auditText(a) {
   const maybe = a.items.filter(i => i.verdict === 'activity');
   if (maybe.length) text += '. Kept, may be a fissure, sortie, bounty or activity reward: ' + maybe.slice(0, 5).map(i => i.name + ' (' + i.where + ')').join('; ');
   const paid = a.items.filter(i => i.verdict === 'owed');
+  const shop = a.items.filter(i => i.verdict === 'bought');
+  if (shop.length) text += '. Bought, not from this mission: ' + shop.slice(0, 5).map(i => i.name + (i.where === 'bought' ? '' : ' (' + i.where + ')')).join('; ');
   if (paid.length) text += '. Came by inbox, not from this mission: ' + paid.map(i => i.name + ' (' + i.where + ')').join('; ');
   const own = a.items.filter(i => i.verdict === 'kind');
   if (own.length) text += '. On no drop table, kept (' + own[0].where + '): ' + own.slice(0, 5).map(i => i.name).join('; ');
@@ -2850,14 +2953,18 @@ let savedViews = null;   // /api/views, loaded on first use
 let exploreSpec = { period: 'all', filters: [], groupBy: 'type', sortBy: 'count', desc: true, rewardKey: '' };
 let exploreDraft = { field: 'mode', op: 'is', value: '' };
 function exploreCtx() {
-  return { nodeOf: auditNodeOf, itemName: (id, slot) => itemNameById(id, slot), typeLabel: missionTypeLabel, timeLabel: formatLocal, presetOf: m => PantheonPlay.presetOf(m, accountPresets()) };
+  return { nodeOf: auditNodeOf, itemName: (id, slot) => itemNameById(id, slot), typeLabel: missionTypeLabel, timeLabel: formatLocal, presetOf: m => PantheonPlay.presetOf(m, accountPresets()),
+    fightOf: typeof missionFight === 'function' ? missionFight : null };
 }
 function rewardLabel(key) {
   const l = PantheonAccount.describeChanges({ changes: { [key]: [0, 1] } }, catalogue)[0];
   return l ? l.label : key;
 }
 async function postJson(path, data) {
-  return api(path, { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const answer = await api(path, { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  // (2026-12-25) A build saved or deleted, on whichever page: the guard's warnings read the builds again.
+  if (typeof guardForget === 'function' && /^\/api\/(?:frame|gear)?builds\/(?:save|delete)$/.test(path)) guardForget();
+  return answer;
 }
 function renderExplorer(all) {
   const X = PantheonExplore, ctx = exploreCtx(), spec = exploreSpec;
@@ -2948,11 +3055,15 @@ function renderExplorer(all) {
   const res = X.explore(all, spec, ctx);
   const pct = x => Math.round(x * 100) + '%';
   const num = x => x == null ? '—' : Math.round(x).toLocaleString(PantheonFormat.locale());
-  const heads = ['', 'Missions', 'Time', 'Average', 'Fastest', 'Succeeded', 'Credits per hour'].concat(spec.rewardKey ? ['Reward gained', 'Per hour'] : []).concat(['XP from own use', 'Rewards counted']);
+  // (2026-12-25) Kills and downs only when some mission here has them, each with how many missions it rests on.
+  const fought = res.rows.some(r => r.killMissions || r.downMissions);
+  const heads = ['', 'Missions', 'Time', 'Average', 'Fastest', 'Succeeded', 'Credits per hour'].concat(spec.rewardKey ? ['Reward gained', 'Per hour'] : []).concat(fought ? ['Your kills', 'Kills per hour', 'Your downs'] : []).concat(['XP from own use', 'Rewards counted']);
   const t = el('table', { class: 'data' }, el('tr', {}, ...heads.map(h => el('th', {}, h || (spec.groupBy ? X.FIELDS[spec.groupBy].label : '')))));
   for (const r of res.rows.slice(0, 200)) {
     const cells = [r.label, r.count + ' (' + pct(r.share) + ')', spanLabel(r.timeMs), spanLabel(r.avgMs), spanLabel(r.bestMs), pct(r.successRate), num(r.creditsPerHour)];
     if (spec.rewardKey) cells.push(r.rewardMissions ? num(r.rewardTotal) : '—', r.rewardMissions ? num(r.rewardPerHour) + ' (' + r.rewardMissions + ')' : '—');
+    if (fought) cells.push(r.killMissions ? (r.killsAbout ? '~' : '') + num(r.kills) + ' (' + r.killMissions + ')' : '\u2014', num(r.killsPerHour),
+      r.downMissions ? (r.downsAtLeast ? 'at least ' : '') + num(r.downs) + ' (' + r.downMissions + ')' : '\u2014');
     cells.push(num(r.ownXp), r.snapshots.full + ' of ' + r.count + (r.snapshots.shared ? ' (+' + r.snapshots.shared + ' together)' : ''));
     t.append(el('tr', {}, ...cells.map(c => el('td', {}, String(c)))));
   }
@@ -2960,7 +3071,8 @@ function renderExplorer(all) {
     el('div', { class: 'table-wrap' }, t));
   kids.push(plainDetails('lachesis.explore', 'How we worked it out',
     el('p', { class: 'dim' }, '"Rewards counted" is how many missions in the row had an inventory check of their own before and after; "together" ones were counted with the missions next to them.'),
-    el('p', { class: 'dim' }, 'A reward per hour uses only missions with their own inventory checks (their number is in brackets); missions counted together are left out of it.')));
+    el('p', { class: 'dim' }, 'A reward per hour uses only missions with their own inventory checks (their number is in brackets); missions counted together are left out of it.'),
+    fought ? el('p', { class: 'dim' }, 'Kills and downs are yours, and only from the missions where Pantheon knows them (their number is in brackets). A squad\'s kills are left out when yours can\'t be told apart. "~" is a count that may be a little off.') : null));
   return el('section', { class: 'card section' }, ...kids);
 }
 
@@ -2983,15 +3095,15 @@ function renderLachesis() {
   const opt = (value, label, cur) => el('option', Object.assign({ value }, cur === value ? { selected: '' } : {}), label);
   const pick = (key, label, options) => {
     const s = el('select', { class: 'field', 'aria-label': label }, ...options.map(([val, text]) => opt(val, text, v[key])));
-    s.onchange = () => { lachesisView[key] = s.value; show('lachesis'); };
+    s.onchange = () => { lachesisView[key] = s.value; lachesisView.listed = 100; show('lachesis'); };
     return el('label', { class: 'dim' }, label + ' ', s);
   };
   const types = [...new Set(all.map(m => m.missionType).filter(Boolean))].sort();
-  parts.push(el('div', { class: 'row-actions' },
+  const filters = el('div', { class: 'row-actions' },
     pick('period', 'When', [['all', 'All time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days']]),
     pick('steelPath', 'Mode', [['', 'Both'], ['no', 'Normal'], ['yes', 'Steel Path']]),
     pick('squad', 'Squad', [['', 'Both'], ['solo', 'Solo'], ['squad', 'In a squad']]),
-    pick('type', 'Mission type', [['', 'All types']].concat(types.map(t => [t, missionTypeLabel(t) || t]))), clearSelection('lachesis')));
+    pick('type', 'Mission type', [['', 'All types']].concat(types.map(t => [t, missionTypeLabel(t) || t]))), clearSelection('lachesis'));
   const since = v.period === 'all' ? 0 : Date.now() - Number(v.period) * 86400000;
   const ms = P.filter(all, { sinceMs: since, steelPath: v.steelPath === '' ? null : v.steelPath === 'yes', squad: v.squad || null, type: v.type || null });
 
@@ -3018,10 +3130,10 @@ function renderLachesis() {
   const lastTrail = typeof lachesisTrailRow === 'function' ? lachesisTrailRow(last) : null;   // (plan 55) where you went
   if (lastTrail) lastRows.push(lastTrail);
   if (last.confidence && last.confidence !== 'no-snapshot') {
-    lastRows.push([last.confidence === 'shared-window' ? 'Earned (together with the missions next to it)' : 'Earned', lastCh.gained.length ? changeChips(lastCh.gained, 20) : 'nothing']);
+    lastRows.unshift([last.confidence === 'shared-window' ? 'Earned (together with the missions next to it)' : 'Earned', lastCh.gained.length ? changeChips(lastCh.gained, 20) : 'nothing']);
     if (last.notFromMission) lastRows.push(['Probably not from this mission', el('div', {}, el('ul', { class: 'plain' }, ...last.notFromMission.map(i => rewardCallItem(last, i, 'moved'))),
-      el('span', { class: 'dim', 'aria-description': 'Earned between the same two inventory checks, but DE\'s drop tables place them elsewhere.' + (last.noTable ? ' DE lists no drop table for this node, so this rests on where the item does drop.' : '') },
-        last.notFromMission.some(i => !i.called) ? 'They drop somewhere else, so they\'re left out of this mission\'s rewards.' : 'Left out because you said so.'))]);
+      el('span', { class: 'dim', 'aria-description': 'Earned between the same two inventory checks, but you bought them, or DE\'s drop tables place them elsewhere.' + (last.noTable ? ' DE lists no drop table for this node, so this rests on where the item does drop.' : '') },
+        last.notFromMission.some(i => !i.called) ? 'They came from somewhere else, so they\'re left out of this mission\'s rewards.' : 'Left out because you said so.'))]);
     // R146 option 3: gains on no drop table at all, kept out of the totals until you say where they came from.
     if (last.unclear) lastRows.push(['Where did this come from?', el('div', {}, el('ul', { class: 'plain' }, ...last.unclear.map(i => rewardCallItem(last, i, 'unclear'))),
       el('span', { class: 'dim', 'aria-description': 'It may have been crafted, bought or traded in between, or be a quest, junction, invasion, Lich or event reward.' }, 'It isn\'t on any drop table. Not counted until you say.'))]);
@@ -3033,7 +3145,7 @@ function renderLachesis() {
       const rawLast = raw.find(m => m.id === last.id) || last;
       const w = PantheonAudit.windowsOf(raw).find(x => x.missions.includes(rawLast));
       if (w) {
-        const a = PantheonAudit.auditWindow(auditIndex, { missions: w.missions, changes: w.changes, nameOf: auditNameOf, nodeOf: auditNodeOf, owed: invLedger.byWindow.get(w.key) });
+        const a = PantheonAudit.auditWindow(auditIndex, { missions: w.missions, changes: w.changes, nameOf: auditNameOf, nodeOf: auditNodeOf, owed: invLedger.byWindow.get(w.key), bought: PantheonAudit.boughtIn(w.snapshots, ledgerPurchases()) });
         lastRows.push(['Drop table check', el('div', {}, a.explained + ' of ' + a.considered + ' rewards match the drop tables' + (a.low ? '. Mostly unexplained, so left out of rates.' : '.'),
           plainDetails('lachesis.lastaudit', 'Details', el('p', { class: 'dim' }, auditText(a))))]);
       }
@@ -3048,13 +3160,14 @@ function renderLachesis() {
   }
   // (Redesign, s57) The last mission's facts as small cards, and what each thing you took earned as bars.
   const usedBars = typeof PantheonCharts !== 'undefined' && (last.used || []).length ? PantheonCharts.bars((last.used || []).map(e => ({ label: itemNameById(e.itemId, e.slot) + ' (' + (SLOT_LABEL[e.slot] || e.slot) + ')', value: e.xp || 0, text: (e.xp || 0).toLocaleString(PantheonFormat.locale()) + ' XP' })), { label: 'XP each thing gained' }) : null;
-  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Last mission'),
-    el('div', { class: 'figures' }, ...lastRows.map(([k, val]) => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, k), el('div', { class: 'figure-value lach-fact' }, val)))),
+  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Last mission'), typeof missionCard === 'function' ? missionCard(last) : null,
+    typeof missionGroupCard === 'function' ? missionGroupCard(last) : null,   // (2026-12-26) the other missions of its Archimedea, Archon Hunt or sortie
+    el('div', { class: 'figures' }, ...lastRows.map(([k, val]) => el('div', { class: 'figure' + (val && val.nodeType ? ' figure-wide' : '') }, el('div', { class: 'figure-name' }, k), el('div', { class: 'figure-value lach-fact' }, val)))),
     el('p', { class: 'dim' }, rewardNote(last)),
     el('h3', {}, 'What you used'), usedBars || el('div', { class: 'table-wrap' }, lastUsed), usedBars ? plainDetails('lachesis.usedTable', 'As a table, with the XP from its own use', el('div', { class: 'table-wrap' }, lastUsed)) : null,
     plainDetails('lachesis.used', 'How we worked it out', el('p', { class: 'dim' }, 'Every equipped weapon gets an even share of squad and ability XP, so only XP from its own kills shows it was used. For the Warframe it is the XP from its abilities.'))));
 
-  if (!ms.length) { parts.push(el('p', { class: 'dim' }, 'No missions match these filters.')); return parts; }
+  if (!ms.length) { parts.splice(-1, 0, filters, el('p', { class: 'dim' }, 'No missions match these filters.')); return parts; }
 
   // Totals and solo/squad
   const t = P.totals(ms), ss = P.soloSquad(ms);
@@ -3071,6 +3184,7 @@ function renderLachesis() {
         C0 ? C0.stackedBar([{ label: 'Solo', value: ss.solo.count }, { label: 'Squad', value: ss.squad.count }], { label: 'Solo and squad missions' }) : null,
         el('div', { class: 'hero-sub' }, 'Average time: solo ' + spanLabel(ss.solo.avgMs) + ', in a squad ' + spanLabel(ss.squad.avgMs) + '. Preferred type: ' + (missionTypeLabel(P.preferredType(ms)) || '\u2014') + '.'))),
     el('p', { class: 'dim' }, t.count + PantheonFormat.word(t.count, ' mission · ', ' missions · ') + spanLabel(t.timeMs) + ' · ' + t.succeeded + ' succeeded · ' + t.steelPath + ' Steel Path · ' + t.credits.toLocaleString(PantheonFormat.locale()) + ' credits from rewards' + (t.alerts ? ' · ' + t.alerts + PantheonFormat.word(t.alerts, ' alert', ' alerts') : '')),
+    staysDetails(accountStays),
     ...(Object.keys(t.fixedItems).length ? [el('p', {}, 'From alert and fixed rewards: ' + Object.entries(t.fixedItems).map(([k, n]) => n.toLocaleString(PantheonFormat.locale()) + ' ' + itemTypeName(k)).join(', '))] : []),
   ));
 
@@ -3089,12 +3203,12 @@ function renderLachesis() {
     rwKids.push(el('p', {}, formatLocal(w.before) + ' → ' + formatLocal(w.after) + ' (' + w.missions + ' missions together): ', wc.gained.length ? changeChips(wc.gained, 12) : 'nothing'));
   }
   const moved = movedOutTotals(ms);
-  if (moved.length) rwKids.push(el('p', {}, 'Left out because they drop somewhere else: ' + movedText(moved) + '.'));
+  if (moved.length) rwKids.push(el('p', {}, 'Left out because they came from somewhere else: ' + movedText(moved) + '.'));
   const toSort = unclearGains(ms);
   if (toSort.length) rwKids.push(el('p', {}, toSort.length + PantheonFormat.word(toSort.length, ' reward is', ' rewards are') + ' waiting for you to say where ' + PantheonFormat.word(toSort.length, 'it', 'they') + ' came from (below).'));
-  rwKids.push(plainDetails('lachesis.rewards', 'How we worked it out', el('p', { class: 'dim' }, 'Rewards come from AlecaFrame\'s inventory checks before and after each mission, so trades, crafting or buying in between show up too. '
+  rwKids.push(plainDetails('lachesis.rewards', 'How we worked it out', el('p', { class: 'dim' }, 'Rewards come from AlecaFrame\'s inventory checks before and after each mission, so trades and crafting in between show up too. What you bought from a vendor is left out where the game\'s log shows it. '
     + 'Where AlecaFrame didn\'t check between missions, their rewards are shown together, never split. '
-    + (moved.length ? 'Things left out were earned between the same inventory checks, but DE\'s drop tables place them elsewhere (a relay, a bounty, another node). ' : '')
+    + (moved.length ? 'Things left out were earned between the same inventory checks, but you bought them, or DE\'s drop tables place them elsewhere (a relay, a bounty, another node). ' : '')
     + (rw.noSnapshot ? rw.noSnapshot + PantheonFormat.word(rw.noSnapshot, ' mission has', ' missions have') + ' no inventory check around it.' : ''))));
   parts.push(el('section', { class: 'card section' }, ...rwKids));
 
@@ -3112,14 +3226,13 @@ function renderLachesis() {
   }
 
   // Layer 5: what the log reading corrected by itself and what it could not settle (the missions' checks).
-  const checkCard = missionChecksSection(raw);
-  if (checkCard) parts.push(checkCard);
+  const checkCard = missionChecksSection(raw);   // last on its tab: the player's missions come first
 
   // Reward audit (P2.5): every gain checked against DE's own drop tables.
   if (auditIndex) {
     // Checked on the gains as read: what was moved out of the rewards (R146) still shows here as not explained.
     const asRead = ms.map(m => m.changesAsRead ? Object.assign({}, m, { changes: m.changesAsRead }) : m);
-    const la = PantheonAudit.auditLedger(auditIndex, asRead, auditNameOf, auditNodeOf);
+    const la = PantheonAudit.auditLedger(auditIndex, asRead, auditNameOf, auditNodeOf, ledgerPurchases());
     const pct = x => Math.round(x * 100) + '%';
     const akids = [el('h2', {}, 'How sure are these rewards?'),
       la.windows && typeof PantheonCharts !== 'undefined' ? PantheonCharts.scoreRing(Math.round(la.share * 100), 100, { size: 72, text: pct(la.share), label: 'match the drop tables', colour: 'var(--ok)' }) : null,
@@ -3201,21 +3314,43 @@ function renderLachesis() {
   // whose reward screens the helper read shows each one's pick; the column is there only when some mission has one.
   const relicCell = m => {
     const from = Number(m.startedAt) || 0, to = Number(m.endedAt) || (from + (Number(m.durationMs) || 0));
-    const reads = (relicReadsKept || []).filter(r => r && Number(r.round) >= from && Number(r.round) <= to + 60000).reverse();
+    const reads = (relicReadsKept || []).filter(r => r && (r.rewards || []).length && Number(r.round) >= from && Number(r.round) <= to + 60000).reverse();
     if (!reads.length) return null;
     const val = w => [w.plat != null ? w.plat + 'p' : '', w.ducats != null ? w.ducats + 'd' : ''].filter(Boolean).join(' ');
     const pickOf = r => r.rewards && r.rewards[r.pick] ? r.rewards[r.pick] : null;
     const text = reads.map(r => { const k = pickOf(r); return k ? k.name + (val(k) ? ' (' + val(k) + ')' : '') : (r.rewards || []).length + ' rewards'; }).join('; ');
     const title = reads.map((r, i) => 'Round ' + (i + 1) + ': ' + (r.rewards || []).map((w, j) => (j === r.pick ? '> ' : '') + w.name + (val(w) ? ' ' + val(w) : '')).join(', ')).join('\n');
-    return el('td', { title: title + '\n(Read from one screenshot of each reward screen; > marks the suggested pick.)' }, (reads.length > 1 ? reads.length + ' rounds, picks: ' : 'Pick: ') + text);
+    return el('td', { title: title + '\n(Read off each reward screen; > marks the suggested pick.)' }, (reads.length > 1 ? reads.length + ' rounds, picks: ' : 'Pick: ') + text);
   };
-  const relicCol = ms.slice(0, 100).some(m => relicCell(m));
-  const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), relicCol ? el('th', {}, 'Relic rewards') : null));
-  for (const m of ms.slice(0, 100)) mt.append(el('tr', {}, el('td', {}, formatLocal(m.startedAt)), el('td', {}, missionPlace(m)), el('td', {}, missionTypeLabel(m.missionType)),
+  // (2026-12-26, the owner: the three missions of an Archimedea, an Archon Hunt or a sortie "kept together as a group")
+  // They stand together under one heading, where the newest of them would; each keeps its own row.
+  // (2026-12-26) 100 at first, then as many more each time: the maps of 300 missions are kept, and each opens from its row.
+  const most = v.listed || 100;
+  const listRows = typeof missionGroups === 'function' && typeof PantheonMissionGroups !== 'undefined' ? PantheonMissionGroups.rows(ms, missionGroups().byId, most) : ms.slice(0, most).map(m => ({ mission: m }));
+  const listed = listRows.flatMap(r => r.missions || [r.mission]);
+  const relicCol = listed.some(m => relicCell(m));
+  // (2026-12-25) The kills as the game counted them (the growth of the account's profile over the mission), where known.
+  const killCell = m => {
+    const k = killGames[m.id];
+    if (!k) return null;
+    return el('td', { title: (k.exact ? 'The game\'s own count, from your profile before and after.' : 'From the game\'s own count for several missions together, shared out by the enemies each one made.') + (k.own ? ' Your own kills, not the squad\'s.' : '') },
+      (k.exact ? '' : '~') + Number(k.kills).toLocaleString(PantheonFormat.locale()) + (k.own ? ' yours' : ''));
+  };
+  const killCol = listed.some(m => killGames[m.id]);
+  // (2026-12-25) The missions whose map is kept (the newest 300): a button opens it, with the playback.
+  const mapOf = typeof lachesisTrailMaps === 'function' ? lachesisTrailPairs(all, lachesisTrailMaps(last)) : {};
+  const mapCol = listed.some(m => mapOf[m.startedAt]);
+  const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), mapCol ? el('th', {}, 'Map') : null, el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), killCol ? el('th', {}, 'Kills') : null, relicCol ? el('th', {}, 'Relic rewards') : null));
+  const listRow = (m, g) => el('tr', g ? { class: 'mission-group-part' } : {}, el('td', {}, formatLocal(m.startedAt), g && missionGroupStep(g, m) ? el('div', { class: 'dim' }, missionGroupStep(g, m)) : null), mapCol ? el('td', {}, lachesisTrailButton(m, mapOf) || '\u2014') : null, el('td', {}, missionPlace(m)), el('td', {}, missionTypeLabel(m.missionType)),
     el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome ? lachesisOutcome(m.outcome) : '—'), el('td', { 'aria-description': P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString(PantheonFormat.locale()) : '—'),
     el('td', {}, m.confidence === 'full' ? (changeLines(m.changes, 3).gainedText || 'nothing') : m.confidence === 'shared-window' ? 'together with ' + ((m.windowMissions || 2) - 1) + ' other mission' + ((m.windowMissions || 2) > 2 ? 's' : '') : '—'),
-    el('td', {}, missionBoostCell(m, 'icons') || '—'), relicCol ? (relicCell(m) || el('td', {}, '\u2014')) : null));
-  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > 100 ? ' (newest 100 of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt)));
+    el('td', {}, missionBoostCell(m, 'icons') || '—'), killCol ? (killCell(m) || el('td', {}, '\u2014')) : null, relicCol ? (relicCell(m) || el('td', {}, '\u2014')) : null);
+  for (const r of listRows) {
+    if (r.group) mt.append(missionGroupHeading(r.group, r.missions, mt.rows[0].cells.length), ...r.missions.map(m => listRow(m, r.group)));
+    else mt.append(listRow(r.mission, null));
+  }
+  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > listed.length ? ' (newest ' + listed.length + ' of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt),
+    ms.length > listed.length ? el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => { lachesisView.listed = most + 100; show('lachesis'); } }, 'Show more missions') : null));
   // (2026-12-12) The enemies each mission made (from the game's log, since 0.1.79) and what they can drop, for the
   // mission picked (the newest by default); the same tables as Heimdall's (heimdall.js enemyDropParts).
   const withEnemies = ms.filter(m => m.enemies && Object.keys(m.enemies).length).sort((x, y) => (y.startedAt || 0) - (x.startedAt || 0));
@@ -3234,11 +3369,12 @@ function renderLachesis() {
   // Plan 39 (s58): the adversaries met, like the game's Codex list.
   if (typeof adversariesSection === 'function') parts.push(adversariesSection());
   // Plan 22 (s48): the nine cards under five sub-tabs; the filters stay above them.
+  if (checkCard) parts.push(checkCard);
   return typeof sectionsToTabs === 'function' ? sectionsToTabs('lachesis', parts, [
     { id: 'last', label: 'Last mission', titles: ['Last mission'] },
-    { id: 'rewards', label: 'Rewards', titles: ['Summary', 'Rewards', 'How sure are these rewards?'] },
-    { id: 'types', label: 'By mission type', titles: ['By mission type', /^Missions/], count: ms.length || null },
-    { id: 'loadouts', label: 'Loadouts', titles: ['What you used most', 'Loadouts per mission type'] },
+    { id: 'rewards', label: 'Rewards', titles: ['Summary', 'Rewards', 'How sure are these rewards?'], top: filters },
+    { id: 'types', label: 'By mission type', titles: ['By mission type', /^Missions/], top: filters, count: ms.length || null },
+    { id: 'loadouts', label: 'Loadouts', titles: ['What you used most', 'Loadouts per mission type'], top: filters },
     { id: 'enemies', label: 'Enemies and drops', titles: ['Enemies and drops'] },
     { id: 'explore', label: 'Explore', titles: ['Explore your missions'] },
     { id: 'bounties', label: 'Bounties', titles: ['Bounty records', /^Bounties played/, 'Bounty stages'], count: bountyCount || null },
@@ -3417,6 +3553,8 @@ function renderItemDetailNow(row) {
   } else if (!row.category.startsWith('Enemy')) {
     parts.push(el('p', { class: 'dim' }, 'Doesn\'t drop. It\'s probably bought, built or a reward the drop tables don\'t cover.'));
   }
+  // (2026-12-25) How farming it has gone so far (droptrack-ui.js).
+  if (typeof dropTrackItemPart === 'function') { try { parts.push(dropTrackItemPart(row)); } catch (e) { parts.push(itemPanelProblem('your runs for it', e)); } }
   if (how.length) parts.push(plainDetails('mimir.item', 'How we worked it out', ...how));
   return el('section', { class: 'card detail' }, ...parts);
 }
@@ -4176,7 +4314,7 @@ function show(id) {
   }
   if (id === 'friends' && typeof renderFriends === 'function') {
     // (Plan 50) Mitra, friends' accounts (app/js/friends.js). Not redrawn under a filter box being typed in.
-    if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'file' && main.dataset.view === id) return;
+    if (main.contains(document.activeElement) && (document.activeElement.tagName === 'TEXTAREA' || (document.activeElement.tagName === 'INPUT' && !['file', 'checkbox', 'radio'].includes(document.activeElement.type))) && main.dataset.view === id) return;
     swapMain(main, renderFriends(), id);
     return;
   }
@@ -4309,6 +4447,8 @@ PantheonActive.every(10000, refreshAccounts, { whenAway: 60000 });
 // (s58, plan 40) The parts of a mission record that go with its objective text (PantheonPlay.objectiveText): endless
 // rewards with their rotations, a Void Fissure's relics and rewards, and names for game paths.
 function missionObjectiveExtra(m) {
-  return { endless: (m && m.endless) || null, fissure: (m && m.fissure) || null, arbitration: PantheonPlay.isArbitration(m), tau: (m && m.tau) || null, jobs: (m && m.jobs) || null,
+  return { endless: (m && m.endless) || null, fissure: (m && m.fissure) || null, arbitration: PantheonPlay.isArbitration(m), tau: (m && m.tau) || null, jobs: (m && m.jobs) || null, prisoners: Number(m && m.prisonersFreed) || 0,
     name: id => { try { return typeof kairosItemName === 'function' ? kairosItemName(id) : ''; } catch (e) { return ''; } } };
 }
+if (typeof tileShareStart === 'function') tileShareStart();   // (2026-12-25) sharing map tiles: is the notice due
+if (typeof errorShareStart === 'function') errorShareStart();   // (2026-12-26) error reports: is the notice due

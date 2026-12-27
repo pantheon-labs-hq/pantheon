@@ -49,6 +49,7 @@ function helpGoalsUse(plan) {
 function helpSpareOf(id, use) {
   if (!id || typeof account === 'undefined' || !account) return 0;
   const held = PantheonProgress.ownedCount(account, id), name = helpNameOf(id);
+  if (typeof tradeKeptName === 'function' && tradeKeptName(name)) return 0;   // (2026-12-25) on Settings > Things to keep
   const set = typeof PantheonRelics !== 'undefined' ? PantheonRelics.setOf(name) : null;
   const mastered = set && (account.arsenal || []).some(a => a.mastered && a.name === set);
   const keep = /\/Upgrades\//.test(id) || (set && !mastered) ? 1 : 0;

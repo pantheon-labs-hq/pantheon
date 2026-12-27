@@ -4,28 +4,40 @@
    --on-accent --ok --wait --fail --info --track --fill --fill-glow --tab-on --tab-glow --mote
    --radius --tab-radius --font --display */
 
-/* Vitruvian Blueprint (default) — gold filament on deep indigo */
+/* The default look: gold on night blue. Pantheon's official colors, also used outside the app. What each color is for, and
+   the values for the website, Discord and pictures: docs/colors.md (keep the two the same).
+   Gold is for what can be pressed, what is selected and how far something is; "done" is green, a warning orange, a fault
+   red, a hint blue. Nothing is drawn behind the words. */
 /* (2026-12-19, display audit) Each theme's words reach 4.5 : 1 on its panels, the raised panel (--panel-2) included:
    Watercolour's and 1999's accent, highlight, ok and wait colours are a step darker; the dark themes' --fail a step
    lighter (it was 3.8 : 1 on a raised panel). The same hues. tools/Test-Pantheon.ps1 checks every pair. */
 :root, html[data-theme="vitruvian"] {
-  --bg: radial-gradient(ellipse at 50% -10%, #221d3a 0%, #110f20 55%, #0c0b16 100%);
-  --bar: rgba(10, 9, 20, .7); --panel: rgba(18, 16, 34, .78); --panel-solid: #141226; --panel-2: rgba(201, 162, 74, .1);
-  --line: rgba(201, 162, 74, .24); --text: #efe6cf; --text-dim: #a99a7a;
-  --accent: #c9a24a; --accent-hot: #f3d27a; --on-accent: #1a1405;
-  --ok: #d9b75e; --wait: #e08a3c; --fail: #d86a53; --info: #7d8fd6;
-  --track: rgba(201, 162, 74, .12); --fill: linear-gradient(90deg, #8a6a2a, #f3d27a); --fill-glow: 0 0 8px rgba(243, 210, 122, .45);
-  --tab-on: rgba(201, 162, 74, .1); --tab-glow: inset 0 -1px 0 #c9a24a; --mote: #f3d27a;
-  --radius: 3px; --tab-radius: 2px;
+  --bg: linear-gradient(180deg, #0f1630 0%, #0b1022 420px, #0b1022 100%);
+  --bar: rgba(9, 13, 28, .92); --panel: #141c36; --panel-solid: #141c36; --panel-2: #1f2a4a;
+  --line: #2b3761; --text: #f3ede0; --text-dim: #a9b2cc;
+  --accent: #c9a24a; --accent-hot: #f3d27a; --on-accent: #171204;
+  --ok: #6fce9b; --wait: #f0a35c; --fail: #f58a78; --info: #8fb0ff;
+  --track: #26325a; --fill: #c9a24a; --fill-glow: none;
+  --tab-on: #1c2645; --tab-glow: none; --mote: #f3d27a;
+  --radius: 8px; --tab-radius: 6px;
   --font: "Segoe UI", system-ui, sans-serif; --display: "Palatino Linotype", "Book Antiqua", Georgia, serif;
 }
-html[data-theme="vitruvian"] .card::before, html[data-theme="vitruvian"] .card::after { content: ""; position: absolute; width: 9px; height: 9px; border: solid var(--accent); pointer-events: none; }
-html[data-theme="vitruvian"] .card::before { top: 3px; left: 3px; border-width: 1px 0 0 1px; }
-html[data-theme="vitruvian"] .card::after { bottom: 3px; right: 3px; border-width: 0 1px 1px 0; }
-html[data-theme="vitruvian"] .fx .arches { position: absolute; inset: 0; opacity: .07; background: radial-gradient(ellipse 60px 140px at 60px 150px, transparent 58px, #c9a24a 59px, transparent 61px) 0 0 / 120px 260px; }
-html[data-theme="vitruvian"] .fx .grain, html[data-theme="pantheon"] .fx .grain { position: absolute; inset: 0; opacity: .07; background-image: radial-gradient(#fff .6px, transparent .6px); background-size: 3px 3px; }
+/* The charts' six colors on this panel, in the same fixed order as in pantheon.css. */
+html[data-theme="vitruvian"] { --ch-1: #c9973a; --ch-2: #5b8def; --ch-3: #2fa37c; --ch-4: #d9683c; --ch-5: #9a86ea; --ch-6: #d5628f; --ch-other: #7c86a6; }
+/* The serif face is for the brand and the page's own title. Everything else is read, so it is plain, in ordinary letters. */
+html[data-theme="vitruvian"] .subtab, html[data-theme="vitruvian"] h3, html[data-theme="vitruvian"] .section h2 { font-family: var(--font); letter-spacing: 0; }
+html[data-theme="vitruvian"] .hero-kicker, html[data-theme="vitruvian"] .today-tile > .figure-name, html[data-theme="vitruvian"] .card h2 { font-family: var(--font); font-size: var(--fs-1); color: var(--text); text-transform: none; letter-spacing: 0; }
+html[data-theme="vitruvian"] :is(.rail-name, .page-group-name, .lo-slot-label, .lo-pick-panel h4, .info-sub, .info-section, .info-src-head, .evo-title, .bg-more-title, .home-tile-title, .home-state, .clock-where, .tray-head b, .looks-area-name, .bench-table .bench-cols th, .desk-world-screens-head) { font-family: var(--font); text-transform: none; letter-spacing: 0; }
+html[data-theme="vitruvian"] :is(.info-sub, .info-section, .lo-pick-panel h4) { color: var(--text); }
+/* Fields are darker than the page they stand on, buttons lighter, so the two are told apart. */
+html[data-theme="vitruvian"] .field, html[data-theme="vitruvian"] #menuButton { background: #0b1022; border-color: #3a4878; }
+html[data-theme="vitruvian"] .btn-main:hover:not(:disabled) { background: var(--accent-hot); border-color: var(--accent-hot); }
+html[data-theme="vitruvian"] .btn-secondary:hover:not(:disabled), html[data-theme="vitruvian"] .btn-quiet:hover:not(:disabled) { background: #2a3760; color: var(--text); }
+html[data-theme="vitruvian"] .world-button { color: var(--text-dim); background: none; }
+html[data-theme="vitruvian"] table.data tr:hover td { background: #1a2342; }
+html[data-theme="pantheon"] .fx .grain { position: absolute; inset: 0; opacity: .07; background-image: radial-gradient(#fff .6px, transparent .6px); background-size: 3px 3px; }
 
-/* Pantheon — Vitruvian base, cool halo for selection, drifting dust */
+/* Pantheon — the default look's earlier colours, cool halo for selection, drifting dust */
 html[data-theme="pantheon"] {
   --bg: radial-gradient(ellipse at 80% -20%, rgba(79, 140, 255, .18) 0%, transparent 45%), radial-gradient(ellipse at 10% 120%, rgba(181, 82, 46, .16) 0%, transparent 45%), linear-gradient(180deg, #11101f 0%, #0b0a16 100%);
   --bar: rgba(9, 8, 18, .65); --panel: rgba(17, 15, 32, .75); --panel-solid: #13112a; --panel-2: rgba(111, 143, 224, .12);

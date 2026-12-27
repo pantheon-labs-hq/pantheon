@@ -53,6 +53,7 @@ async function squadsJoin(friendId, post, out) {
 HELP_SEALED['squad.join'] = async (r, c) => {
   const p = squadsMine();
   if (!p || !c || c.state !== 'friend' || !r.data || r.data.post !== p.id) return false;
+  if (p.find) { if (typeof finderTakeJoin === 'function') await finderTakeJoin(r, c); return false; }   // (step 4) a search: finder.js
   const S = PantheonSquads, step = r.data.leave ? S.leave(p, r.from) : S.join(p, { id: r.from, name: c.name }, Date.now());
   if (!step.ok) return false;
   await squadsSaveMine(step.post);
@@ -70,7 +71,9 @@ function squadsFriends() {
 const squadsWhen = p => (p.at <= p.made + 60000 ? 'now (posted ' + PantheonFormat.when(p.made, 'minute') + ')' : PantheonFormat.when(p.at, 'minute'));
 function squadsPostText(p) {
   const S = PantheonSquads;
+  const find = p.find ? PantheonSquadFinder.bringText(p.find.bring) : '';
   return p.what + ' · ' + squadsWhen(p) + ' · ' + (S.free(p) ? S.free(p) + ' of ' + p.slots + ' free' : 'full') + (p.note ? ' · "' + p.note + '"' : '')
+    + (p.find ? ' · has ' + PantheonSquadFinder.timeText(p.find.mins).toLowerCase() + (find ? ' · brings ' + find.toLowerCase() : '') : '')
     + (p.joined.length ? ' · in: ' + p.joined.map(j => j.name).join(', ') : '');
 }
 // The window to post a squad. prefill: { what, relic }.
@@ -101,10 +104,15 @@ function squadsPostWindow(prefill) {
 }
 // One friend's post, with "I'm in" / "I'm out".
 function squadsFriendRow(x, status) {
-  const S = PantheonSquads, me = social.vault.dl.id, at = squadsAsked()[x.post.id], where = S.mine(x.post, me, at, Date.now());
-  const act = async (out) => { try { await squadsJoin(x.id, x.post, out); status.textContent = out ? 'Sent: you are out.' : 'Sent: ' + x.name + '\'s Pantheon adds you at their next check.'; } catch (e) { status.textContent = socialErr(e); } socialRedraw(); };
+  const S = PantheonSquads, me = social.vault.dl.id, f = x.post.find && finderOn() ? finderMine() : null;
+  const at = x.post.find ? (f && f.ask && f.ask.post === x.post.id ? f.ask.at : 0) : squadsAsked()[x.post.id], where = S.mine(x.post, me, at, Date.now());
+  // (step 4) A search answers through the finder, which then shows the squad and its ready check.
+  const act = x.post.find ? async out => { try { if (out) await finderStop(''); else await finderPick(x.id, x.post); } catch (e) { friendView.message = socialErr(e); } socialRedraw(); }
+    : async (out) => { try { await squadsJoin(x.id, x.post, out); status.textContent = out ? 'Sent: you are out.' : 'Sent: ' + x.name + '\'s Pantheon adds you at their next check.'; } catch (e) { status.textContent = socialErr(e); } socialRedraw(); };
   const word = { in: 'You are in.', asked: 'You asked to join.', late: 'It filled or closed before your "I\'m in" reached them.' }[where] || '';
-  return el('li', { class: 'friend-row' }, el('b', { class: 'no-names' }, x.name), el('span', {}, squadsPostText(x.post)),
+  return el('li', { class: 'friend-row' }, playerFace(x.id, x.name), el('b', { class: 'no-names' }, x.name), el('span', {}, squadsPostText(x.post)),
+    // (apart from the text, which a report quotes: my own relics are nobody's business there)
+    x.post.find && x.post.find.crack && typeof finderCrackLine === 'function' ? el('span', { class: 'dim' }, finderCrackLine(x.post.find.crack)) : null,
     word ? el('span', { class: 'dim' }, word) : null,
     !where && x.state === 'open' ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => act(false) }, 'I\'m in') : null,
     where === 'in' || where === 'asked' ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => act(true) }, 'I\'m out') : null,
@@ -113,7 +121,7 @@ function squadsFriendRow(x, status) {
 // My post, with its state and the /invite lines.
 function squadsMineRow(status) {
   const S = PantheonSquads, p = squadsMine(), s = p ? S.stateOf(p, Date.now()) : 'expired';
-  if (!p || s === 'expired' || s === 'cancelled') return null;
+  if (!p || p.find || s === 'expired' || s === 'cancelled') return null;   // (a search shows in the finder)
   const end = how => async () => { try { await squadsEnd(how); } catch (e) { status.textContent = socialErr(e); } socialRedraw(); };
   const lines = S.invites(p);
   return el('div', { class: 'social-note' }, el('b', {}, 'Your squad: '), squadsPostText(p), s === 'closed' ? ' (closed)' : '',

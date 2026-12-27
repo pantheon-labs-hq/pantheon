@@ -15,6 +15,7 @@
 # Tests: PANTHEON_ORACLE points at a folder with made-up invasions.json and bounty-cycle.json; 'off' never asks.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
 
@@ -28,6 +29,10 @@ $script:OracleTried = @{}
 # is asked for neither answer for ten minutes (Pantheon.SourceDown); the kept answers are given meanwhile.
 $script:OracleDown = @{}
 $script:OracleTimeoutSec = 10
+# (2026-12-26) Those 10 s still held every other answer and the live overlay (seen in a played session: 10.5 s without a
+# look). With -Background the helper asks on a thread of its own: the kept answer is given at once with asking = true,
+# and the page asks again a little later. Everything else (the ten minutes, the check of the answer) stays here.
+$script:OracleJobs = @{}
 $script:OracleFiles = @{ invasions = 'invasions'; bounties = 'bounty-cycle' }
 $script:OracleNode = '^[A-Za-z]{3,20}Node\d{1,4}$'
 $script:OracleFaction = '^FC_[A-Z_]{2,24}$'
@@ -103,17 +108,41 @@ function ConvertTo-PantheonOracleBounties {
         expiresAt = $(if ($expiry -match '^\d{12,14}$') { [long]$expiry } else { 0L }) }
 }
 
+function Start-PantheonOracleFetch {
+    # The outside request alone, on a thread of its own: @{ Shell; Handle; Box = @{ raw; error } }.
+    param([string]$Source, [int]$TimeoutSec)
+    $box = [hashtable]::Synchronized(@{ raw = $null; error = $null })
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript({
+        param($Source, $TimeoutSec, $Box)
+        $ProgressPreference = 'SilentlyContinue'
+        try { $Box.raw = (Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec -UserAgent 'Pantheon' -ErrorAction Stop).RawContentStream.ToArray() } catch { $Box.error = $_.Exception }
+    }).AddArgument($Source).AddArgument($TimeoutSec).AddArgument($box)
+    return @{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box; At = 0L }
+}
+
+function Stop-PantheonOracleFetch {
+    # At the helper's stop: a request still running is told to end, without waiting for it.
+    foreach ($j in @($script:OracleJobs.Values)) { try { if ($j.Handle.IsCompleted) { $j.Shell.Dispose() } else { [void]$j.Shell.BeginStop($null, $null) } } catch { } }
+    $script:OracleJobs.Clear()
+}
+
 function Update-PantheonOracle {
     # Asks for one answer when the kept one is missing or due. Returns @{ kept (the kept record or $null); problem }.
-    # The kept record: <data>\oracle\<key>.json = { fetchedAt; expiresAt; data }.
-    param($Settings, [string]$Key, [long]$NowMs)
+    # The kept record: <data>\oracle\<key>.json = { fetchedAt; expiresAt; data }. -Background: never waits for the web;
+    # asking = $true while the request runs, and the next call takes its answer.
+    param($Settings, [string]$Key, [long]$NowMs, [switch]$Background)
     $root = Join-Path $Settings.DataRoot 'oracle'
     $path = Join-Path $root ($Key + '.json')
     $kept = $null
     if (Test-Path -LiteralPath $path) { try { $kept = [System.IO.File]::ReadAllText($path, $script:OracleUtf8) | ConvertFrom-Json } catch { $kept = $null } }
     $base = Get-PantheonOracleSource
     if (-not $base) { return @{ kept = $kept; problem = '' } }
-    if ($kept) {
+    $job = $script:OracleJobs[$Key]
+    if ($job -and -not $job.Handle.IsCompleted) { return @{ kept = $kept; problem = ''; asking = $true } }
+    # An answer nobody came for in ten minutes (the page was closed) is old: it is dropped and asked again.
+    if ($job -and ($NowMs - $job.At) -ge $script:OracleEveryMs) { [void]$script:OracleJobs.Remove($Key); try { $job.Shell.Dispose() } catch { }; $job = $null }
+    if ($kept -and -not $job) {
         $age = $NowMs - [long]$kept.fetchedAt
         $due = $(if ($Key -eq 'bounties' -and [long]$kept.expiresAt -gt 0) { $NowMs -ge [long]$kept.expiresAt } else { $true })
         if ($age -lt $script:OracleEveryMs -or -not $due) { return @{ kept = $kept; problem = '' } }
@@ -121,13 +150,20 @@ function Update-PantheonOracle {
     $isWeb = ($base -match '^https?://')
     $name = $script:OracleFiles[$Key]
     $source = $(if ($isWeb) { $base.TrimEnd('/') + '/' + $name } else { Join-Path $base ($name + '.json') })
-    $down = Get-PantheonSourceDownWords -Book $script:OracleDown -Source $source -NowMs $NowMs -Name 'browse.wf'
+    $down = $(if ($job) { '' } else { Get-PantheonSourceDownWords -Book $script:OracleDown -Source $source -NowMs $NowMs -Name 'browse.wf' })
     if ($down) { return @{ kept = $kept; problem = $down } }
-    if ($script:OracleTried.ContainsKey($Key) -and ($NowMs - $script:OracleTried[$Key]) -lt $script:OracleEveryMs) { return @{ kept = $kept; problem = 'The last try failed; trying again within ten minutes' } }
-    $script:OracleTried[$Key] = $NowMs
+    if (-not $job -and $script:OracleTried.ContainsKey($Key) -and ($NowMs - $script:OracleTried[$Key]) -lt $script:OracleEveryMs) { return @{ kept = $kept; problem = 'The last try failed; trying again within ten minutes' } }
+    if (-not $job) {
+        $script:OracleTried[$Key] = $NowMs
+        if ($Background -and $isWeb) { $script:OracleJobs[$Key] = Start-PantheonOracleFetch -Source $source -TimeoutSec $script:OracleTimeoutSec; $script:OracleJobs[$Key].At = $NowMs; return @{ kept = $kept; problem = ''; asking = $true } }
+    } else { [void]$script:OracleJobs.Remove($Key); try { $job.Shell.Dispose() } catch { } }
     $problem = ''; $bytes = 0L; $made = $null; $noAnswer = $false
     try {
-        if ($isWeb) {
+        if ($job) {
+            if ($job.Box.error) { throw $job.Box.error }
+            if ($null -eq $job.Box.raw) { throw 'The request ended without an answer' }
+            $raw = [byte[]]$job.Box.raw
+        } elseif ($isWeb) {
             $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:OracleTimeoutSec -UserAgent 'Pantheon'
             $raw = $answer.RawContentStream.ToArray()
         } else {
@@ -149,8 +185,7 @@ function Update-PantheonOracle {
     Clear-PantheonSourceDown -Book $script:OracleDown -Source $source
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
     [System.IO.File]::WriteAllText($path + '.part', ($made | ConvertTo-Json -Depth 8 -Compress), $script:OracleUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     [void]$script:OracleTried.Remove($Key)
     return @{ kept = ([System.IO.File]::ReadAllText($path, $script:OracleUtf8) | ConvertFrom-Json); problem = '' }
 }
@@ -158,10 +193,11 @@ function Update-PantheonOracle {
 function Get-PantheonOracle {
     # What the page's tabs add: @{ setting; invasions = @(...); bounties = @{...} or $null; fetchedAt; problem; credit }.
     # With the setting off nothing is asked and nothing kept is shown.
-    param($Settings, [long]$NowMs, [string]$Setting)
-    if ($Setting -ne 'on') { return [ordered]@{ setting = 'off'; invasions = @(); bounties = $null; fetchedAt = [ordered]@{ invasions = 0L; bounties = 0L }; problem = ''; credit = 'browse.wf' } }
-    $i = Update-PantheonOracle -Settings $Settings -Key 'invasions' -NowMs $NowMs
-    $b = Update-PantheonOracle -Settings $Settings -Key 'bounties' -NowMs $NowMs
+    # asking: a request runs on its own thread (-Background); ask again in a moment.
+    param($Settings, [long]$NowMs, [string]$Setting, [switch]$Background)
+    if ($Setting -ne 'on') { return [ordered]@{ setting = 'off'; invasions = @(); bounties = $null; fetchedAt = [ordered]@{ invasions = 0L; bounties = 0L }; problem = ''; credit = 'browse.wf'; asking = $false } }
+    $i = Update-PantheonOracle -Settings $Settings -Key 'invasions' -NowMs $NowMs -Background:$Background
+    $b = Update-PantheonOracle -Settings $Settings -Key 'bounties' -NowMs $NowMs -Background:$Background
     # An answer is shown for an hour past its fetch at most: older than that, it says nothing about now.
     $fresh = { param($k) $k -and ($NowMs - [long]$k.fetchedAt) -lt 3600000L }
     $rows = @(); if (& $fresh $i.kept) { $rows = @($i.kept.data) }
@@ -171,13 +207,7 @@ function Get-PantheonOracle {
     }
     return [ordered]@{ setting = 'on'; invasions = @($rows); bounties = $bounties
         fetchedAt = [ordered]@{ invasions = $(if ($i.kept) { [long]$i.kept.fetchedAt } else { 0L }); bounties = $(if ($b.kept) { [long]$b.kept.fetchedAt } else { 0L }) }
-        problem = [string]$(if ($i.problem) { $i.problem } else { $b.problem }); credit = 'browse.wf' }
+        problem = [string]$(if ($i.problem) { $i.problem } else { $b.problem }); credit = 'browse.wf'; asking = [bool]($i['asking'] -or $b['asking']) }
 }
 
-function Reset-PantheonOracleState {
-    # Tests: forget what this run remembers (the failed tries, the hosts that did not answer).
-    $script:OracleTried = @{}
-    $script:OracleDown = @{}
-}
-
-Export-ModuleMember -Function Get-PantheonOracle, Update-PantheonOracle, Reset-PantheonOracleState
+Export-ModuleMember -Function Get-PantheonOracle, Update-PantheonOracle, Stop-PantheonOracleFetch

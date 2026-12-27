@@ -15,6 +15,7 @@
 # What it refuses: an address that is not https (http only on this PC, for a test relay); a path outside /v1/; a
 # method other than GET or POST; an answer over 4 MB; following a redirect (a moved relay says so in /v1/info).
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:RelayDefault = 'https://relay.pantheon-labs-hq.com'
 $script:RelayUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -77,8 +78,9 @@ function Set-PantheonRelayUrl {
 
 function Test-PantheonRelayPath {
     # A relay path the page may ask for: /v1/... with plain characters, and an optional plain query.
+    # ~ $ * = too: a friend code's last character is a check symbol, and those are 4 of its 37 (about 1 code in 9).
     param([string]$Path)
-    return ($Path.Length -le 300 -and $Path -match '^/v1/[A-Za-z0-9/_.-]*(\?[A-Za-z0-9=&_.%-]*)?$' -and $Path -notmatch '\.\.')
+    return ($Path.Length -le 300 -and $Path -match '^/v1/[A-Za-z0-9/_.~$*=-]*(\?[A-Za-z0-9=&_.%-]*)?$' -and $Path -notmatch '\.\.')
 }
 
 function Write-PantheonRelayLog {
@@ -211,7 +213,7 @@ function Invoke-PantheonRelaySyncNow {
         if ($got.problem) { $sync.problem = $got.problem }
         $kept = $true
         if ($got.envs -gt 0) {
-            $imp = Import-PantheonSocialBundle -Settings $Settings -Text $got.bundle -NowMs $NowMs -RelayHashes $got.hashes
+            $imp = Import-PantheonSocialBundle -Settings $Settings -Text $got.bundle -NowMs $NowMs -RelayHashes $got.hashes -RelayMarks $got.marks
             if ($imp.ok) { $sync.added = $imp.added; $sync.known = $imp.known; $sync.bad = $imp.bad } else { $kept = $false; $sync.problem = 'the mail could not be kept: ' + $imp.error }
         }
         if (-not $got.problem -and -not $got.notModified -and $kept) {
@@ -395,8 +397,6 @@ function Invoke-PantheonRelayCall {
     return @{ ok = $ok; status = $r.status; load = $r.load; poll = $r.poll; etag = $r.etag; body = $text; problem = $r.problem }
 }
 
-function Clear-PantheonRelaySession { $script:RelaySession = $null; Stop-PantheonRelaySync }
-
 # ---- (stability, 2026-12-20, fault pass) the page's relay calls in the background ----
 # Asked through the lead session: "fault injection ... check that Pantheon stays responsive". A call the page made
 # (POST /api/social/relay, /relay/info) ran in the helper's request loop, which answers one request at a time: a relay
@@ -546,7 +546,7 @@ function Save-PantheonRelayMail {
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
         $tmp = $file + '.tmp'
         [System.IO.File]::WriteAllText($tmp, (New-PantheonRelayJson).Serialize($Rec), $script:RelayUtf8)
-        Move-Item -LiteralPath $tmp -Destination $file -Force
+        Move-PantheonFileOver -From $tmp -To $file
     } catch { Add-PantheonRelayNote ('relay-mail.json could not be written: ' + $_.Exception.Message) }
 }
 
@@ -627,7 +627,10 @@ function Receive-PantheonRelayMail {
     param($Settings, [long]$NowMs)
     # (Moderation, 2026-12-22) hashes: each kept envelope's id -> the relay's hash of it (what its send log keeps it by),
     # stored beside the envelope so a report of it can name it.
-    $result = [ordered]@{ notModified = $false; bundle = ''; envs = 0; ids = @(); notices = 0; requests = 0; skipped = 0; etag = ''; problem = ''; hashes = [hashtable]::new([StringComparer]::Ordinal) }   # (review #17) the ids are base64url: case counts
+    # (Security review, 2026-12-25) marks: each kept envelope's id -> how the relay passed it on: 'req' (a friend request,
+    # counted against the sender's daily limit), 'filtered' (a request from a key the moderators limited) or 'mail'
+    # (anything else). Only the sender says that a message is a request, so the page takes no request marked 'mail'.
+    $result = [ordered]@{ notModified = $false; bundle = ''; envs = 0; ids = @(); notices = 0; requests = 0; skipped = 0; etag = ''; problem = ''; hashes = [hashtable]::new([StringComparer]::Ordinal); marks = [hashtable]::new([StringComparer]::Ordinal) }   # (review #17) the ids are base64url: case counts
     if (-not (Test-PantheonRelaySession -Settings $Settings -NowMs $NowMs)) { $result.problem = 'auth_session'; return $result }
     $rec = Read-PantheonRelayMail -Settings $Settings
     $js = New-PantheonRelayJson
@@ -667,6 +670,7 @@ function Receive-PantheonRelayMail {
             if ($it['req'] -eq $true) { $result.requests++ }
             $rh = $(if ([string]$it['hash'] -match '^[0-9a-f]{64}$') { [string]$it['hash'] } elseif ([string]$it['blob'] -match '^[0-9a-f]{64}$') { [string]$it['blob'] } else { '' })
             if ($rh) { $result.hashes[$id] = $rh }
+            $result.marks[$id] = $(if ($it['req'] -ne $true) { 'mail' } elseif ($it['filtered'] -eq $true) { 'filtered' } else { 'req' })
             [void]$keep.Add($env)
         }
         $after = [string]$o['next']
@@ -735,7 +739,7 @@ function Save-PantheonRelayFeeds {
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
         $o = @{ tags = $Tags }; if ($BatchOff) { $o.batchOff = $BatchOff }
         [System.IO.File]::WriteAllText($file + '.tmp', (New-PantheonRelayJson).Serialize($o), $script:RelayUtf8)
-        Move-Item -LiteralPath ($file + '.tmp') -Destination $file -Force
+        Move-PantheonFileOver -From ($file + '.tmp') -To $file
     } catch { Add-PantheonRelayNote ('relay-feeds.json could not be written: ' + $_.Exception.Message) }
 }
 
@@ -1051,10 +1055,10 @@ function Get-PantheonRelayLive {
     return [ordered]@{ on = $on; state = $(if ($b.state -eq 'closed') { 'waiting' } else { [string]$b.state }); link = [int]$l.id; mail = [int]$b.mail; feeds = $feeds; problem = [string]$b.problem; retryAt = 0 }
 }
 # ---- (Piece 6, moderation, 2026-12-22) the moderator's key file ----
-# Asked through the lead session: a Moderation tab "hidden unless an admin or moderator key file is chosen on this PC"
+# For the relay's owner only: the link to the moderation page and the tilesets, hidden unless a key file is chosen on this PC
 # (planning relay-console.md, option 1); "in the page the key is read only to sign and is never kept". Kept here: only
 # where the file is (social\moderator.json { path }), never what is in it. The page asks for the file's text each
-# time it signs a moderation step (GET /api/social/moderator/key), signs with it and drops it. Nothing here logs,
+# time it signs a request (GET /api/social/moderator/key), signs with it and drops it. Nothing here logs,
 # copies or sends the key, and no relay call carries it: only the signature the page made goes, as X-Pnth-Admin.
 # The file is the one the relay's tools/make-key.mjs writes: an Ed25519 private key, PKCS#8, as one base64url line.
 $script:ModKeyPick = @{ shell = $null; handle = $null; result = $null }
@@ -1096,8 +1100,10 @@ function Get-PantheonModKeyPath {
 function Get-PantheonModKeyState {
     # For the page: @{ chosen; ok; name (the file's name only); problem; picking }. Never the path or the key.
     param($Settings)
-    $path = Get-PantheonModKeyPath -Settings $Settings
+    # The Choose window's answer is taken first: it is what keeps the place. Read the other way round, the first look after
+    # the window closed said "none chosen", and the page, which stops asking then, never learned of the key (2026-12-26).
     $pick = Get-PantheonModKeyPick -Settings $Settings
+    $path = Get-PantheonModKeyPath -Settings $Settings
     if (-not $path) { return [ordered]@{ chosen = $false; ok = $false; name = ''; problem = $pick.problem; picking = $pick.open } }
     $r = Read-PantheonModKeyFile -Path $path
     return [ordered]@{ chosen = $true; ok = [bool]$r.ok; name = (Split-Path -Leaf $path); problem = $(if ($r.ok) { $pick.problem } else { $r.problem }); picking = $pick.open }
@@ -1177,4 +1183,4 @@ function Stop-PantheonModKeyPick {
 $script:ModKeyPickProblem = ''
 
 Export-ModuleMember -Function Test-PantheonModKeyText, Get-PantheonModKeyState, Get-PantheonModKeyText, Set-PantheonModKeyPath, Start-PantheonModKeyPick, Get-PantheonModKeyPick, Stop-PantheonModKeyPick,
-    Invoke-PantheonRelaySyncNow, Test-PantheonRelayInfoHeld, Start-PantheonRelayPageCall, Receive-PantheonRelayPageCall, Set-PantheonRelayWorker, Get-PantheonRelayWorkerEnd, Stop-PantheonRelaySync, Start-PantheonRelaySync, Get-PantheonRelaySync, Open-PantheonRelayBatch, Close-PantheonRelayBatch, ConvertTo-PantheonRelayUrl, Get-PantheonRelayUrl, Set-PantheonRelayUrl, Test-PantheonRelayPath, Invoke-PantheonRelayRequest, Get-PantheonRelayInfo, Get-PantheonRelayState, Invoke-PantheonRelayCall, Clear-PantheonRelaySession, Get-PantheonRelayMailState, Send-PantheonRelayMail, Receive-PantheonRelayMail, Confirm-PantheonRelayMail, Send-PantheonRelayFeed, Receive-PantheonRelayFeeds, Save-PantheonRelayFeedTags, Get-PantheonRelayLive, Stop-PantheonRelayLive
+    Invoke-PantheonRelaySyncNow, Test-PantheonRelayInfoHeld, Start-PantheonRelayPageCall, Receive-PantheonRelayPageCall, Set-PantheonRelayWorker, Get-PantheonRelayWorkerEnd, Stop-PantheonRelaySync, Start-PantheonRelaySync, Get-PantheonRelaySync, Open-PantheonRelayBatch, Close-PantheonRelayBatch, ConvertTo-PantheonRelayUrl, Get-PantheonRelayUrl, Set-PantheonRelayUrl, Test-PantheonRelayPath, Invoke-PantheonRelayRequest, Get-PantheonRelayInfo, Get-PantheonRelayState, Invoke-PantheonRelayCall, Get-PantheonRelayMailState, Send-PantheonRelayMail, Receive-PantheonRelayMail, Confirm-PantheonRelayMail, Send-PantheonRelayFeed, Receive-PantheonRelayFeeds, Save-PantheonRelayFeedTags, Get-PantheonRelayLive, Stop-PantheonRelayLive

@@ -16,6 +16,8 @@
 # a time more than 10 minutes ahead, or bodies that are not a padding step; bundles of more than 2,000 envelopes.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
 Add-Type -AssemblyName System.Security
 Add-Type -AssemblyName System.Web.Extensions
 
@@ -42,17 +44,13 @@ function New-PantheonSocialJsonReader {
 }
 
 function Write-PantheonSocialFile {
-    # Atomic: a .part file, then the old one kept as .prev, then the rename.
+    # Atomic: a .part file, then the old one copied to .prev (-KeepPrev), then the .part put in its place in one step.
     param([string]$Path, [byte[]]$Bytes, [switch]$KeepPrev)
     $dir = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $part = $Path + '.part'
     [System.IO.File]::WriteAllBytes($part, $Bytes)
-    if (Test-Path -LiteralPath $Path) {
-        if ($KeepPrev) { Copy-Item -LiteralPath $Path -Destination ($Path + '.prev') -Force }
-        Remove-Item -LiteralPath $Path -Force
-    }
-    Move-Item -LiteralPath $part -Destination $Path
+    Move-PantheonFileOver -From $part -To $Path -Prev $(if ($KeepPrev) { $Path + '.prev' } else { '' })
 }
 
 function Test-PantheonSocialJsonObject {
@@ -94,12 +92,6 @@ function Get-PantheonSocialVaultState {
     }
     if (-not $any) { return [ordered]@{ state = 'none'; text = $null; from = ''; problem = ''; words = '' } }
     return [ordered]@{ state = 'locked'; text = $null; from = ''; problem = $problem; words = ($script:VaultLockedWords -f $problem) }
-}
-
-function Read-PantheonSocialVault {
-    # The vault's JSON text, or $null when there is none or it cannot be opened (Get-PantheonSocialVaultState says which).
-    param($Settings)
-    return (Get-PantheonSocialVaultState -Settings $Settings).text
 }
 
 function Save-PantheonSocialVault {
@@ -203,7 +195,9 @@ function Import-PantheonSocialBundle {
     # A share bundle's text (PNB1): each well-shaped envelope kept in store; returns @{ ok; added; known; bad; from }
     # or @{ ok = $false; error }. The page checks every signature and opens what it can.
     # (Moderation) RelayHashes: from the relay's inbox only, id -> the relay's hash; kept beside the envelope (<id>.rh).
-    param($Settings, [string]$Text, [double]$NowMs, [hashtable]$RelayHashes)
+    # (Security review, 2026-12-25) RelayMarks: also from the inbox only, id -> 'req', 'filtered' or 'mail' (how the relay
+    # passed it on); kept as <id>.rm. An envelope from a share file or the shared folder has none.
+    param($Settings, [string]$Text, [double]$NowMs, [hashtable]$RelayHashes, [hashtable]$RelayMarks)
     if (-not $Text -or $Text.Length -gt 32MB) { return [ordered]@{ ok = $false; error = 'The file is empty or too large.' } }
     try { $o = (New-PantheonSocialJsonReader).DeserializeObject($Text) } catch { return [ordered]@{ ok = $false; error = 'This is not a Pantheon share file (it is not JSON).' } }
     if (-not ($o -is [System.Collections.Generic.Dictionary[string, object]]) -or [string]$o['p'] -ne 'PNB1' -or -not $o.ContainsKey('envs') -or -not ($o['envs'] -is [object[]])) {
@@ -220,6 +214,8 @@ function Import-PantheonSocialBundle {
         $name = (Get-PantheonHex -Bytes (ConvertFrom-PantheonB64u -Text ([string]$one['id']))) + '.pnv'
         $path = Join-Path (Join-Path $store $folder) $name
         if (Test-Path -LiteralPath $path) { $known++; continue }
+        # The mark first: an envelope never stands in the store without the mark it came with.
+        if ($RelayMarks -and @('req', 'filtered', 'mail') -contains [string]$RelayMarks[[string]$one['id']]) { Write-PantheonSocialFile -Path ([IO.Path]::ChangeExtension($path, '.rm')) -Bytes ($script:SocialUtf8.GetBytes([string]$RelayMarks[[string]$one['id']])) }
         Write-PantheonSocialFile -Path $path -Bytes ($script:SocialUtf8.GetBytes($js.Serialize($one)))
         if ($RelayHashes -and [string]$RelayHashes[[string]$one['id']] -match '^[0-9a-f]{64}$') { Write-PantheonSocialFile -Path ([IO.Path]::ChangeExtension($path, '.rh')) -Bytes ($script:SocialUtf8.GetBytes([string]$RelayHashes[[string]$one['id']])) }
         $added++
@@ -240,14 +236,16 @@ function Limit-PantheonSocialStore {
 }
 
 function Get-PantheonSocialStore {
-    # The envelopes kept: @(@{ id (32 hex); sender (16 hex); size; at; rh (the relay's hash, when it came from its inbox) }), newest first.
+    # The envelopes kept: @(@{ id (32 hex); sender (16 hex); size; at; rh (the relay's hash) and mark ('req', 'filtered', 'mail'), when it came from its inbox }), newest first.
     param($Settings)
     $store = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'store'
     if (-not (Test-Path -LiteralPath $store)) { return @() }
     return @(Get-ChildItem -LiteralPath $store -Recurse -File -Filter '*.pnv' | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object {
         $rhPath = [IO.Path]::ChangeExtension($_.FullName, '.rh'); $rh = ''
         if (Test-Path -LiteralPath $rhPath) { try { $rh = [IO.File]::ReadAllText($rhPath).Trim(); if ($rh -notmatch '^[0-9a-f]{64}$') { $rh = '' } } catch { $rh = '' } }
-        [ordered]@{ id = $_.BaseName; sender = $_.Directory.Name; size = $_.Length; at = [DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeMilliseconds(); rh = $rh } })
+        $rmPath = [IO.Path]::ChangeExtension($_.FullName, '.rm'); $mark = ''
+        if (Test-Path -LiteralPath $rmPath) { try { $mark = [IO.File]::ReadAllText($rmPath).Trim() } catch { $mark = 'mail' }; if (@('req', 'filtered', 'mail') -notcontains $mark) { $mark = 'mail' } }   # unreadable: not taken as a request
+        [ordered]@{ id = $_.BaseName; sender = $_.Directory.Name; size = $_.Length; at = [DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeMilliseconds(); rh = $rh; mark = $mark } })
 }
 
 function Get-PantheonSocialEnvelopePath {
@@ -269,10 +267,12 @@ function Remove-PantheonSocialEnvelopes {
 }
 
 function Remove-PantheonSocialHashFile {
-    # (Moderation) The relay's hash kept beside an envelope goes with it.
+    # (Moderation) The relay's hash and mark kept beside an envelope go with it.
     param([string]$Path)
-    $rh = [IO.Path]::ChangeExtension($Path, '.rh')
-    if (Test-Path -LiteralPath $rh) { Remove-Item -LiteralPath $rh -Force }
+    foreach ($ext in '.rh', '.rm') {
+        $beside = [IO.Path]::ChangeExtension($Path, $ext)
+        if (Test-Path -LiteralPath $beside) { Remove-Item -LiteralPath $beside -Force }
+    }
 }
 
 function Save-PantheonSocialOut {
@@ -288,7 +288,7 @@ function Save-PantheonSocialOut {
         $name = (Get-PantheonHex -Bytes (ConvertFrom-PantheonB64u -Text ([string]$one['id']))) + '.pnv'
         Write-PantheonSocialFile -Path (Join-Path $out $name) -Bytes ($script:SocialUtf8.GetBytes($js.Serialize($one)))
     }
-    try { [void](Sync-PantheonSocialFolderOut -Settings $Settings -NowMs $NowMs) } catch { }   # the shared folder, when one is set
+    try { [void](Sync-PantheonSocialFolderOut -Settings $Settings -NowMs $NowMs) } catch { Add-PantheonFault -Step 'Friends: the shared folder' -Err $_ }   # the shared folder, when one is set
     return [ordered]@{ ok = $true; kept = $list.Count }
 }
 
@@ -298,7 +298,10 @@ function Get-PantheonSocialState {
     $friends = 0
     $contacts = Read-PantheonSocialDoc -Settings $Settings -Name 'contacts'
     if ($contacts) { try { $friends = @((New-PantheonSocialJsonReader).DeserializeObject($contacts)['list'] | Where-Object { $_['state'] -eq 'friend' }).Count } catch { } }
-    return [ordered]@{ hasIdentity = (Test-Path -LiteralPath (Join-Path $root 'vault.bin')); friends = $friends; waiting = @(Get-PantheonSocialStore -Settings $Settings).Count }
+    # (2026-12-26, review) The copy alone counts too, as in Get-PantheonSocialVaultState: a save that stopped half way can
+    # leave only that, and "no identity" here offered to make a new one over it.
+    $vault = Join-Path $root 'vault.bin'
+    return [ordered]@{ hasIdentity = ((Test-Path -LiteralPath $vault) -or (Test-Path -LiteralPath ($vault + '.prev'))); friends = $friends; waiting = @(Get-PantheonSocialStore -Settings $Settings).Count }
 }
 
 # ---- (commit 9) the opt-in link switch: HKCU\Software\Classes\pantheon, this Windows user only ----
@@ -449,5 +452,5 @@ function Read-PantheonSocialFolder {
 
 Export-ModuleMember -Function Test-PantheonSocialDrivePath, Get-PantheonLinkSwitch, Set-PantheonLinkSwitch, Read-PantheonIncomingLink, Get-PantheonSocialFolder, Set-PantheonSocialFolder,
     Sync-PantheonSocialFolderOut, Read-PantheonSocialFolder
-Export-ModuleMember -Function Get-PantheonSocialRoot, Get-PantheonSocialVaultState, Read-PantheonSocialVault, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
+Export-ModuleMember -Function Get-PantheonSocialRoot, Get-PantheonSocialVaultState, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
     Import-PantheonSocialBundle, Get-PantheonSocialStore, Get-PantheonSocialEnvelopePath, Remove-PantheonSocialEnvelopes, Save-PantheonSocialOut, Get-PantheonSocialState

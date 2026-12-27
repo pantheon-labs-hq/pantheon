@@ -2,7 +2,8 @@
 // It runs Pantheon's own engine files (app/js/engine/*.js) in Windows' built-in JavaScript engine (chakra.dll,
 // part of Windows 10 and 11), so the helper uses the very same rules as the page (R143: phone alerts while the
 // page is closed). Nothing is downloaded or started: each call makes a fresh engine, runs the given scripts in
-// order, returns the last one's value as a string and throws the engine away. The scripts get no file, network
+// order, returns the last one's value as a string and throws the engine away (Session keeps one open for a reader
+// that calls many times a minute). The scripts get no file, network
 // or system access: the engine has only the JavaScript language and whatever strings the caller hands it.
 using System;
 using System.Runtime.InteropServices;
@@ -24,6 +25,7 @@ namespace Pantheon
         [DllImport("chakra.dll", CharSet = CharSet.Unicode)] static extern int JsPointerToString(string value, UIntPtr length, out IntPtr result);
         [DllImport("chakra.dll")] static extern int JsSetProperty(IntPtr obj, IntPtr propertyId, IntPtr value, bool useStrictRules);
         [DllImport("chakra.dll")] static extern int JsGetAndClearException(out IntPtr exception);
+        [DllImport("chakra.dll")] static extern int JsAddRef(IntPtr reference, out uint count);
 
         const int ScriptException = 0x30001;
         const int ScriptCompile = 0x30002;
@@ -80,6 +82,62 @@ namespace Pantheon
             {
                 JsSetCurrentContext(IntPtr.Zero);
                 JsDisposeRuntime(runtime);
+            }
+        }
+
+        // (2026-12-25) An engine kept open for many calls: the scripts and any big tables are loaded once and stay, so a
+        // reader's call costs its own work only. The same engine and the same limits as Run: no file, network or system
+        // access. One call at a time (locked); any thread. The caller disposes it (or its memory stays).
+        public sealed class Session : IDisposable
+        {
+            readonly object gate = new object();
+            IntPtr runtime = IntPtr.Zero, context = IntPtr.Zero;
+            uint sources = 0;
+
+            public Session(int maxMegabytes)
+            {
+                Check(JsCreateRuntime(0, IntPtr.Zero, out runtime), "Starting the engine");
+                try
+                {
+                    if (maxMegabytes > 0) JsSetRuntimeMemoryLimit(runtime, new UIntPtr((ulong)maxMegabytes * 1024UL * 1024UL));
+                    Check(JsCreateContext(runtime, out context), "Making a context");
+                    uint count; Check(JsAddRef(context, out count), "Keeping the context");   // nothing else holds it between calls
+                }
+                catch { Dispose(); throw; }
+            }
+
+            // Sets the globals (strings, as in Run), runs one script and gives its value as a string.
+            public string Call(string script, string scriptName, string[] names, string[] values)
+            {
+                lock (gate)
+                {
+                    if (runtime == IntPtr.Zero) throw new ObjectDisposedException("Pantheon.Js.Session");
+                    Check(JsSetCurrentContext(context), "Entering the context");
+                    try
+                    {
+                        IntPtr global, result;
+                        Check(JsGetGlobalObject(out global), "Reading the global object");
+                        for (int i = 0; names != null && i < names.Length; i++)
+                        {
+                            IntPtr id, value; string v = values[i] ?? "";
+                            Check(JsGetPropertyIdFromName(names[i], out id), "Naming " + names[i]);
+                            Check(JsPointerToString(v, new UIntPtr((uint)v.Length), out value), "Passing " + names[i]);
+                            Check(JsSetProperty(global, id, value, true), "Setting " + names[i]);
+                        }
+                        Check(JsRunScript(script, new UIntPtr(++sources), scriptName ?? "script", out result), "Running " + scriptName);
+                        return result == IntPtr.Zero ? "" : Text(result);
+                    }
+                    finally { JsSetCurrentContext(IntPtr.Zero); }
+                }
+            }
+
+            public void Dispose()
+            {
+                lock (gate)
+                {
+                    if (runtime != IntPtr.Zero) JsDisposeRuntime(runtime);
+                    runtime = IntPtr.Zero; context = IntPtr.Zero;
+                }
             }
         }
     }

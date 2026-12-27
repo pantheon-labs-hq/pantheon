@@ -91,9 +91,14 @@
 <script src="../../app/js/engine/news.js"></script>
 <script src="../../app/js/engine/release.js"></script>
 <script src="../../app/js/engine/play.js"></script>
+<script src="../../app/js/engine/mission-bests.js"></script>
+<script src="../../app/js/mission-card.js"></script>
+<script src="../../app/js/engine/mission-groups.js"></script>
+<script src="../../app/js/mission-groups.js"></script>
 <script src="../../app/js/engine/audit.js"></script>
 <script src="../../app/js/engine/explore.js"></script>
 <script src="../../app/js/engine/goals.js"></script>
+<script src="../../app/js/engine/droptrack.js"></script>
 <script src="../../app/js/engine/progress.js"></script>
 <script src="../../app/js/engine/index-views.js"></script>
 <script src="../../app/js/engine/looks.js"></script>
@@ -112,12 +117,15 @@
 <script src="../../app/js/engine/gamescreens.js"></script>
 <script src="../../app/js/engine/helminthfeed.js"></script>
 <script src="../../app/js/engine/world-tabs.js"></script>
+<script src="../../app/js/engine/alert-picks.js"></script>
 <script src="../../app/js/engine/refractory.js"></script>
 <script src="../../app/js/engine/bounties.js"></script>
 <script src="../../app/js/engine/archimedea.js"></script>
 <script src="../../app/js/engine/livebosses.js"></script>
 <script src="../../app/js/engine/videos.js"></script>
 <script src="../../app/js/engine/portau.js"></script>
+<script src="../../app/js/engine/portau-replay.js"></script>
+<script src="../../app/js/portau-table.js"></script>
 <script src="../../app/js/engine/loadout.js"></script>
 <script src="../../app/js/engine/companion.js"></script>
 <script src="../../app/js/engine/amp.js"></script>
@@ -130,6 +138,7 @@
 <script src="../../app/js/engine/colosseum.js"></script>
 <script src="../../app/js/engine/simulacrum.js"></script>
 <script src="../../app/js/engine/omoikane.js"></script>
+<script src="../../app/js/engine/rankups.js"></script>
 <script src="../../app/js/engine/names.js"></script>
 <script src="../../app/js/engine/standing.js"></script>
 <script src="../../app/js/engine/owned.js"></script>
@@ -186,6 +195,7 @@
 <script src="drops.tests.js"></script>
 <script src="guard.tests.js"></script>
 <script src="farmtime.tests.js"></script>
+<script src="droptrack.tests.js"></script>
 <script src="cephalon.tests.js"></script>
 <script src="cephalon-tools.tests.js"></script>
 <script src="ledger.tests.js"></script>
@@ -218,6 +228,8 @@
 <script src="looks.tests.js"></script>
 <script src="look-code.tests.js"></script>
 <script src="trail-map.tests.js"></script>
+<script src="mission-bests.tests.js"></script>
+<script src="mission-groups.tests.js"></script>
 <script src="kairos.tests.js"></script>
 <script src="duviri-cave.tests.js"></script>
 <script src="circuit.tests.js"></script>
@@ -225,6 +237,8 @@
 <script src="account-record.tests.js"></script>
 <script src="../../app/js/janus-timeline.js"></script>
 <script src="janus-timeline.tests.js"></script>
+<script src="../../app/js/mod-rankups.js"></script>
+<script src="rankups.tests.js"></script>
 <script src="../../app/js/engine/you.js"></script>
 <script src="you.tests.js"></script>
 <script src="../../app/js/muninn-you.js"></script>
@@ -239,6 +253,7 @@
 <script src="archimedea.tests.js"></script>
 <script src="livebosses.tests.js"></script>
 <script src="portau.tests.js"></script>
+<script src="portau-replay.tests.js"></script>
 <script src="watch.tests.js"></script>
 <script src="seshat.tests.js"></script>
 <script src="colosseum.tests.js"></script>
@@ -275,11 +290,16 @@
 <script src="bh2-noway-omoikane.tests.js"></script>
 <script src="bh2-wiki-lines.tests.js"></script>
 <script src="goals-every-item.tests.js"></script>
+<script src="../../app/js/alerts.js"></script>
 <script src="../../app/js/kairos.js"></script>
+<!-- (2026-12-25) The player's own alerts: the rules, and their section on Kairos's Alerts tab. -->
+<script src="alert-picks.tests.js"></script>
 <script src="../../app/js/cephalon.js"></script>
 <script src="stability-pass.tests.js"></script>
 <script src="world-screens.tests.js"></script>
 <script src="game-mods.tests.js"></script>
+<script src="../../app/js/riven-check.js"></script>
+<script src="riven-check.tests.js"></script>
 <script src="start-requests.tests.js"></script>
 <!-- (2026-12-23) The page asking again for a mastered count the helper could not work out (main.js, a made-up clock). -->
 <script src="baseline-again.tests.js"></script>
@@ -349,6 +369,18 @@
 <script src="social-relics.tests.js"></script>
 <script src="../../app/js/engine/social-squads.js"></script>
 <script src="social-squads.tests.js"></script>
+<script src="../../app/js/engine/social-finder.js"></script>
+<script src="social-finder.tests.js"></script>
+<script src="../../app/js/engine/social-posts.js"></script>
+<script src="../../app/js/engine/social-threads.js"></script>
+<script src="../../app/js/engine/social-cards.js"></script>
+<script src="social-posts.tests.js"></script>
+<script src="../../app/js/engine/social-profile.js"></script>
+<script src="../../app/js/engine/social-milestones.js"></script>
+<script src="social-profile.tests.js"></script>
+<script src="social-milestones.tests.js"></script>
+<script src="social-threads.tests.js"></script>
+<script src="social-cards.tests.js"></script>
 <script src="../../app/js/engine/social-played.js"></script>
 <script src="social-played.tests.js"></script>
 <script src="../../app/js/engine/social-report.js"></script>
@@ -362,16 +394,27 @@
 <script src="social-goals.tests.js"></script>
 <script src="../../app/js/engine/social-trades.js"></script>
 <script src="social-trades.tests.js"></script>
+<script src="../../app/js/engine/social-link.js"></script>
+<script src="social-link.tests.js"></script>
 <!-- (0.1.89) Mitra's recovery kit window closed before Done, on a made-up identity. -->
 <script src="kit-close-stubs.js"></script>
 <script src="../../app/js/friends-you.js"></script>
 <script src="kit-close.tests.js"></script>
+<!-- (2026-12-25) Sharing map tiles: the notice before the first tile, and the switch. -->
+<script src="../../app/js/tile-share.js"></script>
+<script src="tile-share.tests.js"></script>
+<script src="../../app/js/error-share.js"></script>
+<script src="error-share.tests.js"></script>
 <!-- (2026-12-19) Data convergence, steps 1 and 2 -->
 <script src="convergence.tests.js"></script>
 <!-- (2026-12-19) What the walkthrough on a copy of a real account found (B1 to B8 and the smaller ones). -->
 <script src="walkfix.tests.js"></script>
 <!-- (2026-12-19) Iris inside Pantheon: engine/iris.js above, and the page code it reads. -->
 <script src="iris.tests.js"></script>
+<!-- (after 0.1.92) The site browser's ad settings drawn while its settings file is held (the strict stand-in). -->
+<script src="sitebrowser-strict.tests.js"></script>
+<!-- (after 0.1.92) Expected changes: the list held, a save refused. -->
+<script src="expected-held.tests.js"></script>
 <!-- (2026-12-18) Page memory: last, as it loads the Hephaestus files into this page. -->
 <script src="page-memory.tests.js"></script>
 <script src="../fixtures/vocab/spellings.js"></script>

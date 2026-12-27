@@ -1,8 +1,8 @@
 // Mitra: trades with friends, tradeables against wishlists (social step 3, piece 12; plan 60-social/25 section 4).
 // Asked by the lead on 2026-12-20: "12 trades with prices off". Two parts on the Sharing tab, nobody by default (they
 // show what a player holds): "Wishlist" (the items typed on the Help tab, and, ticked by default, the tradeable parts my
-// goals still miss) and "Tradeables" (tradeable things I hold beyond what my goals use; help-goals.js says what a spare
-// is). help.js publishes them when they change. The Help tab matches them with friends' parts; a goal in Ganesha says
+// goals still miss) and "Tradeables" (what I marked to trade or give away on the Trade tab, trade-link.js; since
+// 2026-12-25, before that every spare). On this PC my matches are worked out from every spare (help-goals.js). help.js publishes them when they change. The Help tab matches them with friends' parts; a goal in Ganesha says
 // which friends have a spare of a part it misses. Every match ends in a /w line to copy: Pantheon makes no trade, and
 // asks no market for prices (prices are off).
 'use strict';
@@ -35,7 +35,12 @@ function helpTradeablesMine() {
   return PantheonHelpTrades.tradeablesMine(held, () => true, Date.now());
 }
 HELP_MAKERS.wishlist = async () => { const d = helpWishMine(); return d.items.length ? { kind: 'wishlist', data: d } : null; };
-HELP_MAKERS.tradeables = async () => { const d = helpTradeablesMine(); return d ? { kind: 'tradeables', data: d } : null; };
+// (2026-12-25) Friends get only what the player marked in their trade list (trade-link.js), never every spare. An empty
+// list still goes, so what an earlier version sent is taken back.
+HELP_MAKERS.tradeables = async () => {
+  const offer = typeof tradeOffer === 'function' ? tradeOffer(null) : null;
+  return offer ? { kind: 'tradeables', data: { items: PantheonHelpTrades.merge(offer.map(o => Object.assign({ item: helpNameOf(o.i), n: o.n }, o.r ? { rank: o.r } : {}))), updated: Date.now() } } : null;
+};
 const helpTradeFriends = kind => helpFriendsWith(kind, PantheonHelpTrades.clean);
 
 // A goal in Ganesha: friends with a spare of a part it misses (help-goals.js asks here).

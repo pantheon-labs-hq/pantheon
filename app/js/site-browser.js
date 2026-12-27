@@ -83,23 +83,24 @@ function renderSitesPage() {
   const st = siteUi.status;
   if (!st) {
     siteLoad().then(() => { if (byClick && siteUi.status && !irisInside()) siteOpen(); irisRedrawPage(); });
-    return [el('section', { class: 'section' }, el('h2', {}, 'Warframe websites'), el('p', { class: 'dim' }, 'Loading\u2026'))];
+    return [el('h1', {}, 'Iris'), el('p', { class: 'dim' }, 'Loading\u2026')];
   }
   if (irisInside()) return irisPage();
   if (byClick) siteOpen();
   const tiles = siteList().map(s => el('button', { type: 'button', class: 'site-tile', onclick: () => siteOpen(s.url), 'aria-label': 'Open ' + s.name + ' in the site browser' },
     el('strong', {}, s.name), el('span', { class: 'dim' }, s.url.replace(/^https:\/\//, '').replace(/\/$/, ''))));
   return [
-    el('section', { class: 'section' }, el('h2', {}, 'Warframe websites'),
-      el('p', { class: 'dim' }, 'A browser of its own for the sites on your list, in its own window: tabs, Back, Forward, Home, and copy and paste as usual. Links to any other site open in your normal browser. Sign-ins are kept between starts.'),
+    el('h1', {}, 'Iris'), el('p', { class: 'lead' }, 'Warframe websites in a browser of their own.'),
+    el('section', { class: 'section' }, el('h2', {}, 'Your sites'), el('div', { class: 'site-tiles' }, ...tiles)),
+    el('section', { class: 'section' },
       !st.available ? el('p', { class: 'warn' }, st.why) : null,
       st.problem ? el('p', { class: 'warn' }, st.problem) : null,
       st.configNote ? el('p', { class: 'warn', role: 'status' }, st.configNote) : null,   // (2026-12-23) site-browser.json mended
       el('div', { class: 'row-actions' },
         el('button', { type: 'button', class: 'btn btn-main', onclick: () => siteOpen() }, st.open ? 'Bring the site browser to the front' : 'Open the site browser'),
-        el('button', { type: 'button', class: 'btn', onclick: () => show('settings') }, 'Change the list')),
-      el('p', { class: 'dim', 'data-site-note': '1', role: 'status' }, siteUi.note || '')),
-    el('section', { class: 'section' }, el('h2', {}, 'Your sites'), el('div', { class: 'site-tiles' }, ...tiles))
+        el('button', { type: 'button', class: 'btn btn-secondary', onclick: () => show('settings') }, 'Change the list')),
+      el('p', { class: 'dim', 'data-site-note': '1', role: 'status' }, siteUi.note || ''),
+      el('p', { class: 'dim' }, 'It opens in its own window: tabs, Back, Forward, Home, and copy and paste as usual. Links to any other site open in your normal browser. Sign-ins are kept between starts.'))
   ];
 }
 
@@ -410,17 +411,19 @@ function adSettingsDraw(box) {
     if (!adUi.busy) { adUi.busy = true; adLoad(box).finally(() => { adUi.busy = false; }); }
     return;
   }
-  const on = el('label', { class: 'site-mode' }, el('input', { type: 'checkbox', checked: st.on ? 'checked' : null, onchange: e => adSave({ on: !!e.target.checked }, box) }),
+  // (after 0.1.92) the strict stand-in (the settings file held, not read yet): shown, but no change is offered from it
+  const locked = st.strict ? 'disabled' : null;
+  const on = el('label', { class: 'site-mode' }, el('input', { type: 'checkbox', checked: st.on ? 'checked' : null, disabled: locked, onchange: e => adSave({ on: !!e.target.checked }, box) }),
     ' Block ads and trackers in the site browser');
   const rows = (st.lists || []).map(l => el('tr', {},
-    el('td', {}, el('label', {}, el('input', { type: 'checkbox', checked: l.on ? 'checked' : null, disabled: st.on ? null : 'disabled', 'aria-label': l.name + ' on or off',
+    el('td', {}, el('label', {}, el('input', { type: 'checkbox', checked: l.on ? 'checked' : null, disabled: (st.on && !st.strict) ? null : 'disabled', 'aria-label': l.name + ' on or off',
       onchange: e => adSave({ lists: { [l.id]: !!e.target.checked } }, box) }), ' ', l.name)),
     el('td', {}, l.what),
     el('td', {}, l.fetchedAt ? adWhen(l.fetchedAt) + (l.version ? ' (' + l.version + ')' : '') : (l.on ? 'not downloaded yet' : '')),
     el('td', { class: 'dim' }, l.problem ? 'Last try: ' + l.problem : (l.from === 'prev' ? 'using the copy before' : '')),
     el('td', { class: 'dim' }, l.licence)));
   const r = st.rules || {}, c = st.counts || {};
-  const allow = (st.allow || []).map(h => el('li', {}, h, ' ', el('button', { type: 'button', class: 'btn', 'aria-label': 'Block ads on ' + h + ' again',
+  const allow = (st.allow || []).map(h => el('li', {}, h, ' ', el('button', { type: 'button', class: 'btn', disabled: locked, 'aria-label': 'Block ads on ' + h + ' again',
     onclick: () => adSave({ allow: st.allow.filter(x => x !== h) }, box) }, 'Block again')));
   box.replaceChildren(...[el('h3', {}, 'Ads and trackers'),
     el('p', { class: 'dim' }, 'The site browser blocks ads, trackers and analytics with the lists below (downloaded to this PC at most once a day) and a small built-in list. It also turns on WebView2’s strict tracking prevention, blocks third-party cookies and keeps videos from starting by themselves. The shield in Iris’s bar shows what was blocked on a page and lets you allow ads on that site.'),
@@ -436,6 +439,7 @@ function adSettingsDraw(box) {
     allow.length ? el('div', {}, el('p', {}, 'Sites where you allow ads:'), el('ul', {}, ...allow)) : null,
     st.problem ? el('p', { class: 'warn' }, st.problem) : null,
     st.configNote ? el('p', { class: 'warn', role: 'status' }, st.configNote) : null,   // (2026-12-23) site-browser.json mended
+    st.strict ? el('p', { class: 'warn', role: 'status' }, 'The site browser\u2019s settings file is open in another program, so ads are blocked on every site for now and these switches cannot be changed. Open this page again in a moment.') : null,
     el('p', { class: 'dim', role: 'status' }, adUi.note || '')].filter(Boolean));
 }
 

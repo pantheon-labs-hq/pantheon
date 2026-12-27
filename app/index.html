@@ -24,9 +24,8 @@
   <a class="skip-link" id="skipToPage" href="#main">Skip to the page</a>
   <div class="fx" id="fx" aria-hidden="true"></div>
   <header class="topbar">
-    <button class="menu-button" id="menuButton" type="button" aria-expanded="false" aria-controls="sideMenu" aria-keyshortcuts="Control+K">All pages</button>
     <button class="brand" id="brandHome" type="button" aria-label="Pantheon: Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3 9 12 4l9 5"/><path d="M4 9h16"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8"/><path d="M3 20h18"/></svg>Pantheon</button>
-    <nav class="tabs" id="tabs" aria-label="The pages used most"></nav>
+    <button class="menu-button" id="menuButton" type="button" aria-expanded="false" aria-controls="sideMenu" aria-keyshortcuts="Control+K"><span class="menu-find">Go to a page, an item or a setting</span><span class="menu-all">All pages</span><kbd>Ctrl+K</kbd></button>
     <div class="topbar-right">
       <div class="booster-spot" id="boosterSpot"></div>
       <div class="world-tabs" id="worldTabs" role="group" aria-label="What is on in the game now"></div>
@@ -42,6 +41,7 @@
     <nav id="sideNav" class="page-groups" aria-label="All pages"></nav>
     <p class="dim" id="goToNone" role="status" hidden>Nothing matches. Try a page's name, a word for what you want to do, an item or a build.</p>
   </aside>
+  <nav class="rail" id="rail" aria-label="Pages"></nav>
   <main id="main" class="main"></main>
   <footer class="status-strip">
     <span id="helperStatus" class="status status-wait">Connecting to the helper</span>
@@ -93,12 +93,19 @@
   <script src="/js/engine/social-presence.js"></script>
   <script src="/js/engine/social-relics.js"></script>
   <script src="/js/engine/social-squads.js"></script>
+  <script src="/js/engine/social-finder.js"></script>
+  <script src="/js/engine/social-posts.js"></script>
+  <script src="/js/engine/social-profile.js"></script>
+  <script src="/js/engine/social-milestones.js"></script>
+  <script src="/js/engine/social-threads.js"></script>
+  <script src="/js/engine/social-cards.js"></script>
   <script src="/js/engine/social-played.js"></script>
   <script src="/js/engine/social-report.js"></script>
   <script src="/js/engine/social-moderation.js"></script>
   <script src="/js/engine/social-docs.js"></script>
   <script src="/js/engine/social-goals.js"></script>
   <script src="/js/engine/social-trades.js"></script>
+  <script src="/js/engine/social-link.js"></script>
   <script src="/js/engine/stats.js"></script>
   <script src="/js/engine/de-check.js"></script>
   <script src="/js/engine/year-review.js"></script>
@@ -133,9 +140,12 @@
   <script src="/js/engine/news.js"></script>
   <script src="/js/engine/release.js"></script>
   <script src="/js/engine/play.js"></script>
+  <script src="/js/engine/mission-bests.js"></script>
+  <script src="/js/engine/mission-groups.js"></script>
   <script src="/js/engine/audit.js"></script>
   <script src="/js/engine/explore.js"></script>
   <script src="/js/engine/goals.js"></script>
+  <script src="/js/engine/droptrack.js"></script>
   <script src="/js/engine/progress.js"></script>
   <script src="/js/engine/index-views.js"></script>
   <script src="/js/engine/looks.js"></script>
@@ -154,6 +164,7 @@
   <script src="/js/engine/gamescreens.js"></script>
   <script src="/js/engine/helminthfeed.js"></script>
   <script src="/js/engine/world-tabs.js"></script>
+  <script src="/js/engine/alert-picks.js"></script>
   <script src="/js/engine/loadout.js"></script>
   <script src="/js/engine/companion.js"></script>
   <script src="/js/engine/amp.js"></script>
@@ -164,6 +175,7 @@
   <script src="/js/engine/invigorations.js"></script>
   <script src="/js/engine/seshat.js"></script>
   <script src="/js/engine/omoikane.js"></script>
+  <script src="/js/engine/rankups.js"></script>
   <script src="/js/engine/names.js"></script>
   <script src="/js/engine/standing.js"></script>
   <script src="/js/engine/owned.js"></script>
@@ -191,9 +203,11 @@
   <script src="/js/ledger-ui.js"></script>
   <script src="/js/huginn.js"></script>
   <script src="/js/ganesha.js"></script>
+  <script src="/js/droptrack-ui.js"></script>
   <script src="/js/lugh.js"></script>
   <script src="/js/janus.js"></script>
   <script src="/js/janus-timeline.js"></script>
+  <script src="/js/mod-rankups.js"></script>
 <script src="/js/muninn-you.js"></script>
   <script src="/js/year-review-page.js"></script>
   <script src="/js/de-check-page.js"></script>
@@ -210,11 +224,18 @@
   <script src="/js/live-share.js"></script>
   <script src="/js/presence.js"></script>
   <script src="/js/help.js"></script>
+  <script src="/js/faces.js"></script>
   <script src="/js/squads.js"></script>
+  <script src="/js/finder.js"></script>
+  <script src="/js/feed.js"></script>
+  <script src="/js/milestones.js"></script>
+  <script src="/js/feed-cards.js"></script>
   <script src="/js/help-goals.js"></script>
   <script src="/js/help-trades.js"></script>
   <script src="/js/played.js"></script>
   <script src="/js/relay-account.js"></script>
+  <script src="/js/trade-link.js"></script>
+  <script src="/js/trade-board.js"></script>
   <script src="/js/moderation.js"></script>
   <script src="/js/groups.js"></script>
   <script src="/js/hermes.js"></script>
@@ -222,10 +243,12 @@
   <script src="/js/spiral-forecast.js"></script>
   <script src="/js/game-screens.js"></script>
   <script src="/js/game-mods.js"></script>
+  <script src="/js/riven-check.js"></script>
   <script src="/js/game-helminth.js"></script>
   <script src="/js/game-nightwave.js"></script>
   <script src="/js/guided-path.js"></script>
   <script src="/js/lugh-breadth.js"></script>
+  <script src="/js/alerts.js"></script>
   <script src="/js/kairos.js"></script>
   <script src="/js/guard-ui.js"></script>
   <script src="/js/seshat.js"></script>
@@ -247,6 +270,8 @@
   <script src="/js/archimedea.js"></script>
   <script src="/js/lachesis-adversaries.js"></script>
   <script src="/js/lachesis-trail.js"></script>
+  <script src="/js/mission-card.js"></script>
+  <script src="/js/mission-groups.js"></script>
   <script src="/js/focus-tree.js"></script>
   <script src="/js/hephaestus-operator.js"></script>
   <script src="/js/hephaestus-railjack.js"></script>
@@ -256,6 +281,9 @@
   <script src="/js/invigorations.js"></script>
   <script src="/js/update-check.js"></script>
   <script src="/js/expected-changes.js"></script>
+  <script src="/js/engine/portau.js"></script>
+  <script src="/js/engine/portau-replay.js"></script>
+  <script src="/js/portau-table.js"></script>
   <script src="/js/heimdall.js"></script>
   <script src="/js/videos.js"></script>
   <script src="/js/tiles.js"></script>
@@ -263,6 +291,8 @@
   <script src="/js/today.js"></script>
   <script src="/js/desktop.js"></script>
   <script src="/js/tour.js"></script>
+  <script src="/js/tile-share.js"></script>
+  <script src="/js/error-share.js"></script>
   <script src="/js/main.js"></script>
 </body>
 </html>

@@ -451,7 +451,7 @@ function friendsAccountView(o) {
   const contact = o.id && typeof social !== 'undefined' ? (social.contacts.list || []).find(c => c.linked === o.id && c.state === 'friend') : null;
   if (contact) tabs.push({ id: 'with', label: 'Sharing with them', draw: () => socialSharingWithTab(contact) });
   const note = contact && PantheonContacts.noteOf(contact, Date.now());
-  return [el('div', { class: 'row-actions' }, el('h2', { class: 'friend-name no-names' }, who),
+  return [el('div', { class: 'row-actions' }, contact ? playerFace(contact.id, contact.name, { size: 'l' }) : null, el('h2', { class: 'friend-name no-names' }, who),
     contact ? el('span', { class: 'social-mark social-mark-ok', 'aria-description': 'Signed with their key: it came from their Pantheon. Pantheon cannot check the game figures themselves.' }, 'from their Pantheon') : o.once ? el('span', { class: 'social-mark social-mark-dim' }, 'opened once, not kept') : el('span', { class: 'social-mark social-mark-dim' }, 'unsigned file'),
     el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { friendView.open = null; show('friends'); } }, 'Back to the list')),
     note ? el('p', { class: 'social-note' }, note.kind === 'restored' ? 'Restored on a new PC on ' + formatFriendDate(note.at) + '. If that is a surprise, check with them.' : 'Added a PC on ' + formatFriendDate(note.at) + '.') : null,
@@ -463,21 +463,21 @@ function formatFriendDate(ms) { return PantheonFormat.when(Number(ms) || 0, { da
 // (Social step 1) Mitra's top tabs: Friends (the list) and You (your identity, friends-you.js). A friend's account,
 // when one is open, takes the whole page as before.
 function renderFriends() {
-  const parts = [el('h1', {}, 'Mitra'), el('p', { class: 'lead' }, 'Your friends\' accounts, from the files they share with you. Every other page stays on your own account.')];
+  const parts = [el('h1', {}, 'Mitra'), el('p', { class: 'lead' }, 'Who is playing, what your friends post, and the accounts they share with you. Every other page stays on your own account.')];
   if (friendView.message) parts.push(plainStatus(friendView.message));
   if (friendView.list === null) { friendsLoadList(); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your friends\' files\u2026')); return parts; }
   if (friendView.open) { parts.push(...friendsAccountView(friendView.open)); return parts; }
   if (social.state === 'unread') socialLoad();
-  if (typeof modLoadKey === 'function' && modState.key === null) modLoadKey();   // (piece 6) moderation.js: is a moderator key file chosen?
+  if (typeof modLoadKey === 'function' && modState.key === null) modLoadKey();   // moderation.js: is a moderator key file chosen?
   const asks = social.state === 'ready' ? socialPendingList().length + socialBlockedList().length + (typeof requestsCount === 'function' ? requestsCount() : 0) : 0;   // (step 2, piece 3) requests.js
-  const tabs = [{ id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'you', label: 'You', draw: socialYouTab }];
+  const tabs = [{ id: 'feed', label: 'Feed', draw: feedTab }, { id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'trade', label: 'Trade', count: linkAsks().length || null, draw: tradeTab }, { id: 'you', label: 'You', draw: socialYouTab }];   // trade: trade-link.js
   // The Requests tab is there when something is in it (a share file from someone not a friend yet, or a block).
-  if (asks) tabs.push({ id: 'requests', label: 'Requests', count: (socialPendingList().length + (typeof requestsCount === 'function' ? requestsLists().in.length : 0)) || null, draw: socialRequestsTab });
+  if (asks) tabs.push({ id: 'requests', label: 'Requests', count: (socialPendingList().length + (typeof requestsCount === 'function' ? requestsLists().in.filter(x => !x.filtered).length : 0)) || null, draw: socialRequestsTab });
   if (typeof helpTab === 'function' && social.state === 'ready') tabs.push({ id: 'help', label: 'Help', draw: helpTab });   // (social step 3) help.js
   tabs.push({ id: 'sharing', label: 'Sharing', draw: socialSharingTab });
-  // (Piece 6) The relay moderator's queue (moderation.js): only on a PC where a moderator key file is chosen. Not in
-  // engine/pages.js's tab list on purpose: search is for every player, and this tab is hidden from all but moderators.
-  if (typeof modOn === 'function' && modOn()) tabs.push(Object.assign({ id: 'moderation', label: 'Moderation' }, { count: modCount() || null, draw: moderationTab }));
+  // For a moderator only (moderation.js): how many reports wait, with the link to the page where they are read.
+  const waiting = typeof modWaitingLine === 'function' ? modWaitingLine() : null;
+  if (waiting) parts.push(waiting);
   parts.push(subTabs('mitra', tabs));
   return parts;
 }

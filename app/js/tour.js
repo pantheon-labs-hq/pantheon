@@ -378,7 +378,7 @@ function tourOffer() {
       el('div', { class: 'tour-buttons' },
         mute,
         el('button', { class: 'btn btn-main', type: 'button', id: 'tourOfferTake', onclick: () => answer(true) }, 'Take the tour'),
-        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'It is not offered again. The tour stays at the bottom of the Start menu.', onclick: () => answer(false) }, 'No thanks'))),
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'It is not offered again. The tour stays at the bottom of Go to, or of the Start menu on the desktop.', onclick: () => answer(false) }, 'No thanks'))),
     el('div', { class: 'tour-mark tour-mark-rest', 'aria-hidden': 'true' }, '\u25c8'));
   // (a11y pass) Escape puts it away for now (it is offered again next time, as it is unanswered).
   offer.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); tourOfferClose(); } });

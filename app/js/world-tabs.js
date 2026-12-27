@@ -22,12 +22,8 @@ try { worldTabsState.steel = localStorage.getItem(WORLD_TABS_STEEL_KEY) === '1';
 // The Ropalolyst 5, Effervo 7, Hell-Scrub: Scaldra 8, Legacyte Harvest 9).
 const WORLD_TAB_FACTIONS = { 0: 'Grineer', 1: 'Corpus', 2: 'Infested', 3: 'Corrupted', 5: 'Sentient', 7: 'The Murmur', 8: 'Scaldra', 9: 'Techrot' };
 
-// ExportRegions' missionIndex (checked against a node of each: Tolstoj 0, M Prime 1, Apollodorus 2, Caloris 3,
-// Terminus 4, Elion 5, Suisei 7, Lares 8, Boethius 9, Odin 13, Ludi 14, Naeglar 15, Kiliken 17, Oestrus 21, Pandora 24,
-// Kepler 25, Koro 26, Caracol 27, Olympus 33, Everview Arc 34, Tuvul Commons 35, Oro Works 36, Cambire 38).
-const WORLD_TAB_MISSIONS = { 0: 'Assassination', 1: 'Exterminate', 2: 'Survival', 3: 'Rescue', 4: 'Sabotage', 5: 'Capture', 7: 'Spy', 8: 'Defense', 9: 'Mobile Defense',
-  13: 'Interception', 14: 'Hijack', 15: 'Hive', 17: 'Excavation', 21: 'Infested Salvage', 24: 'Pursuit', 25: 'Rush', 26: 'Assault', 27: 'Defection', 33: 'Disruption',
-  34: 'Void Flood', 35: 'Void Cascade', 36: 'Void Armageddon', 38: 'Alchemy' };
+// A node's mission by ExportRegions' missionIndex: the engine's list, which the helper's alerts read too.
+const WORLD_TAB_MISSIONS = PantheonWorldTabs.MISSIONS;
 
 // A node's row of the game data (ExportRegions): its faction, its mission type and its enemy levels.
 function worldTabsRegion(code) {
@@ -75,10 +71,13 @@ async function worldTabsLoadSchedule() {
 // Live extras (s48, opt-in): invasion mission types and the Zariman, Cavia and Hex bounties, from the helper
 // (/api/oracle: browse.wf's live service, asked at most every ten minutes and only with the setting on).
 function worldTabsExtrasOn() { return typeof userSettings !== 'undefined' && !!userSettings && userSettings.liveExtras === 'on'; }
-async function worldTabsLoadExtras() {
+async function worldTabsLoadExtras(tries) {
   if (!worldTabsExtrasOn()) { if (worldTabsState.extras) { worldTabsState.extras = null; worldTabsDraw(); } return; }
   worldTabsState.extrasAt = Date.now();
-  try { const a = await shared('/api/oracle', () => api('/api/oracle')); if (a && a.setting) worldTabsState.extras = a; } catch (e) { /* keep the last one */ }
+  try { const a = await shared('/api/oracle', () => api('/api/oracle')); if (a && a.setting) worldTabsState.extras = a;
+    // the helper asks on a thread of its own and gives what it kept: the new answer is there a moment later (12 s at most)
+    if (a && a.asking && (tries || 0) < 6) setTimeout(() => worldTabsLoadExtras((tries || 0) + 1), 2000);
+  } catch (e) { /* keep the last one */ }
   worldTabsDraw();
 }
 async function worldTabsSetExtras(on) {

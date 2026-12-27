@@ -124,6 +124,17 @@ function damageChips(label, types) {
   return el('p', { class: 'chip-row' }, el('strong', {}, label), ...(types.length ? types.map(t => (PantheonPictures.damageUrl(t) ? damageChip(t) : el('span', {}, t))) : [el('span', { class: 'dim' }, 'nothing')]));
 }
 
+// Before anything is typed: every kind of thing as a card with how many there are, its narrower kinds one press away.
+let mimirKindCounts = null;   // { cat, counts }: counted once for each reading of the game data
+function mimirKinds(pick) {
+  const G = PantheonGameData, K = PantheonKinds;
+  if (catalogue && (!mimirKindCounts || mimirKindCounts.cat !== catalogue)) mimirKindCounts = { cat: catalogue, counts: G.groupCounts(catalogue, '') };
+  const counts = catalogue ? mimirKindCounts.counts : null;
+  return el('div', { class: 'mm-kinds' }, ...G.GROUPS.filter(g => g.id !== 'all').map(g => el('section', { class: 'figure mm-kind' },
+    el('button', { class: 'mm-kind-open', type: 'button', onclick: () => pick(g.id) }, el('b', {}, g.label), counts ? el('span', { class: 'dim' }, PantheonFormat.num(counts[g.id] || 0)) : null),
+    K.subsOf(g.id).length ? el('div', { class: 'mm-kind-subs' }, ...K.subsOf(g.id).filter(s => !counts || counts[s.id]).map(s => el('button', { class: 'filter-tab', type: 'button', title: s.note, onclick: () => pick(s.id) }, s.label))) : null)));
+}
+
 // The Search sub-tab: the box, the filter tabs with how many each holds, the opened item, the results.
 function mimirSearchTab() {
   const G = PantheonGameData, S = mimirState;
@@ -170,10 +181,11 @@ function mimirSearchTab() {
     clearSpot.refresh();
     if (!S.query.trim() && S.group === 'all') {
       drawFilters(null);
-      count.textContent = 'Type a name, or pick a kind to browse it.';
-      results.replaceChildren();
+      count.textContent = ''; filters.hidden = true;   // the cards below are the same choice
+      results.replaceChildren(mimirKinds(id => { S.group = id; run(); }));
       return;
     }
+    filters.hidden = false;
     // (2026-12-19, resilience) After a failed read of the game data a redraw does not ask again at once: for 15 s
     // the results say it couldn't be read, with Try again.
     const failed = msg => { count.textContent = ''; results.replaceChildren(panelState({ state: 'error', text: msg, detail: mimirCatFailed.detail, retry: () => { mimirCatFailed = { at: 0, detail: null }; run(); } })); };

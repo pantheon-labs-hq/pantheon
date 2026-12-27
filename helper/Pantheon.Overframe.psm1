@@ -21,6 +21,7 @@
 #         panel lets it in) or closed (never lets in). A build number not in pages.js answers as Overframe's "not found".
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force       # New-PantheonSerializer
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force   # the browser, the check and its panel state
 
@@ -75,7 +76,7 @@ function Save-PantheonOverframeCached {
     $json = (New-PantheonSerializer).Serialize([ordered]@{ readAt = $NowMs; url = $Url; page = $Page })
     $file = Get-PantheonOverframeCacheFile -Settings $Settings -Id $Id
     [IO.File]::WriteAllText($file + '.tmp', $json, $script:OfUtf8)
-    Move-Item -LiteralPath ($file + '.tmp') -Destination $file -Force
+    Move-PantheonFileOver -From ($file + '.tmp') -To $file
     $all = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File | Sort-Object LastWriteTimeUtc -Descending)
     if ($all.Count -gt $script:OfKeepFiles) { $all | Select-Object -Skip $script:OfKeepFiles | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } }
 }

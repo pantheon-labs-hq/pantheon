@@ -1,5 +1,6 @@
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Numerics
+Import-Module (Join-Path $PSScriptRoot '..\helper\Pantheon.PictureData.psm1') -DisableNameChecking
 # Pantheon Duviri Cave roll recorder (2026-12-16, asked: "the dev build needs a duviri roll recorder, I don't want you
 # to have to do it by hand. We need all of the associated and contextual data on this compiled so we can crack the
 # formula on equipment rolls."). Developer only: it is under tools\ (never packed for players) and the helper loads it
@@ -451,10 +452,33 @@ function Initialize-PantheonDuviriDecrees {
     # (2026-12-16) The screens already kept: the helper reads the whole log again when it starts, and a screen is
     # written once.
     $Rec['decreeKeys'] = @{}
+    [void](Limit-PantheonDuviriDecrees -Root $Rec.root)
     $file = Join-Path $Rec.root 'decrees.jsonl'
     if (Test-Path -LiteralPath $file) {
         foreach ($ln in [IO.File]::ReadAllLines($file)) { try { $Rec.decreeKeys[[string](($ln | ConvertFrom-Json).key)] = $true } catch { } }
     }
+}
+
+function Limit-PantheonDuviriDecrees {
+    # (2026-12-26, the owner: "whenever pantheon gets what it needs from image data, the images should be gotten ridof") A
+    # decree screen's pictures go once its line with the decrees offered is saved: the newest 3 such screens stay as examples,
+    # and the newest 10 whose decrees weren't read (three cards at least; no picture with a fault). Gives how many files went.
+    param([Parameter(Mandatory = $true)][string]$Root)
+    $list = Join-Path $Root 'decrees.jsonl'; $dir = Join-Path $Root 'decrees'
+    if (-not [IO.File]::Exists($list) -or -not [IO.Directory]::Exists($dir)) { return 0 }
+    $files = @([IO.Directory]::GetFiles($dir, '*.jpg'))
+    if (-not $files.Count) { return 0 }
+    $items = @(foreach ($l in [IO.File]::ReadAllLines($list)) {
+        $o = $null; try { $o = ConvertFrom-Json -InputObject $l } catch { continue }
+        if (-not $o -or $null -eq $o.PSObject.Properties['key']) { continue }
+        $when = [long]0; [void][long]::TryParse([string]$o.key, [ref]$when)   # (the key is the screen's time; a log without one gives s<second>)
+        $own = @($files | Where-Object { [IO.Path]::GetFileName($_).StartsWith([string]$o.key + '-', [StringComparison]::Ordinal) })
+        if (-not $own.Count) { continue }
+        $offered = @($(if ($null -ne $o.PSObject.Properties['offered']) { $o.offered }) | Where-Object { $_ })
+        $bad = @($(if ($null -ne $o.PSObject.Properties['pictures']) { $o.pictures }) | Where-Object { $_ -and $null -ne $_.PSObject.Properties['error'] -and $_.error }).Count
+        @{ at = $when; kind = 'decrees'; done = ($offered.Count -ge 3 -and -not $bad); files = $own; mark = '"key":"' + [string]$o.key + '"' }
+    })
+    return (Limit-PantheonExamples -Root $dir -Items $items -Data $list -PerKind 3 -Doubtful 10).files
 }
 
 function Add-PantheonDuviriDecreeLines {
@@ -670,6 +694,7 @@ function Write-PantheonDuviriDecreeScreen {
         mission = $Screen.mission; screen = $Screen.screen; startingDecrees = $Screen.startingDecrees; taken = $(if ($Screen.Contains('taken')) { $Screen.taken } else { $null }); offered = @($names); rerolls = $rerolls; loaded = @($Screen.loaded); pictures = @($Screen.pictures); missed = $(if ($Screen.Contains('missed')) { [int]$Screen.missed } else { 0 }) }
     [IO.File]::AppendAllText((Join-Path $Rec.root 'decrees.jsonl'), ($o | ConvertTo-Json -Depth 8 -Compress) + "`n")
     if (-not $Screen.pictures.Count) { return $null }
+    [void](Limit-PantheonDuviriDecrees -Root $Rec.root)
     $short = @($Screen.loaded | ForEach-Object { ($_ -split '/')[-1] })
     return "Duviri decree screen $($Screen.screen)" + $(if ($Screen.mission) { " ($($Screen.mission))" } else { '' }) + ': ' +
         $(if ($sets.Count) { (@($sets | ForEach-Object { @($_) -join ', ' }) -join ' / then ') } else { 'no names read' }) + $(if ($short.Count) { " | loaded: $($short -join ', ')" } else { '' })

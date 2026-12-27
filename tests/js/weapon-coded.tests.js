@@ -174,4 +174,34 @@
       return rows.map(r => r.ability).sort().join() === 'Exalted Blade,Slash Dash' && rows.every(r => /^https:\/\/wiki\.warframe\.com\/w\//.test(r.source)) && none.length === 0 ? true : rows.map(r => r.ability).join();
     } finally { window.wiki = keep; }
   });
+
+  // ---- (2026-12-26) Arcane Thermodynamic on the abilities that act like weapons ----
+  const thermoItem = { name: 'Arcane Thermodynamic', uniqueName: '/T/Thermodynamic', levelStats: [4, 8, 12, 16, 20, 24].map(n => ({ stats: ['On Energy Pickup:\r\n+' + n + '% Weapon Cold Damage. Stacks up to 10x. for 20s\r\nOn Health Pickup:\r\n+' + n + '% Weapon Heat Damage. Stacks up to 10x. for 20s'] })) };
+  T('Arcane Thermodynamic on abilities: rank 5 (+240% Heat, +240% Cold) makes Radial Javelin and Jade Stars x5.8, adds to Nourish (x6.55) and multiplies Eclipse (x17.4); Eclipse does not reach Jade Stars; Spectral Scream and Rhino Stomp get nothing; unticked counts nothing', () => {
+    const L = window.PantheonLoadout, W = window.PantheonWeapon;
+    if (!L || !L.arcaneDamageBuffs || !wc) return 'not loaded';
+    const th = on => L.arcaneDamageBuffs([{ name: thermoItem.name, elements: W.frameArcaneElements(thermoItem, 5), on }, { name: 'Arcane Grace', elements: null, on: true }]);
+    const f = (buffs, name) => L.abilityDamageBuffs(buffs, { name, frame: 'x' }, lookup(name)).factor, close = (a, b) => Math.abs(a - b) < 1e-9;
+    const eclipse = buff('Eclipse', 'final', 2), nourish = buff('Nourish', 'element', 0.75, { type: 'Viral' });
+    const r = [f(th(true), 'Radial Javelin'), f(th(true).concat(eclipse), 'Jade Stars'), f(th(true).concat(nourish), 'Radial Javelin'), f(th(true).concat(eclipse), 'Radial Javelin'), f(th(true), 'Spectral Scream'), f(th(true), 'Rhino Stomp'), f(th(false), 'Radial Javelin')];
+    return th(true).length === 1 && [5.8, 5.8, 6.55, 17.4, 1, 1, 1].every((v, i) => close(r[i], v)) ? true : r.join(' ');
+  });
+  T('Warframe tab and planner: the bench\'s Arcane Thermodynamic has a tick on ability damage only when an ability of the kit takes elements; ticked, the box counts it (x5.8) and the planner gets it for the bench\'s Warframe; an exalted weapon counts it as a Warframe arcane', () => {
+    if (typeof frameForgeArcaneDamageBuffs !== 'function' || !wc || !ab) return 'not loaded';
+    const keep = { wiki: window.wiki, fn: window.frameForgeAbilityBuffs, idx: window.buildForgeIndex, id: frameForge.frameId, arcanes: frameForge.arcanes, on: frameForge.buffsOn };
+    const kitOf = n => [{ ability: Object.assign({ name: n }, ab.abilities[n]) }], idx = { arcaneById: new Map([['th', thermoItem]]) }, stats = { strength: 1, duration: 1, range: 1, efficiency: 1 };
+    try {
+      window.wiki = Object.assign({}, keep.wiki || {}, { weaponCoded: wc }); window.frameForgeAbilityBuffs = () => []; window.buildForgeIndex = () => idx;
+      frameForge.frameId = '/T/Excal'; frameForge.arcanes = [{ id: 'th', rank: 5 }, null]; frameForge.buffsOn = { 'arcane|Arcane Thermodynamic': true };
+      const f = { id: '/T/Excal', name: 'Excalibur' };
+      const box = frameAbilityDamageBox(idx, f, kitOf('Radial Javelin'), stats, () => {}), none = frameAbilityDamageBox(idx, f, kitOf('Rhino Stomp'), stats, () => {});
+      const mine = framePlannerDamageBuffs(f), other = framePlannerDamageBuffs({ id: '/T/Rhino', name: 'Rhino' });
+      const arcs = frameForgeWeaponArcanes(idx, { name: 'Exalted Blade', productCategory: 'Melee', uniqueName: '/T/x' }, true);
+      frameForge.buffsOn = {};
+      const off = framePlannerDamageBuffs(f);
+      return box && /Arcane Thermodynamic x5\.8/.test(box.textContent) && box.querySelector('input[aria-label="Count Arcane Thermodynamic on ability damage"]').checked && none === null &&
+        mine && mine.length === 1 && Math.abs(mine[0].amount - 4.8) < 1e-9 && other === null && off === null && arcs[0] && arcs[0].mod === thermoItem && arcs[1] === null
+        ? true : JSON.stringify([box && box.textContent, !!none, mine, other, off, arcs.length]);
+    } finally { window.wiki = keep.wiki; window.frameForgeAbilityBuffs = keep.fn; window.buildForgeIndex = keep.idx; frameForge.frameId = keep.id; frameForge.arcanes = keep.arcanes; frameForge.buffsOn = keep.on; }
+  });
 })(window.PantheonTest);

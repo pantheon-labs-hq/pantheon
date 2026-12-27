@@ -11,7 +11,7 @@
   // the page stops asking. The asks made, the boxes drawn after each and what Hermes holds at the end.
   const run = (answers, shown) => new Promise(resolve => {
     const had = { api: window.api, hermesRedraw: window.hermesRedraw, hermesShown: window.hermesShown, fetch: window.fetch, plainDetails: window.plainDetails };
-    if (typeof window.plainDetails !== 'function') window.plainDetails = (key, title, body) => el('details', {}, el('summary', {}, title), body);   // (main.js's, not on this page)
+    if (typeof window.plainDetails !== 'function') window.plainDetails = (key, title, ...body) => el('details', {}, el('summary', {}, title), ...body);   // (main.js's, not on this page)
     const keep = Object.assign({}, hermesKindsRetry);
     const asked = [], drawn = [];
     let i = 0;

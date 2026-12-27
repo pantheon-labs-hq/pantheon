@@ -2,6 +2,7 @@
 // filter -> group -> measure -> sort over the mission ledger. A view is plain data
 // ({ period, filters[], groupBy, sortBy, desc, rewardKey }) so it can be saved by name (helper: views.json).
 // Every row says how many missions it rests on and how many of them have their own inventory snapshots.
+// ctx.fightOf(m), optional: { kills, killsAbout, downs, downsAtLeast }, each count null where nobody knows it.
 'use strict';
 
 (function (global) {
@@ -30,7 +31,7 @@
   // Each field: get(m, ctx) -> a value or a list of values (the mission counts in each group); label(v, ctx).
   const FIELDS = {
     type: { label: 'Mission type', get: m => m.missionType || 'unknown', name: (v, c) => (c.typeLabel ? c.typeLabel(v) : '') || v },
-    node: { label: 'Node', get: m => m.node || 'unknown', name: (v, c, m) => { const n = c.nodeOf && c.nodeOf({ node: v, name: m && m.name, planet: m && m.planet }); return n ? n.name + ' (' + planetName(n.planet) + ')' : v; } },
+    node: { label: 'Node', get: m => m.node || 'unknown', name: (v, c, m) => { const n = c.nodeOf && c.nodeOf({ node: v, name: m && m.name, planet: m && m.planet }); return n ? planetName(n.name) + ' (' + planetName(n.planet) + ')' : v; } },
     planet: { label: 'Planet', get: (m, c) => { const n = c.nodeOf && c.nodeOf(m); return planetName((n && n.planet) || m.planet || 'unknown'); } },
     faction: { label: 'Faction', get: m => m.faction ? ((typeof window !== 'undefined' && window.PantheonKairos ? window.PantheonKairos.factionName(m.faction) : '') || titleCase(String(m.faction).replace(/^FC_/, '').replace(/_/g, ' '))) : 'unknown' },
     mode: { label: 'Mode', get: modeOf },
@@ -54,7 +55,7 @@
 
   const MEASURES = {
     count: 'Missions', share: 'Share', timeMs: 'Time', avgMs: 'Average time', bestMs: 'Fastest', worstMs: 'Slowest', successRate: 'Succeeded',
-    credits: 'Credits (reward)', creditsPerHour: 'Credits per hour', rewardTotal: 'Reward gained', rewardPerHour: 'Reward per hour', xp: 'XP gained', ownXp: 'XP from own use', key: 'Name'
+    credits: 'Credits (reward)', creditsPerHour: 'Credits per hour', rewardTotal: 'Reward gained', rewardPerHour: 'Reward per hour', kills: 'Your kills', killsPerHour: 'Your kills per hour', downs: 'Your downs', xp: 'XP gained', ownXp: 'XP from own use', key: 'Name'
   };
 
   const listOf = v => Array.isArray(v) ? v : [v];
@@ -94,7 +95,8 @@
     const rows = [...groups.values()].map(g => {
       const r = { key: g.key, label: g.label, count: g.missions.length, share: ms.length ? g.missions.length / ms.length : 0,
         timeMs: 0, timed: 0, bestMs: null, worstMs: null, succeeded: 0, credits: 0, xp: 0, ownXp: 0,
-        snapshots: { full: 0, shared: 0, none: 0 }, rewardTotal: 0, rewardMs: 0, rewardMissions: 0 };
+        snapshots: { full: 0, shared: 0, none: 0 }, rewardTotal: 0, rewardMs: 0, rewardMissions: 0,
+        kills: null, killMissions: 0, killMs: 0, killsAbout: false, downs: null, downMissions: 0, downsAtLeast: false };
       for (const m of g.missions) {
         const d = m.durationMs > 0 ? m.durationMs : 0;
         if (d) { r.timeMs += d; r.timed++; }
@@ -110,6 +112,10 @@
           r.ownXp += Math.max(0, e.slot === 'SUIT_SLOT' ? (u.abilityOnly || 0) : (kills[e.itemId] || 0));
         }
         if (m.confidence === 'full') r.snapshots.full++; else if (m.confidence === 'shared-window') r.snapshots.shared++; else r.snapshots.none++;
+        // (2026-12-25) Your kills and downs, only from missions where they are known (ctx.fightOf); the rest are no zero.
+        const f = ctx.fightOf ? ctx.fightOf(m) : null;
+        if (f && f.kills != null) { r.kills = (r.kills || 0) + f.kills; r.killMissions++; r.killMs += d; r.killTimed = (r.killTimed || 0) + (d ? f.kills : 0); if (f.killsAbout) r.killsAbout = true; }
+        if (f && f.downs != null) { r.downs = (r.downs || 0) + f.downs; r.downMissions++; if (f.downsAtLeast) r.downsAtLeast = true; }
         // A reward per hour rests only on missions with their own snapshots (a shared window can't be split).
         if (spec.rewardKey && m.confidence === 'full') { r.rewardMissions++; r.rewardMs += d; r.rewardTotal += delta((m.changes || {})[spec.rewardKey]); }
       }
@@ -117,6 +123,7 @@
       r.successRate = r.count ? r.succeeded / r.count : 0;
       r.creditsPerHour = r.timeMs ? Math.round(r.credits / r.timeMs * 3600000) : null;
       r.rewardPerHour = spec.rewardKey && r.rewardMs ? Math.round(r.rewardTotal / r.rewardMs * 3600000) : null;
+      r.killsPerHour = r.killMs ? Math.round(r.killTimed / r.killMs * 3600000) : null;
       return r;
     });
     const by = MEASURES[spec.sortBy] ? spec.sortBy : 'count';
@@ -165,7 +172,8 @@
     { id: 'sessions', name: 'Per play session', ref: 'A9', spec: { period: 'all', filters: [], groupBy: 'session', sortBy: 'key', desc: true, rewardKey: '' } },
     { id: 'days', name: 'Days you play', ref: 'A11', spec: { period: 'all', filters: [], groupBy: 'day', sortBy: 'key', desc: true, rewardKey: '' } },
     { id: 'hours', name: 'Hours you play', ref: 'A11', spec: { period: 'all', filters: [], groupBy: 'hour', sortBy: 'key', desc: false, rewardKey: '' } },
-    { id: 'presets', name: 'Loadouts and how runs went', ref: 'A12', spec: { period: 'all', filters: [], groupBy: 'preset', sortBy: 'count', desc: true, rewardKey: '' } }
+    { id: 'presets', name: 'Loadouts and how runs went', ref: 'A12', spec: { period: 'all', filters: [], groupBy: 'preset', sortBy: 'count', desc: true, rewardKey: '' } },
+    { id: 'kills', name: 'Your kills per hour by mission type', ref: 'A5', spec: { period: 'all', filters: [], groupBy: 'type', sortBy: 'killsPerHour', desc: true, rewardKey: '' } }
   ];
 
   // A view as the helper stores it must use known fields only (the helper checks too).

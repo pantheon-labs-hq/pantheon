@@ -43,6 +43,7 @@ Set-StrictMode -Version 2.0
 # Shared helpers (same account key, same safe write). Imported here because nested sibling modules under
 # the helper cannot see each other's exports.
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.KillCheck.psm1')   # (2026-12-25) the live kill counter checked against the profile's own counts
 
 $script:ProfileUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:ProfilePath = '/cdn/getProfileViewingData.php'
@@ -286,9 +287,32 @@ function ConvertTo-PantheonProfileLists {
     return $out
 }
 
+function Write-PantheonProfileListsDay {
+    # One day's lists as profile-lists\<day>.json.gz: written beside, read back, and put in place in one step.
+    param([string]$Dir, [string]$Day, [string]$Json)
+    $folder = Join-Path $Dir 'profile-lists'; if (-not [IO.Directory]::Exists($folder)) { [void][IO.Directory]::CreateDirectory($folder) }
+    $path = Join-Path $folder ($Day + '.json.gz'); $part = $path + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 12) + '.part'
+    try {
+        $file = [IO.File]::Create($part)
+        try { $w = New-Object IO.StreamWriter((New-Object IO.Compression.GZipStream($file, [IO.Compression.CompressionMode]::Compress)), $script:ProfileUtf8); try { $w.Write($Json) } finally { $w.Dispose() } } finally { $file.Dispose() }
+        if ((Read-PantheonProfileListsDay -Path $part) -cne $Json) { throw "the lists of $Day did not read back the same" }
+        for ($i = 1; ; $i++) { try { Move-PantheonFileIntoPlace -Part $part -Path $path; return } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 50 } }
+    } finally { if ([IO.File]::Exists($part)) { try { [IO.File]::Delete($part) } catch { } } }
+}
+
+function Read-PantheonProfileListsDay {
+    # The JSON of one kept day (profile-lists\<day>.json.gz).
+    param([string]$Path)
+    $file = [IO.File]::OpenRead($Path)
+    try { $r = New-Object IO.StreamReader((New-Object IO.Compression.GZipStream($file, [IO.Compression.CompressionMode]::Decompress)), $script:ProfileUtf8); try { return $r.ReadToEnd() } finally { $r.Dispose() } } finally { $file.Dispose() }
+}
+
 function Save-PantheonProfileLists {
-    # The lists as last read (profile-lists.json, its last copy kept as .prev) and one copy a day (profile-lists.jsonl,
-    # one JSON line a day, oldest first, the day's later read replacing its earlier one, the newest 120 days kept).
+    # The lists as last read (profile-lists.json, its last copy kept as .prev) and one copy a day, packed
+    # (profile-lists\<day>.json.gz, the day's later read replacing its earlier one, the newest 120 days kept).
+    # (2026-12-26, no bloat) The days were lines of one profile-lists.jsonl, some 715 KB each: 86 MB when full and as much again in
+    # its .prev, all read and written again at each reading, about every two hours. DE gives only totals up to now, so the
+    # days cannot be made again: every one in the old file is packed, and only when all of them read back the same does it go.
     param([string]$Dir, [double]$NowMs, $Lists)
     if (-not ($Lists -is [System.Collections.IDictionary])) { return }
     $day = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$NowMs).LocalDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
@@ -297,14 +321,28 @@ function Save-PantheonProfileLists {
     foreach ($k in $Lists.Keys) { if ($k -ne 'v') { $doc[$k] = $Lists[$k] } }
     $json = $ser.Serialize($doc)
     Write-PantheonJsonFile -Path (Join-Path $Dir 'profile-lists.json') -Json $json
-    $path = Join-Path $Dir 'profile-lists.jsonl'
-    $lines = New-Object System.Collections.Generic.List[string]
-    if (Test-Path -LiteralPath $path) {
-        foreach ($l in [IO.File]::ReadAllLines($path, $script:ProfileUtf8)) { if ($l -and $l -notmatch ('^\{"v":1,"at":\d+,"day":"' + $day + '"')) { $lines.Add($l) } }
-    }
-    $lines.Add($json)
-    $keep = @($lines | Select-Object -Last $script:ProfileListsKeep)
-    Write-PantheonJsonFile -Path $path -Json (($keep -join "`n") + "`n")
+    Write-PantheonProfileListsDay -Dir $Dir -Day $day -Json $json
+    Convert-PantheonProfileListsFile -Dir $Dir
+    $all = @([IO.Directory]::GetFiles((Join-Path $Dir 'profile-lists'), '*.json.gz') | Where-Object { [IO.Path]::GetFileName($_) -match '^\d{4}-\d\d-\d\d\.json\.gz$' } | Sort-Object)
+    if ($all.Count -gt $script:ProfileListsKeep) { foreach ($f in $all[0..($all.Count - $script:ProfileListsKeep - 1)]) { [IO.File]::Delete($f) } }
+}
+
+function Convert-PantheonProfileListsFile {
+    # profile-lists.jsonl of an earlier version into packed days, then away with it and its .prev. A line that names no day
+    # leaves the file as it is. A day packed already stays (it is the later reading, or this one's from a try before).
+    param([string]$Dir)
+    $old = Join-Path $Dir 'profile-lists.jsonl'
+    if (-not [IO.File]::Exists($old)) { return }
+    $r = New-Object IO.StreamReader($old, $script:ProfileUtf8)
+    try {
+        while ($null -ne ($l = $r.ReadLine())) {
+            if (-not $l) { continue }
+            $m = [regex]::Match($l, '^\{"v":1,"at":\d+,"day":"(\d{4}-\d\d-\d\d)"')
+            if (-not $m.Success) { return }
+            if (-not [IO.File]::Exists((Join-Path $Dir ('profile-lists\' + $m.Groups[1].Value + '.json.gz')))) { Write-PantheonProfileListsDay -Dir $Dir -Day $m.Groups[1].Value -Json $l }
+        }
+    } finally { $r.Dispose() }
+    foreach ($f in $old, ($old + '.prev')) { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } }
 }
 
 # (Plan 51) Asked: "I want a 'your month/year/all time' page with player stats". DE's profile has lifetime totals only,
@@ -526,12 +564,17 @@ function Import-PantheonProfile {
         # 4) (Data convergence step 4) DE's lists per weapon, enemy, ability and scan, and one copy of them a day.
         if ($norm.lists) { try { Save-PantheonProfileLists -Dir $dir -NowMs $now -Lists $norm.lists } catch { Write-Host ("DE profile: its lists could not be kept (" + $_.Exception.Message + "); the rest of the reading was.") } }
 
+        # 5) (2026-12-25) Its kills set against the last reading's, for the missions between the two.
+        try { Add-PantheonKillCheckReading -Settings $Settings -Key $key -NowMs $now -Lists $norm.lists -Stats $norm.stats } catch { Write-Host ('Kill check: this reading was left out (' + $_.Exception.Message + ')') }
+
         # (2026-12-23) An account left half imported (its inventory there, no meta or no list entry) is put right first,
         # so it is not listed as a profile-only account (Repair-PantheonAccountEntry; nothing deleted).
         [void](Repair-PantheonAccountEntry -Settings $Settings -Key $key)
         # List the account even with no AlecaFrame snapshot.
         $accounts = @(Get-PantheonAccounts -Settings $Settings)
-        $hit = @($accounts | Where-Object { $_.key -eq $key })
+        # (after 0.1.92, Iris's reading of d741594e) a stand-in entry (its files could not be read) is no entry: the
+        # profile's own takes its place
+        $hit = @($accounts | Where-Object { $_.key -eq $key -and -not ($null -ne $_.PSObject.Properties['source'] -and [string]$_.source -eq 'unreadable') })
         if ($hit.Count -gt 0) {
             $entry = $hit[0]
             $entry | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
@@ -548,8 +591,12 @@ function Import-PantheonProfile {
             }
         } else {
             $name = 'Account (MR ' + $(if ($null -ne $norm.masteryRank) { $norm.masteryRank } else { '?' }) + ')'
+            # (Iris's reading of 7a29fe62) a name the player gave the stand-in is kept, as an import keeps it
+            $named = @($accounts | Where-Object { $_.key -eq $key -and $null -ne $_.PSObject.Properties['named'] -and $_.named -and $_.name }) | Select-Object -First 1
+            if ($named) { $name = [string]$named.name }
             $meta = [ordered]@{ key = $key; name = $name; source = 'de-profile'; importedAt = $now; profileAt = $now; mr = $norm.masteryRank }
-            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts) + @([pscustomobject]$meta))
+            if ($named) { $meta.named = $true }
+            Save-PantheonAccountList -Settings $Settings -Accounts (@($accounts | Where-Object { $_.key -ne $key }) + @([pscustomobject]$meta))
         }
         }
     } catch {
@@ -560,4 +607,4 @@ function Import-PantheonProfile {
     return (New-PantheonProfileResult -Ok $true -Problem '' -Key $key -MasteryRank $norm.masteryRank -FetchedAt $now -NextAllowedAt ($now + $minAge) -Url $fetched.url -Bytes $bytes -Status 200 -Network $network)
 }
 
-Export-ModuleMember -Function ConvertTo-PantheonProfileLists, Save-PantheonProfileLists, Save-PantheonProfileStatsCopy, Get-PantheonProfileStatsCopies, Import-PantheonProfile, ConvertFrom-PantheonProfile, Invoke-PantheonProfileFetch, Test-PantheonAccountId, Get-PantheonProfilePlatforms, Find-PantheonProfileSource
+Export-ModuleMember -Function ConvertTo-PantheonProfileLists, Save-PantheonProfileLists, Read-PantheonProfileListsDay, Save-PantheonProfileStatsCopy, Get-PantheonProfileStatsCopies, Import-PantheonProfile, ConvertFrom-PantheonProfile, Invoke-PantheonProfileFetch, Test-PantheonAccountId, Get-PantheonProfilePlatforms, Find-PantheonProfileSource

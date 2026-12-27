@@ -8,7 +8,7 @@
 
 let guardBuilds = null;     // [{ name, b }] every saved build (weapon, Warframe, companion), once read; undefined while reading
 let guardCache = null;      // { sig, ctx }
-// The saved builds, read once (a page that saves a build calls guardForget()).
+// The saved builds, read once and again after one was saved or deleted (main.js's postJson calls guardForget()).
 function guardLoadBuilds(redraw) {
   if (guardBuilds === null) {
     guardBuilds = undefined;

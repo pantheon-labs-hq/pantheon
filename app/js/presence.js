@@ -113,7 +113,7 @@ function presenceSection() {
     groups.length ? el('div', {}, ...groups.map(g => el('div', {}, el('h3', {}, g.label + ' (' + g.list.length + ')'),
       el('ul', { class: 'plain friends-list' }, ...g.list.map(x => {
         const c = PantheonContacts.find(social.contacts, x.id), invite = P.inviteLine(c.name), w = P.whisperTo(c.name);
-        return el('li', { class: 'friend-row' }, el('b', { class: 'no-names' }, c.name || 'A friend'),
+        return el('li', { class: 'friend-row' }, playerFace(c.id, c.name, { state: g.state }), el('b', { class: 'no-names' }, c.name || 'A friend'),
           P.placeText(x.data) ? el('span', { class: 'dim' }, P.placeText(x.data)) : null,
           invite ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: copy(invite) }, 'Copy /invite') : null,
           w ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: copy(w) }, 'Copy /w') : null);

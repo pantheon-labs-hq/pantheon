@@ -83,7 +83,7 @@
     const parts = rf.attacks ? rf.attacks.map(p => p.result) : [rf];
     const endless = Object.assign({}, o.target, { health: HUGE, shield: 0 });
     const len = rampLength(o.rampSeconds), win = Math.min(RAMP_WINDOW, len / 2);
-    const sim = o.S.simulate(parts, endless, o.damage, W.typeMultiplier, { bane: vf.bane, strip: o.strip, seconds: len });
+    const sim = o.S.simulate(parts, endless, o.damage, W.typeMultiplier, { bane: vf.bane, strip: o.strip, tauStacks: (o.build.conditions || {}).tauStacks, seconds: len });
     const value = rateBetween(sim.timeline, len - win, len);
     const curve = rampCurve(sim.timeline, len);
     const top = value || 0, reached = curve.find(c => c.rate >= 0.9 * top);

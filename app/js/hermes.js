@@ -52,8 +52,9 @@ function hermesKindsBox() {
     again.addEventListener('click', async () => { again.disabled = true; try { await api('/api/eelog/kinds/clear', { method: 'POST' }); } catch (e) { /* the next look shows it */ } hermesKinds = null; loadHermes().then(hermesRedraw); });
     if (s.total) body.push(el('div', { class: 'row-actions' }, again));
   }
-  return el('section', { class: 'section', 'data-hermes-kinds': '' }, el('h2', {}, 'Log lines after an update'), ...body,
-    el('p', { class: 'dim' }, 'A kind is a line\'s first words with numbers, ids and game paths taken out. Player names are taken out too, and chat lines keep no example. "Read by Pantheon" means one of its readers looks for those words; a line read some other way can still show as not read. Kept on this PC only.'));
+  // Raw lines of the game's log are for whoever repairs its reading: folded.
+  return el('section', { class: 'section', 'data-hermes-kinds': '' }, el('h2', {}, 'Log lines after an update'), plainDetails('hermes.kinds', 'What the game\'s log holds, and which lines Pantheon reads', ...body,
+    el('p', { class: 'dim' }, 'A kind is a line\'s first words with numbers, ids and game paths taken out. Player names are taken out too, and chat lines keep no example. "Read by Pantheon" means one of its readers looks for those words; a line read some other way can still show as not read. Kept on this PC only.')));
 }
 function hermesRedraw() { if (typeof current !== 'undefined' && current === 'hermes') { const main = document.getElementById('main'); swapMain(main, renderHermes(), 'hermes'); } }
 function hermesAge(ms) {
@@ -81,6 +82,14 @@ const HERMES_TABLES = {
   'weapon-melee': ['Melee weapons', 'Each melee weapon\'s reach, heavy attack, slam and follow-through (Hephaestus, Omoikane).'],
   'weapon-rates': ['Charge times', 'How long a charged weapon takes to charge, and which attack charges (Hephaestus).'],
   'weapon-traits': ['Weapon unique traits', 'What a weapon does of its own, shown as its Unique Trait on the mod screen: the game\'s words where they were read in the game, else the wiki\'s (Hephaestus).'],
+  'nightwave-acts': ['Nightwave acts', 'What each Nightwave act asks for and the standing it gives (Kairos).'],
+  'nightwave-acts-names': ['Nightwave act names', 'The names and words of Nightwave acts the wiki\'s list lacks (Kairos).'],
+  'helminth-feed': ['Helminth feeding', 'Which secretion each resource gives the Helminth, and how much (Kairos, Helminth).'],
+  'condition-overload': ['Condition Overload', 'How bonuses for each status on an enemy count, attack by attack (Hephaestus).'],
+  'conclave': ['Conclave mods', 'Which mods belong to the Conclave, so they stay out of builds (Hephaestus).'],
+  'calendar': ['1999 calendar', 'The words of the 1999 calendar\'s tasks, prizes and Overrides (Kairos).'],
+  'railjack': ['Railjack parts', 'Railjack numbers the export says little about (Hephaestus, Railjack).'],
+  'unlocks': ['What opens what', 'Which quest opens which part of the game (Lugh, Kairos).'],
   'modular': ['Kitgun and Zaw parts', 'What each Kitgun chamber, grip and loader and each Zaw strike, grip and link gives, so a Kitgun or Zaw of yours gets its numbers (Hephaestus).']
 };
 
@@ -131,7 +140,8 @@ function renderHermes() {
   const row = (t, name, gives, state, fresh, readAt) => {
     const k = stateKind(String(state)); tally[k]++;
     const days = readAt ? Math.floor((Date.now() - Number(readAt)) / 86400000) : null;
-    t.append(el('section', { class: 'figure cov-card hm-src hm-' + k },
+    // What was not read comes first: it is what a visit here is for.
+    t[k === 'bad' ? 'prepend' : 'append'](el('section', { class: 'figure cov-card hm-src hm-' + k },
       el('div', { class: 'figure-name' }, name),
       el('div', { class: 'world-chips' }, el('span', { class: 'th-pill ' + (k === 'good' ? 'th-fine' : k === 'bad' ? 'th-bad' : 'nr-out') }, String(state)),
         days != null ? el('span', { class: 'world-task hm-age ' + (days < 30 ? 'hm-new' : days < 90 ? 'hm-mid' : 'hm-old') }, days < 1 ? 'today' : days + PantheonFormat.word(days, ' day old', ' days old')) : null),
@@ -173,16 +183,16 @@ function renderHermes() {
   const news = typeof huginnData !== 'undefined' && huginnData && huginnData.status ? huginnData.status : null;
   const feedRow = (key, name, gives) => {
     const f = news ? (news.feeds || []).find(x => x.key === key) : null;
-    row(t1, name, gives, !news ? 'see Huginn' : f && f.problem ? f.problem : f && f.checkedAt ? 'read' : 'not read yet', f && f.checkedAt ? hermesAge(f.checkedAt) : 'see Huginn');
+    row(t1, name, gives, !news ? 'see News' : f && f.problem ? f.problem : f && f.checkedAt ? 'read' : 'not read yet', f && f.checkedAt ? hermesAge(f.checkedAt) : 'see News');
   };
   feedRow('pc-notes', 'Forum: PC Update Notes (Digital Extremes)', 'Every update and hotfix, the whole post (Huginn).');
   feedRow('workshop', 'Forum: Developer Workshops (Digital Extremes)', 'Reworks and system changes explained before they ship (Huginn).');
   feedRow('announcements', 'Forum: Announcements (Digital Extremes)', 'Events, operations, maintenance and upcoming changes, with their dates (Huginn; posts not about the game are left out).');
   feedRow('site-notes', 'warframe.com: Patch Notes (Digital Extremes)', 'DE\'s own copy of every PC update and hotfix note (Huginn).');
   feedRow('steam', 'Steam: Warframe announcements (Digital Extremes, through Steam\'s public news list)', 'Events, Prime Access, devstreams and update announcements (Huginn; a post the forum also gave shows once).');
-  row(t1, 'In-game news (live game info)', 'The news list the game shows, with links and dates (Huginn). Read from the live game info above; no request of its own.', 'see Huginn', 'with the live game info');
+  row(t1, 'In-game news (live game info)', 'The news list the game shows, with links and dates (Huginn). Read from the live game info above; no request of its own.', 'see News', 'with the live game info');
   row(t1, 'Wayback Machine (Internet Archive)', 'Saved copies of older forum posts, read once (Huginn). A third party; each such post is marked as a saved copy.',
-    news && news.backfill ? 'older posts: ' + news.backfill.kept + ' saved' + (news.backfill.phase === 'done' ? '' : ' so far') : 'see Huginn', news && news.backfill && news.backfill.finishedAt ? hermesAge(news.backfill.finishedAt) : 'once');
+    news && news.backfill ? 'older posts: ' + news.backfill.kept + ' saved' + (news.backfill.phase === 'done' ? '' : ' so far') : 'see News', news && news.backfill && news.backfill.finishedAt ? hermesAge(news.backfill.finishedAt) : 'once');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'The game\'s own data'), t1,
     el('p', { class: 'dim' }, 'Downloaded by the helper from Digital Extremes\' public servers. Mímir shows each file and updates them.')));
   parts.push(hermesKindsBox());
@@ -210,8 +220,8 @@ function renderHermes() {
   const t3 = head();
   const acct = typeof account !== 'undefined' ? account : null;
   row(t3, 'Your account', 'What you own, your ranks, standing, mastery, quests and star chart (Muninn, Norns, Lugh, Ganesha, Hephaestus).',
-    acct ? 'loaded: Mastery Rank ' + (acct.summary && acct.summary.mr != null ? acct.summary.mr : '?') + ', ' + (acct.arsenal || []).length + ' pieces of gear' : 'not loaded', 'see Muninn');
-  row(t3, 'The game\'s log file (EE.log)', 'Missions you played, what they gave, what you used (Lachesis). Optional; turned on in Muninn.', 'see Muninn', 'as you play');
+    acct ? 'loaded: Mastery Rank ' + (acct.summary && acct.summary.mr != null ? acct.summary.mr : '?') + ', ' + (acct.arsenal || []).length + ' pieces of gear' : 'not loaded', 'see Inventory');
+  row(t3, 'The game\'s log file (EE.log)', 'Missions you played, what they gave, what you used (Lachesis). Optional; turned on in Muninn.', 'see Inventory', 'as you play');
   row(t3, 'Labelled pictures (the trainer)', 'Numbers read from your screenshots of the Arsenal, the upgrade screen and the Simulacrum (Kata and the hit check in Hephaestus).', 'see the trainer', 'when you take them');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Your own data'), t3,
     el('p', { class: 'dim' }, 'Your account can come from several places (AlecaFrame\'s saved file, Digital Extremes\' public profile, the game\'s log, a file you import); Muninn shows which one each value came from. Nothing of yours leaves this PC.')));

@@ -303,6 +303,18 @@
       B.pickTab(ids, 'frame', null) === 'frame' && B.pickTab(ids, 'frame', 'weapon') === 'weapon' && B.pickTab(ids, 'gone', 'also gone') === 'next' && B.pickTab([], 'x', 'y') === null &&
       JSON.parse(data[B.TAB_KEY]).omoikane === 'frame' && B.rememberTab('x', 'y', broken) === false && B.rememberedTab('x', broken) === null && B.rememberTab('', 'y', store) === false;
   });
+  T('Sub-tabs: a page steps over a bare tab (nothing in it now) without forgetting the player\'s own; one the player opens by hand stays open', () => {
+    const page = 'made-up-bare', make = bare => subTabs(page, [{ id: 'costs', label: 'Costs', draw: () => [], bare }, { id: 'sell', label: 'Selling', draw: () => [] }]);
+    const kept = B.rememberedTab(page);
+    B.rememberTab(page, 'costs');
+    const over = make(true), stepped = over.currentTab() === 'sell' && B.rememberedTab(page) === 'costs', back = make(false).currentTab() === 'costs';
+    over.showTab('costs');
+    const byHand = make(true).currentTab() === 'costs';
+    over.showTab('sell');
+    const left = make(true).currentTab() === 'sell' && B.rememberedTab(page) === 'sell';
+    delete bareTabPicked[page]; if (kept === null) { const all = JSON.parse(localStorage.getItem(B.TAB_KEY)); delete all[page]; localStorage.setItem(B.TAB_KEY, JSON.stringify(all)); }
+    return stepped && back && byHand && left;
+  });
   T('Sub-tabs: the arrow keys move along the bar and wrap round; Home and End jump', () => {
     const ids = ['a', 'b', 'c'];
     return B.tabByKey(ids, 'a', 'ArrowRight') === 'b' && B.tabByKey(ids, 'c', 'ArrowRight') === 'a' && B.tabByKey(ids, 'a', 'ArrowLeft') === 'c' && B.tabByKey(ids, 'b', 'Home') === 'a' && B.tabByKey(ids, 'b', 'End') === 'c' && B.tabByKey(ids, 'b', 'Enter') === null;

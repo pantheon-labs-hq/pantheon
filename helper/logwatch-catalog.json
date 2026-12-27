@@ -509,7 +509,7 @@
     {
       "prefix": "Script [Info]: TeleportAndFade.lua",
       "status": "noise",
-      "note": "movement"
+      "note": "a player, a squad mate or a pickup put somewhere else, as by the Zariman's beacon back to the start: '# TennoAvatar# -> Vector(x, y, z)' (read by the live rules)"
     },
     {
       "prefix": "Script [Info]: Background.lua",
@@ -1619,7 +1619,7 @@
     {
       "match": "RetroMessenger\\.lua: ",
       "status": "noise",
-      "note": "the 1999 messenger (KIM)"
+      "note": "the ship's 1999 computer (its messenger, KIM): HudVis 1 opens it, 0 closes it (Pantheon.Live, pomAt)"
     },
     {
       "match": "BalloonDropdown\\.lua: ",
@@ -1777,6 +1777,11 @@
       "note": "Faceoff (PvPvE) matchmaking"
     },
     {
+      "match": "Dialog::CreateOkCancel\\(description=Applying this fusion will cost",
+      "status": "noise",
+      "note": "a mod's rank-up asked about: its Endo and credits (Pantheon.Live, Pantheon.Fusions)"
+    },
+    {
       "match": "Dialog::CreateOkCancel\\(description=",
       "status": "noise",
       "note": "a yes/no dialog"
@@ -1884,7 +1889,7 @@
     {
       "match": "Removing streamed layer: ",
       "status": "noise",
-      "note": "level streaming"
+      "note": "level streaming; on leaving, '/Lotus/Levels/<set>/<tile>/Scope' names the level's tiles, without places (read by the live rules)"
     },
     {
       "match": "UnlockAchievement\\(",
@@ -2757,11 +2762,6 @@
       "note": "(2026-12-15) level loading"
     },
     {
-      "prefix": "Game [Info]: Found connector tile:",
-      "status": "noise",
-      "note": "(2026-12-15) level building"
-    },
-    {
       "prefix": "Game [Info]: CLIENT (shared context): Found connector layer:",
       "status": "noise",
       "note": "(2026-12-15) level building"
@@ -3045,6 +3045,71 @@
       "prefix": "Script [Info]: MobileDefense.lua: Mobile Defense: Mission failed!",
       "status": "noise",
       "note": "(2026-12-18, Wave B) after the terminal's health reached 0 (read live); the outcome is read from EndOfMatch two seconds later"
+    },
+    {
+      "match": "ProjectionsCountdown\\.lua: ",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) the relic pick's countdown; its first number (15) is not when it ends (median 8.6 s)"
+    },
+    {
+      "match": "ThemedProjectionManager\\.lua: We got all the votes",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) everyone picked a relic: the screen closes 5.0 s later (13 of 13)"
+    },
+    {
+      "match": "ProjectionRewardChoice\\.lua: (?:Selection countdown done|Pause countdown done|Reward choice force closed|Relic reward)",
+      "status": "noise",
+      "note": "(2026-12-25, 13 kept logs) the relic reward screen's own steps: 5 s of pause, 15 s to pick (the rewards are read by a rule)"
+    },
+    {
+      "match": "LotusGameRules\\.lua: (?:Special )?Thief Added",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) a Racket's thieves, one every 10 s (special: 15 s); no line says killed, escaped or where"
+    },
+    {
+      "match": "ZarimanSurvivalWraithSpawner\\.lua: .*[Pp]illar at Vector",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) Void Cascade: a pillar corrupted (\"corrupt\") or saved (\"cleanse\"), by its place; by the wording only"
+    },
+    {
+      "match": "(?:StartRevive on|Revive stopped on|LotusReviveAction::)",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) a revive begun or broken off (its end, \"Revive completed on\", is read by a rule)"
+    },
+    {
+      "match": "Applying revive penalty to ",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) a revive used; how many are left is never written"
+    },
+    {
+      "match": "EIDOLONMP: Avatar left the zone",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) a player out of the mission's zone, with the place; squad mates too (12 of 36 were the player)"
+    },
+    {
+      "match": "Artifact # status=#, timer=#",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) Disruption: a conduit's tile by number; no line ties the number to a tile"
+    },
+    {
+      "match": "Dialog::CreateOkCancel\\(description=Standing changes:",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) the question before standing is spent; the amount and syndicate on the next line"
+    },
+    {
+      "match": "player\\(s\\) want to continue\\. # player\\(s\\) want to cancel",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) the go-on-or-leave tally (each vote is read by a rule)"
+    },
+    {
+      "match": "Found connector tile:",
+      "status": "watch",
+      "note": "(2026-12-25, 13 kept logs) a streamed level's joining tile with its place (Matrix, last row); never every tile of the level"
+    },
+    {
+      "match": "Moonwalk debug: ",
+      "status": "noise",
+      "note": "(2026-12-25, 13 kept logs) a dodge (the first is a median 7.5 s after the start)"
     }
   ]
 }

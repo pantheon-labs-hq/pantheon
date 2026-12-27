@@ -20,7 +20,7 @@
     { id: 'child_safety', label: 'Child safety' },
     { id: 'other', label: 'Something else' }
   ];
-  const WHAT = { friend: 'a friend', request: 'a friend request', squad: 'a squad post' };
+  const WHAT = { friend: 'a friend', request: 'a friend request', squad: 'a squad post', post: 'a post', comment: 'a comment (as passed on by the Pantheon of the player whose post it is on)' };
   const NOTE_MAX = 500;   // the relay keeps 500 characters of a note
 
   const clip = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -44,9 +44,10 @@
   const exportName = now => 'pantheon-relay-data-' + new Date(Number(now) || 0).toISOString().slice(0, 10) + '.json';
 
   // What "Forget me" clears on this PC: everything that only made sense with the relay (the relay switch and what was
-  // sent to it, requests, presence, help parts' last publish, my squad post and joins, the name listing sent). Kept:
+  // sent to it, requests, presence, help parts' last publish, my squad post, joins and squad search, my posts, comments and reactions,
+  // the name listing and profile picture sent, links with friends). Kept:
   // the identity and its card, friends, the rules agreed, sharing choices, the 13+ tick and the recovery kit's dates.
-  const RELAY_FIELDS = ['refused', 'askersSent', 'requests', 'help', 'squad', 'squadAsked', 'nameListSent'];
+  const RELAY_FIELDS = ['refused', 'askersSent', 'requests', 'help', 'squad', 'squadAsked', 'finder', 'posts', 'miles', 'said', 'faceSent', 'nameListSent', 'link'];
   function forgetLocal(me) {
     const m = Object.assign({}, me || {});
     for (const k of RELAY_FIELDS) delete m[k];

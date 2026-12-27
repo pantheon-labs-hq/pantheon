@@ -60,8 +60,8 @@ $script:PanelScript = {
         $form.TopMost = $true
         $form.MaximizeBox = $false; $form.MinimizeBox = $false
         $form.ClientSize = New-Object System.Drawing.Size 430, 150
-        $form.BackColor = [System.Drawing.Color]::FromArgb(255, 30, 26, 18)
-        $form.ForeColor = [System.Drawing.Color]::FromArgb(255, 236, 226, 200)
+        $form.BackColor = [System.Drawing.Color]::FromArgb(255, 20, 28, 54)
+        $form.ForeColor = [System.Drawing.Color]::FromArgb(255, 243, 237, 224)
         $form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
         $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
         $form.Location = New-Object System.Drawing.Point ($area.Right - $form.Width - 16), ($area.Bottom - $form.Height - 16)
@@ -83,7 +83,7 @@ $script:PanelScript = {
             $b.Location = New-Object System.Drawing.Point $Left, 112
             $b.Size = New-Object System.Drawing.Size 120, 30
             $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-            $b.BackColor = [System.Drawing.Color]::FromArgb(255, 58, 48, 28)
+            $b.BackColor = [System.Drawing.Color]::FromArgb(255, 31, 42, 74)
             $form.Controls.Add($b)
             return $b
         }
@@ -92,10 +92,15 @@ $script:PanelScript = {
         $go = & $button 'Go ahead' 296
         $later = & $button 'Not now' 166
         $stay.Visible = $false; $go.Visible = $false; $later.Visible = $false
-        $stop.add_Click({ $Box.StopPressed = $true; $stop.Enabled = $false; $stop.Text = 'Stopping' })
-        $stay.add_Click({ $Box.StayPressed = $true; $stay.Enabled = $false })
-        $go.add_Click({ $Box.GoPressed = $true; $go.Enabled = $false; $later.Enabled = $false })
-        $later.add_Click({ $Box.LaterPressed = $true; $go.Enabled = $false; $later.Enabled = $false })
+        # (2026-12-26) A pressed button is not switched off: Windows draws a switched-off button's text itself, nearly black on
+        # this dark blue (contrast 1.4). It keeps a grey text of its own (6.7) and takes no second press (its Tag) until the
+        # next step.
+        $rest = [System.Drawing.Color]::FromArgb(255, 169, 178, 204)
+        $press = { param($Buttons) foreach ($b in $Buttons) { $b.Tag = 'pressed'; $b.ForeColor = $rest } }
+        $stop.add_Click({ if ($stop.Tag -ne 'pressed') { $Box.StopPressed = $true; & $press @($stop); $stop.Text = 'Stopping' } })
+        $stay.add_Click({ if ($stay.Tag -ne 'pressed') { $Box.StayPressed = $true; & $press @($stay) } })
+        $go.add_Click({ if ($go.Tag -ne 'pressed') { $Box.GoPressed = $true; & $press @($go, $later) } })
+        $later.add_Click({ if ($later.Tag -ne 'pressed') { $Box.LaterPressed = $true; & $press @($go, $later) } })
 
         $state = @{ step = ''; putAway = $false }
         # The X puts the window away until the next step; it stops nothing.
@@ -113,7 +118,8 @@ $script:PanelScript = {
             }
             if ([string]$Box.Step -ne $state.step) {
                 $state.step = [string]$Box.Step; $state.putAway = $false
-                $stop.Enabled = $true; $stop.Text = 'Stop task'; $stay.Enabled = $true; $go.Enabled = $true; $later.Enabled = $true
+                foreach ($b in $stop, $stay, $go, $later) { $b.Tag = ''; $b.ForeColor = $form.ForeColor }
+                $stop.Text = 'Stop task'
             }
             $asking = ($state.step -eq 'asking')
             $go.Visible = $asking; $later.Visible = $asking; $stop.Visible = -not $asking

@@ -67,6 +67,13 @@
       && G.tradable('/Lotus/Types/Items/SongItems/GaraPrimeSongItem', 'Gara Prime Theme') && G.tradable('/Lotus/Upgrades/Focus/PowerLensOstron', 'Eidolon Zenurik Lens')
       && !G.tradable('/Lotus/Weapons/Tenno/LongGuns/Braton', 'Braton');
   });
+  T('help goals: the few resources that can be traded, lenses and Ayatan Stars; ordinary resources, Greater Lenses, Tribute mods and built Warframe parts cannot', () => {
+    const M = '/Lotus/Types/Items/MiscItems/x', no = new Map([[M, false]]);
+    return ['Heart Nyth', 'Radian Sentirum', 'Tear Azurite', 'Damaged Necramech Pod', 'Madurai Lens', 'Eidolon Zenurik Lens', 'Lua Lens Blueprint', 'Ayatan Amber Star'].every(n => G.tradable(M, n, no))
+      && ['Orokin Cell', 'Kuva', 'Neurodes', 'Greater Madurai Lens', 'Platinum', 'Forma', 'Argon Crystal', 'Mortus Lungfish'].every(n => !G.tradable(M, n))
+      && !G.tradable('/Lotus/Upgrades/Mods/Melee/x', 'Primed Fury') && !G.tradable('/Lotus/Upgrades/Mods/DualSource/x', 'Amalgam Serration') && !G.tradable('/Lotus/Weapons/ClanTech/x', 'Ignis Wraith Blueprint') && G.tradable('/Lotus/Types/Recipes/Weapons/x', 'Karak Wraith Blueprint') && G.tradable('/Lotus/Upgrades/Mods/Melee/x', 'Primed Pressure Point')
+      && !G.tradable('/Lotus/Types/Recipes/WarframeRecipes/LavosPrimeHelmetComponent', 'Lavos Prime Neuroptics');
+  });
 
   T('help goals: where the shop table flags an item, its flag wins over the rule; the rule decides the rest', () => {
     const table = { shops: { a: { wares: [{ name: 'Galariak Prime Blueprint', types: ['/Lotus/StoreItems/Types/Recipes/Weapons/GalariakPrimeBlueprint'] },

@@ -24,6 +24,7 @@
 # still kept one a day: a later read that day replaces the day's report, so the 60 kept are still 60 days.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # accounts.json and the accounts folder
 
 $script:DeCheckUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -33,8 +34,6 @@ $script:DeCheckFields = @('mr', 'xp', 'name', 'standing', 'node', 'loadout', 'mi
 # (2026-12-19) The profile read interval in minutes: the default, and the least and most the helper accepts.
 $script:DeCheckMinutes = @{ default = 120; min = 90; max = 1440 }
 $script:DeCheckSessionHead = @{ stamp = ''; startedAt = 0L; endedAt = 0L }   # the newest kept EE.log session's times, by its file's stamp
-
-function Get-PantheonDeCheckMinutesRange { return $script:DeCheckMinutes.Clone() }
 
 function Test-PantheonDeCheckMinutes {
     # Whether a value is an accepted profile read interval: a whole number of minutes from 90 (1.5 hours) to 1440.
@@ -189,8 +188,7 @@ function Save-PantheonDeCheckReport {
     if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $path = Join-Path $dir ($doc.day + '.json')
     [IO.File]::WriteAllText($path + '.part', ($doc | ConvertTo-Json -Depth 5 -Compress), $script:DeCheckUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d{4}-\d\d-\d\d$' } | Sort-Object BaseName -Descending | Select-Object -Skip $script:DeCheckKeep) | Remove-Item -Force
     return [ordered]@{ ok = $true; day = $doc.day; counts = $counts }
 }
@@ -208,4 +206,4 @@ function Get-PantheonDeCheck {
     return [ordered]@{ days = $days; report = $report }
 }
 
-Export-ModuleMember -Function Get-PantheonDeCheckMinutesRange, Test-PantheonDeCheckMinutes, Get-PantheonDeCheckPlayedAt, Get-PantheonDeCheckDue, Register-PantheonDeCheckTry, Save-PantheonDeCheckReport, Get-PantheonDeCheck
+Export-ModuleMember -Function Test-PantheonDeCheckMinutes, Get-PantheonDeCheckPlayedAt, Get-PantheonDeCheckDue, Register-PantheonDeCheckTry, Save-PantheonDeCheckReport, Get-PantheonDeCheck

@@ -1,66 +1,68 @@
-// Tests for the tile atlas's page rules (app/js/engine/tiles.js, plan 56b): titles, roles and sureness, outlines fitted
-// to a box, a tileset's tiles in order, neighbours, and the room under a point for the names on hover. Made-up tiles.
+// Tests for the tiles page's rules (app/js/engine/tiles.js): titles and sureness, the places offered, a place's tiles
+// in order, and a door as a line. Made-up tiles.
 'use strict';
 
 (function (T) {
   const P = window.PantheonTiles;
   const eq = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a) + ' is not ' + JSON.stringify(b)); };
-  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  // The shipped table's own words for rooms; a kind it doesn't know has none.
+  const table = () => { const x = new XMLHttpRequest(); x.open('GET', '../../app/data/labels.json', false); x.send(); window.PantheonLabels.setTable(JSON.parse(x.responseText)); };
+  table();
   const tiles = [
-    { id: 0, tileset: 'Synth', name: null, label: 'Room 1', role: '', maybe: [], seen: 2, links: [{ id: 2, times: 1 }] },
-    { id: 1, tileset: 'Synth', name: 'Synth/ConJunctionCross', label: 'Room 2', role: 'junction', maybe: [], seen: 5, links: [{ id: 2, times: 4 }, { id: 0, times: 1 }, { id: 9, times: 3 }] },
-    { id: 2, tileset: 'Synth', name: null, label: 'Room 3', role: '', maybe: ['Synth/HallEll', 'Synth/HallSquare'], seen: 3, links: [] },
-    { id: 3, tileset: 'Synth', name: 'Synth/CapRoomWide', label: 'Room 4', role: 'cap', maybe: [], seen: 7, links: [] },
-    { id: 4, tileset: 'Synth', name: null, label: 'Room 5', role: '', maybe: [], seen: 9, links: [] }
+    { ref: 'a', tileset: 'Lua_SynthShip', places: ['Lua'], name: null, maybe: [], w: 40, h: 40, full: false },
+    { ref: 'b', tileset: 'Lua_SynthShip', places: ['Lua'], name: 'SynthShip/ConCornerEll', maybe: [], w: 20, h: 20, full: true },
+    { ref: 'c', tileset: '', places: [], name: null, maybe: [], w: 10, h: 10, full: false },
+    { ref: 'd', tileset: 'Lua_SynthShip', places: ['Lua'], name: null, maybe: ['SynthShip/CapRoomA', 'SynthShip/CapRoomBigB', 'SynthShip/ODDCode'], w: 90, h: 40, full: false },
+    { ref: 'e', tileset: 'Lua_SynthShip', places: ['Lua'], name: 'SynthShip/ConJunctionCross', maybe: [], w: 10, h: 10, full: false },
+    { ref: 'f', tileset: 'KuvaFortress_Cave', places: ['Kuva Fortress', 'Lua'], name: 'KuvaFortress/ODDCode', w: 10, h: 10, full: true }
   ];
 
-  T('Tiles (plan 56b): a tile\'s title drops its tileset and spaces its words; an unnamed tile keeps its label; roles and sureness read plainly', () => {
-    eq(P.tileTitle(tiles[1]), 'Con Junction Cross');
-    eq(P.tileTitle({ name: 'TauFornax/IntSkyPorch' }), 'Int Sky Porch');
-    eq(P.tileTitle({ name: 'Set/CapRoomABCWide' }), 'Cap Room ABC Wide');
-    eq(P.tileTitle(tiles[0]), 'Room 1');
-    eq([P.roleLabel('cap'), P.roleLabel('straight'), P.roleLabel('junction'), P.roleLabel(''), P.roleLabel('odd')], ['Cap room', 'Connector', 'Junction', 'Room', 'Room']);
-    eq(tiles.map(P.sureness), ['unnamed', 'named', 'maybe', 'named', 'unnamed']);
-    eq([P.tilesetTitle('Synth'), P.tilesetTitle(''), P.tilesetTitle(null)], ['Synth', 'Tileset not known yet', 'Tileset not known yet']);
+  T('Tiles: a room\'s code from the log reads as plain words, never as a code; one Pantheon has no words for counts as unnamed', () => {
+    table();
+    eq(['TauFornax/IntSkyPorch', 'Set/CapRoomABCWide', 'TauFornax/ObjSpyVaultNostalgia', 'TauFornax/ObjTwinsBossArena', 'TauFornax/LandmarkDocks', 'Vania/TailorshopCorridor', 'Set/InternalThing', 'Set/ODDCode', '', null].map(P.nameTitle),
+      ['Room: Sky Porch', 'End room: ABC Wide', 'Spy vault: Nostalgia', 'The Twins\' arena', 'Landmark: Docks', 'Tailor shop corridor', '', '', '', '']);
+    eq(P.maybeTitles(tiles[3]), ['End room: A', 'End room: Big B']);
+    eq([P.placeTitle('Kuva Fortress'), P.placeTitle(''), P.placesOf({}), P.placesOf(tiles[5])], ['Kuva Fortress', 'Place not known yet', [''], ['Kuva Fortress', 'Lua']]);
+    eq(tiles.map(P.sureness), ['unnamed', 'named', 'unnamed', 'maybe', 'named', 'unnamed']);
     return true;
   });
 
-  T('Tiles (plan 56b): an outline is fitted inside its box with its shape kept and centred; too few points give nothing', () => {
-    eq(P.outlinePath(square, 100, 0), 'M0 0 L100 0 L100 100 L0 100 Z');
-    eq(P.outlinePath([[0, 0], [20, 0], [20, 10], [0, 10]], 100, 10), 'M10 30 L90 30 L90 70 L10 70 Z');
-    eq(P.outlinePath([[5, 5], [6, 6]], 100, 0), '');
-    eq(P.outlinePath(null, 100, 0), '');
+  T('Tiles: the places by name with their counts, the unknown one last, a tile seen in two counted in both; a place lists its named tiles first by title, then the biggest, numbered', () => {
+    eq(P.places(tiles).map(s => [s.title, s.tiles, s.named, s.full]), [['Kuva Fortress', 1, 0, 1], ['Lua', 5, 2, 2], ['Place not known yet', 1, 0, 0]]);
+    eq(P.placeTiles(tiles, 'Lua').map(t => t.ref + ':' + t.title), ['b:Corner passage: Ell', 'e:Junction: Cross', 'd:Tile 1', 'a:Tile 2', 'f:Tile 3']);
+    eq([P.places(null), P.placeTiles(null, 'x')], [[], []]);
     return true;
   });
 
-  T('Tiles (plan 56b): a tileset lists named tiles first by title, then the maybes, then the unnamed by how often seen; tilesets with tiles, most levels first', () => {
-    eq(P.tilesetTiles(tiles).map(t => t.id), [3, 1, 2, 4, 0]);
-    eq(P.tilesetTiles(tiles)[0].roleText, 'Cap room');
-    const sum = { tilesets: [{ tileset: 'B', levels: 3, tiles: [tiles[0]] }, { tileset: 'A', levels: 3, tiles: tiles }, { tileset: 'C', levels: 9, tiles: [] }] };
-    eq(P.tilesets(sum), [{ tileset: 'A', levels: 3, tiles: 5, named: 2 }, { tileset: 'B', levels: 3, tiles: 1, named: 0 }]);
-    eq(P.tilesets(null), []);
+  T('Tiles: a door is a line through its middle along its direction; an odd one is left out', () => {
+    eq(P.doorLine([50, 20, 90, 10]), { x1: 50, y1: 15, x2: 50, y2: 25 });
+    eq([P.doorLine([1, 2, 3]), P.doorLine([1, 2, 'x', 4]), P.doorLine(null)], [null, null, null]);
     return true;
   });
 
-  T('Tiles (plan 56b): a tile\'s neighbours, most often first, unknown ids left out', () => {
-    eq(P.neighbours(tiles[1], tiles), [{ id: 2, title: 'Room 3', times: 4 }, { id: 0, title: 'Room 1', times: 1 }]);
-    eq(P.neighbours(tiles[2], tiles), []);
+  T('Tiles: the big view\'s edges close, lie between the cells where the values say, and hold a hole; two corners that touch are one or two by what lies between; specks go', () => {
+    // A ring of strength 100 round an empty middle, 5 by 5 cells.
+    const ring = Array.from({ length: 25 }, (_, i) => { const x = i % 5, y = Math.floor(i / 5); return x > 0 && x < 4 && y > 0 && y < 4 && !(x === 2 && y === 2) ? 100 : 0; });
+    const all = P.rings(ring, 5, 5, 50), xs = all.map(r => r.map(p => p[0]));
+    eq([all.length, all.map(r => r.length).sort((a, b) => a - b), Math.min(...xs.flat()), Math.max(...xs.flat())], [2, [4, 12], 1, 4]);
+    eq(P.rings(ring, 5, 5, 25).flat().reduce((m, p) => Math.min(m, p[0]), 9), 0.75);   // (a lower level lies further out)
+    eq([P.rings([100, 0, 0, 100], 2, 2, 60).length, P.rings([100, 0, 0, 100], 2, 2, 40).length], [2, 1]);
+    eq([P.rings([9, 9, 9, 9], 2, 2, 5).length, P.rings([0, 0, 0, 0], 2, 2, 5).length], [1, 0]);   // (up to the drawing's rim)
+    const path = P.curves(all, 3); eq([path.split('M').length - 1, path.split('Z').length - 1, P.curves(all, 5).split('M').length - 1], [2, 2, 1]);
+    return !/NaN|undefined/.test(path);
+  });
+
+  T('Tiles: the big view has the ground, the sure lines and the less sure ones', () => {
+    const w = 40, cells = Array.from({ length: w * w }, (_, i) => { const x = i % w, y = Math.floor(i / w); return x < 2 || y < 2 || x > 37 || y > 37 ? 0 : x >= 8 && x < 11 ? 255 : x >= 28 && x < 31 ? 90 : 26; });
+    const d = P.bigDrawing(cells, w, w); eq([d.ground, d.weak, d.strong].map(p => p.split('M').length - 1), [1, 2, 1]);
+    eq([P.drawnBox(cells, w, w), P.drawnBox([0, 0], 2, 1)], [{ x: -2, y: -2, w: 44, h: 44 }, { x: -4, y: -4, w: 10, h: 9 }]);
     return true;
   });
 
-  T('Tiles (plan 56b): on a level\'s map, the room under the pointer (the smallest holding it), and its words on hover', () => {
-    const level = { rooms: [
-      { tile: 1, label: 'Room 2', name: 'Synth/ConJunctionCross', outline: [[0, 0], [100, 0], [100, 100], [0, 100]] },
-      { tile: 2, label: 'Room 3', name: null, outline: [[40, 40], [60, 40], [60, 60], [40, 60]] },
-      { tile: 3, label: 'Room 4', name: 'Synth/CapRoomWide', outline: [[200, 0], [260, 30], [200, 60]] }] };
-    eq(P.roomAt(level, 10, 10).tile, 1);
-    eq(P.roomAt(level, 50, 50).tile, 2);
-    eq(P.roomAt(level, 210, 30).tile, 3);
-    eq(P.roomAt(level, 255, 5), null);
-    eq(P.roomAt(level, 150, 50), null);
-    eq(P.hoverText(P.roomAt(level, 10, 10)), 'Con Junction Cross');
-    eq(P.hoverText(P.roomAt(level, 50, 50)), 'Room 3 (not named yet)');
-    eq(P.hoverText(null), '');
+  T('Tiles: zooming keeps the point under the mouse, stays on the tile, and goes from the whole tile to a sixteenth', () => {
+    const whole = { x: -10, y: -10, w: 160, h: 80 }, near = P.zoomed(whole, whole, 2, 0.25, 0.5);
+    eq(near, { x: 10, y: 10, w: 80, h: 40 });   // (30, 30 is at a quarter across and half down in both)
+    eq([P.zoomed(near, whole, 0.01, 0, 0), P.zoomed(near, whole, 1000, 0, 0).w, P.kept({ x: 999, y: -999, w: 80, h: 40 }, whole)], [whole, 10, { x: 70, y: -10, w: 80, h: 40 }]);
     return true;
   });
 })(window.PantheonTest);

@@ -1,5 +1,5 @@
-// Pantheon clock, compiled at run time by the helper (Add-Type, helper/Pantheon.Helper.psm1). Two measures for
-// /api/perf, no file or network access:
+// Pantheon clock, compiled at run time by the helper (Add-Type, helper/Pantheon.Helper.psm1). Measures for
+// /api/perf and the development builds' memory line, no file or network access:
 //  - Arrival: when the listener got each request (the callback of BeginGetContext), so the helper can tell how long a
 //    request waited before its route started (the helper answers one request at a time, between its own watches).
 //    (2026-12-19, the look waits) And whether one is waiting now: the live look's long parts (the log read, the dev
@@ -8,6 +8,9 @@
 //    stops every thread of the process (a full, blocking one) stops this thread too, so it wakes late; each late
 //    wake is kept with how many collections of each generation happened while it slept, to tell such a stop from
 //    a busy PC.
+//  - ClrFigures: Windows' own counters of this process's .NET memory, read on a thread of its own. The first reading in
+//    a process loads every counter library of the PC, which can take seconds (2026-12-25: a development build stood
+//    still for 4.7 s ten minutes after its start, in the middle of a Portau game, when this was read in its loop).
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -26,6 +29,57 @@ namespace Pantheon
         public static void Listening() { Interlocked.Exchange(ref waiting, 0); }
         public static long Now { get { return Stopwatch.GetTimestamp(); } }
         public static double Ms(long from, long to) { return (to - from) * 1000.0 / Stopwatch.Frequency; }
+    }
+
+    public static class ClrFigures
+    {
+        const string Category = ".NET CLR Memory";
+        static readonly string[] Names = { "# Bytes in all Heaps", "Large Object Heap size", "Gen 2 heap size", "# Total committed Bytes", "# GC Handles" };
+        static double[] values;      // the last reading, in the order of Names; null: none
+        static long readAt;          // unix ms
+        static int busy;
+        public static int LastMs;    // how long the last reading took
+
+        // Starts a reading; false when one is still going on.
+        public static bool Ask()
+        {
+            if (Interlocked.Exchange(ref busy, 1) == 1) return false;
+            new Thread(Read) { IsBackground = true, Name = "Pantheon memory figures", Priority = ThreadPriority.BelowNormal }.Start();
+            return true;
+        }
+        public static bool Busy { get { return Volatile.Read(ref busy) == 1; } }
+
+        // One figure of a reading not older than maxAgeMs; null when there is none.
+        public static double? Get(string name, long maxAgeMs)
+        {
+            var v = Volatile.Read(ref values); int i = Array.IndexOf(Names, name);
+            if (v == null || i < 0 || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Interlocked.Read(ref readAt) > maxAgeMs) return null;
+            return v[i];
+        }
+
+        static double One(string counter, string instance)
+        {
+            using (var c = new PerformanceCounter(Category, counter, instance, true)) return c.NextValue();
+        }
+        static void Read()
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                int id; string name; using (var me = Process.GetCurrentProcess()) { id = me.Id; name = me.ProcessName; }
+                foreach (var inst in new PerformanceCounterCategory(Category).GetInstanceNames())
+                {
+                    if (!inst.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { if ((int)One("Process ID", inst) != id) continue; } catch { continue; }
+                    var v = new double[Names.Length];
+                    for (int i = 0; i < v.Length; i++) v[i] = One(Names[i], inst);
+                    Interlocked.Exchange(ref readAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); Volatile.Write(ref values, v);
+                    break;
+                }
+            }
+            catch { }   // (no counters on this PC: the line has none)
+            LastMs = (int)sw.ElapsedMilliseconds; Volatile.Write(ref busy, 0);
+        }
     }
 
     public sealed class Pause

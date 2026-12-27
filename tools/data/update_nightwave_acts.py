@@ -37,6 +37,12 @@ def get(url, binary=False):
     return data if binary else data.decode("utf-8")
 
 
+def plain(file):
+    """The name an icon is kept under: letters, digits, dot, dash and underscore only. The helper serves no other path
+    and its file check knows no other name (the wiki's "OllieOop!.png")."""
+    return re.sub(r"[^A-Za-z0-9_.-]", "", file.replace(" ", "_"))
+
+
 def rows(raw):
     """Yield (kind, file, name, task) for each act row, in the page's order."""
     kind = None
@@ -97,7 +103,7 @@ def main():
     for kind, file, name, task in rows(raw):
         if not file.lower().endswith(".png") or name in acts:
             continue
-        acts[name] = {"file": file, "task": task, "kind": kind}
+        acts[name] = {"file": plain(file), "task": task, "kind": kind}
         files[file] = True
     os.makedirs(IMG, exist_ok=True)
     got, missing = {}, []
@@ -110,9 +116,9 @@ def main():
         if not data.startswith(b"\x89PNG"):
             missing.append(file)
             continue
-        with open(os.path.join(IMG, file), "wb") as f:
+        with open(os.path.join(IMG, plain(file)), "wb") as f:
             f.write(data)
-        got[file] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        got[plain(file)] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         time.sleep(0.15)
     for a in acts.values():
         if a["file"] not in got:

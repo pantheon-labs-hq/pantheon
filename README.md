@@ -1,6 +1,6 @@
 # Pantheon
 
-Version: 0.1.94 (in development)
+Version: 0.1.95 (in development)
 
 A free companion planner for Warframe on Windows. Pantheon reads what you own, shows how strong your builds are against each enemy faction, works out what any build or goal would cost and how long it would take, tracks your account's progress and your missions, and keeps your daily and weekly to-dos in one place. While you play, Heimdall follows the mission live and can put small alerts and gauges over the game.
 
@@ -15,6 +15,17 @@ It never clicks, types or reads the game's memory. Every number traces back to a
 4. In that folder, double-click **Start-Pantheon.cmd**. If Windows SmartScreen asks, choose **More info**, then **Run anyway**.
 
 Pantheon needs Windows 10 or 11. It needs no installer and no administrator rights. Every version, with a checksum file to check the zip against, is on the [Releases page](https://github.com/pantheon-labs-hq/pantheon/releases). `INSTALL.md` has the full steps, and how to update or remove it.
+
+## Help and contact
+| Where | What for |
+|---|---|
+| [pantheon-labs-hq.com](https://pantheon-labs-hq.com) | Pantheon's website, with the download |
+| [Help](https://pantheon-labs-hq.com/help) | Common questions, with a search box |
+| [Discord](https://pantheon-labs-hq.com/discord) | Ask other players and hear about new versions |
+| [Report a problem](https://pantheon-labs-hq.com/report) | A private form; the same as **Settings > About > Report a problem** |
+| [Share an idea](https://pantheon-labs-hq.com/idea) | A private form; the same as **Settings > About > Share an idea** |
+
+The forms run at Tally (tally.so). The [privacy notice](https://relay.pantheon-labs-hq.com/privacy) says what happens to what you send, on the website, in the forms and on the Discord server.
 
 ## What it does
 Pantheon is a set of pages, each with one job and named after a mythic figure.

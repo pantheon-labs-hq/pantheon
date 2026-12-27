@@ -24,6 +24,33 @@
     return bad.every(t => L.looksBad(t)) && good.every(t => !L.looksBad(t));
   });
 
+  T('Labels: every map tileset and kind of room in the shipped table has a plain name and its source', () => {
+    const all = [...Object.values(table.tilesets), ...Object.values(table.rooms)];
+    L.setTable(table);
+    return all.length > 20 && all.every(x => !L.looksBad(x.name) && x.source) && L.tileset('TauHighMoon') === 'Perita' && L.tileset('constructor') === '' && L.tileset('MadeUp') === '';
+  });
+
+  T('Labels: the Zariman\'s and Fornax\'s rooms are told in words, the longest beginning of a code first', () => {
+    L.setTable(table);
+    const want = { 'Zariman/CapEW01': 'End room, east to west: 01', 'Zariman/SafeCapNS': 'Safe end room, north to south', 'Zariman/ConCrossShort01': 'Crossing: Short 01', 'Zariman/ConNSJunction06MonumentHalls': 'Junction, north to south: 06 Monument Halls',
+      'Zariman/DeadEndNSDiningHall': 'Dead end, north to south: Dining Hall', 'Zariman/HubElevatorSpawn': 'Elevator to the hub', 'TauFornax/HubDocks': 'Manifold 90-BF', 'TauFornax/CapRoomHallOrchid': 'End room: Hall Orchid', 'Made/CapMadeUp': '' };
+    return Object.entries(want).every(([c, w]) => L.room(c) === w);
+  });
+
+  // (2026-12-26, the owner: "make sure mission/log derived labels are proper english, not weird code labels") The same
+  // cases as the helper's in tools/Test-LogCues.ps1.
+  T('Labels: what the log calls by a code is told in plain words; a weapon of no known kind not at all', () => {
+    L.setTable(table);
+    const kinds = { NecramechRangedWeapon: 'a ranged weapon', FireEximusBlastEntity: "an Eximus's fire blast", LasBatonWeapon: 'a baton', HeavyRifleAI: 'a rifle', TscSoldatoQuadPistols: 'pistols',
+      AiExergisShotgun: 'an Exergis', AntiVoidSurgeEventScriptTrigger: 'the Entropy Orb event', JS2MAshMadeUpThing: '', TscVulchieUnclePowerSuit: '' };
+    const names = { PNWNarmerForestDrone: 'Narmer Regulator', HMTauDaxSupport: 'Dax medic', TauNode102: 'Lastbloom Lounge to Manifold 90-BF', '\\/Lotus\\/Made\\/Up\\/HMMadeUpGuardAgent12': 'Made Up Guard' };
+    return Object.entries(kinds).every(([c, w]) => L.weapon(c) === w) && Object.entries(names).every(([c, w]) => L.name(c) === w) &&
+      L.mission('Coral  (Perita) - THE STEEL PATH') === 'Coral (Perita) - The Steel Path' &&
+      L.mission('VOID CASCADE (FORNAX)') === 'Void Cascade (Fornax)' && L.mission('Assassinate: H-09 Tank') === 'Assassinate: H-09 Tank' && L.name('TauNode999') === 'Unnamed place in Tau (999)' && L.name('CT_HEX') === 'Temporal Archimedea' && L.weapon('JS2MAshGroundBaseHeavyRangedGun') === 'a heavy gun' &&
+      L.mission('/Lotus/Language/TauMafiaBounties/Challenge_TauFastCompleteChallenge_Name') === 'Bounty: Finish quickly' &&
+      Object.values(table.plain).every(n => !L.looksBad(n)) && table.weapons.every(([rx, w]) => new RegExp(rx) && !/[a-z][A-Z]/.test(w));
+  });
+
   T('Labels: DE\'s name first, in the usual case; then the curated table; then words; never the id\'s last part', () => {
     L.setTable({ names: { MadeUpHub: { name: 'The Made-Up Mall', source: 'made up' }, '/Lotus/Made/Up/Npc': { name: 'Made-Up Merchant', source: 'made up' } } });
     const ok = L.name('/Lotus/Made/Up/Frame', 'Made Up Frame') === 'Made Up Frame' &&

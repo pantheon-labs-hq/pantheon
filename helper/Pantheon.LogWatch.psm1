@@ -1,6 +1,8 @@
 Set-StrictMode -Version Latest
 # The line sorter (Get-PantheonLiveLineRule): imported here, as each module only sees what it imports itself.
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move ($script:LogWatchSaveScript)
 
 # Pantheon EE.log watcher (2026-12-12, the owner's ask; dev builds only).
 #
@@ -21,7 +23,10 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -DisableNameCheckin
 # tools\Read-PantheonLogWatch.ps1, which keeps each reader's place (readers.json), so a session can catch up on what
 # happened since its last look and follow it live.
 
-$script:LogWatchMaxTypes = 20000          # types kept; more are counted as 'overflow'
+$script:LogWatchMaxTypes = 20000          # types kept; a full table makes room (Remove-PantheonLogWatchOldTypes)
+$script:LogWatchRoomTypes = 12000         # how many are left when it does
+$script:LogWatchMaxTerms = 30000          # words kept (lexicon.json); past it room is made (Remove-PantheonLogWatchOldTerms)
+$script:LogWatchRoomTerms = 24000
 $script:LogWatchExampleChars = 300
 # (2026-12-15) Ten minutes, was one. The two files hold every type and word ever seen (10 MB by now), so the helper
 # wrote 10 MB a minute for as long as the game ran, and the making of them left 20 to 30 MB for the memory's sweep each
@@ -44,7 +49,7 @@ $script:LogWatchSituationKeep = 6         # examples kept of each situation: the
 # The log's words by category: a pattern whose group 't' is the term. The first that matches a piece of a line wins.
 $script:LogWatchTermRules = @(
     @{ cat = 'node'; rx = '\b(?<t>(?:Sol|Clan|Settlement|Tau|Zariman|Entrati|Duviri|Hollvania|Event|Pvp|Dark|Crewship|Sentient|Proxima|Railjack)?Node\d+)\b' }
-    @{ cat = 'creature'; rx = '/Npc/(?<t>[A-Za-z_]+?)(?:Agent[A-Z]?)?\d*\b' }
+    @{ cat = 'creature'; rx = '/Npc/(?<t>[A-Za-z_][A-Za-z0-9_]*?)(?:Agent[A-Z]?)?\d*\b' }
     @{ cat = 'avatar'; rx = '\b(?<t>[A-Z][A-Za-z]+?Avatar)\d+\b' }
     @{ cat = 'script'; rx = '\b(?<t>[A-Za-z]\w+)\.lua\b' }
     @{ cat = 'screen'; rx = '\b(?<t>[A-Za-z]\w+)\.swf\b' }
@@ -79,6 +84,7 @@ try {
 # every line: 0.8 ms a line against 0.2, and the dev copy's queue of lines held a long log for 10 minutes and more), and
 # a line without the name is not searched (the pattern only matches where the name is written as it is).
 $script:LogWatchNamesType = $null
+$script:LogWatchLiveWords = $null   # (2026-12-26) Get-PantheonLiveLineWords, asked for once
 function Initialize-PantheonLogWatchNames {
     if ($script:LogWatchNamesType) { return }
     if (-not ('Pantheon.LineQueue' -as [type])) {
@@ -176,6 +182,86 @@ namespace Pantheon {
         {
             if (string.IsNullOrEmpty(line)) return false;
             return line.IndexOf("Node", StringComparison.Ordinal) >= 0 || line.IndexOf("Mission name: ", StringComparison.Ordinal) >= 0 || SpaceRx.IsMatch(line);
+        }
+    }
+
+    // (2026-12-25, helper memory) types.json and lexicon.json written entry by entry straight to the file. Made as objects
+    // and then as one text (ConvertTo-Json), one save of 20,000 types made about 760 MB of throwaway memory, every 10
+    // minutes. The tables are the watcher's own: another thread may add to them meanwhile.
+    public static class LogWatchFiles
+    {
+        static object Bare(object v) { return v == null || v is string || v is long ? v : v.GetType().FullName == "System.Management.Automation.PSObject" ? v.ToString() : v; }
+        static void Text(System.IO.TextWriter w, object v)
+        {
+            v = Bare(v); if (v == null) { w.Write("null"); return; }
+            string s = v.ToString(); w.Write('"');
+            foreach (char c in s)
+            {
+                if (c == '"' || c == '\\') { w.Write('\\'); w.Write(c); }
+                else if (c < 32 || c == 127 || c == '\u2028' || c == '\u2029' || char.IsSurrogate(c)) { w.Write("\\u"); w.Write(((int)c).ToString("x4")); }
+                else w.Write(c);
+            }
+            w.Write('"');
+        }
+        static long Num(object v) { return v == null ? 0 : Convert.ToInt64(v is long ? v : Bare(v), System.Globalization.CultureInfo.InvariantCulture); }
+        static void Pair(System.IO.TextWriter w, string name, object v, bool text, bool first)
+        {
+            if (!first) w.Write(','); w.Write('"'); w.Write(name); w.Write("\":");
+            if (text) Text(w, v); else w.Write(Num(v).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        static System.IO.StreamWriter Open(string path) { return new System.IO.StreamWriter(path, false, new System.Text.UTF8Encoding(false), 32768); }
+
+        public static void Types(string path, long now, long overflow, System.Collections.IDictionary counts, System.Collections.IDictionary types, object[] keys)
+        {
+            var order = new List<KeyValuePair<long, string>>(keys.Length);
+            foreach (var k in keys) { var e = k == null ? null : types[k] as System.Collections.IDictionary; if (e != null) order.Add(new KeyValuePair<long, string>(Num(e["count"]), k.ToString())); }
+            order.Sort(delegate(KeyValuePair<long, string> x, KeyValuePair<long, string> y) { int c = y.Key.CompareTo(x.Key); return c != 0 ? c : string.CompareOrdinal(x.Value, y.Value); });
+            using (var w = Open(path))
+            {
+                w.Write('{'); Pair(w, "savedAt", now, false, true); Pair(w, "overflow", overflow, false, false); w.Write(",\"counts\":{");
+                bool first = true; foreach (System.Collections.DictionaryEntry c in counts) { Pair(w, c.Key.ToString(), c.Value, false, first); first = false; }
+                w.Write("},\"types\":["); first = true;
+                foreach (var o in order)
+                {
+                    var e = types[o.Value] as System.Collections.IDictionary; if (e == null) continue;
+                    if (!first) w.Write(','); first = false;
+                    w.Write('{'); Pair(w, "type", o.Value, true, true); Pair(w, "status", e["status"], true, false); Pair(w, "rule", e["rule"], true, false); Pair(w, "count", e["count"], false, false);
+                    Pair(w, "first", e["first"], false, false); Pair(w, "last", e["last"], false, false); Pair(w, "example", e["example"], true, false); w.Write('}');
+                }
+                w.Write("]}");
+            }
+        }
+
+        public static void Terms(string path, long now, object[] terms)
+        {
+            var l = new List<KeyValuePair<long, System.Collections.IDictionary>>(terms.Length);
+            foreach (var t in terms) { var e = t as System.Collections.IDictionary; if (e != null) l.Add(new KeyValuePair<long, System.Collections.IDictionary>(Num(e["count"]), e)); }
+            l.Sort(delegate(KeyValuePair<long, System.Collections.IDictionary> x, KeyValuePair<long, System.Collections.IDictionary> y)
+            {
+                int c = string.Compare(Convert.ToString(x.Value["category"]), Convert.ToString(y.Value["category"]), StringComparison.OrdinalIgnoreCase); if (c != 0) return c;
+                c = y.Key.CompareTo(x.Key); return c != 0 ? c : string.CompareOrdinal(Convert.ToString(x.Value["term"]), Convert.ToString(y.Value["term"]));
+            });
+            var cats = new SortedDictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in l) { string k = Convert.ToString(t.Value["category"]); int[] n; if (!cats.TryGetValue(k, out n)) cats[k] = n = new int[2]; n[0]++; if (!string.IsNullOrEmpty(Convert.ToString(t.Value["meaning"]))) n[1]++; }
+            using (var w = Open(path))
+            {
+                w.Write('{'); Pair(w, "savedAt", now, false, true); w.Write(",\"categories\":{"); bool first = true;
+                foreach (var c in cats) { if (!first) w.Write(','); first = false; Text(w, c.Key); w.Write(":{"); Pair(w, "terms", (long)c.Value[0], false, true); Pair(w, "withMeaning", (long)c.Value[1], false, false); w.Write('}'); }
+                w.Write("},\"terms\":["); first = true;
+                foreach (var t in l)
+                {
+                    var e = t.Value; if (!first) w.Write(','); first = false;
+                    w.Write('{'); Pair(w, "term", e["term"], true, true); Pair(w, "category", e["category"], true, false); Pair(w, "meaning", e["meaning"], true, false); Pair(w, "meaningFrom", e["meaningFrom"], true, false);
+                    Pair(w, "count", e["count"], false, false); Pair(w, "first", e["first"], false, false); Pair(w, "last", e["last"], false, false); w.Write(",\"scripts\":[");
+                    // A term's scripts may be added to meanwhile: their names are copied out first (again, when one was added just then).
+                    var names = new List<string>(); var sc = e["scripts"] as System.Collections.IDictionary;
+                    for (int i = 0; sc != null && i < 3; i++) { try { names.Clear(); foreach (var k in sc.Keys) if (k != null && k.ToString().Length > 0) names.Add(k.ToString()); break; } catch (InvalidOperationException) { names.Clear(); } }
+                    names.Sort(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < names.Count; i++) { if (i > 0) w.Write(','); Text(w, names[i]); }
+                    w.Write("]}");
+                }
+                w.Write("]}");
+            }
         }
     }
 
@@ -314,6 +400,18 @@ function Get-PantheonLogWatchCatalogStatus {
     return $null
 }
 
+function Get-PantheonLogWatchSaved {
+    # The path of types.json or lexicon.json (-Name) to read at a start, or $null. (2026-12-25) When the file is not there
+    # but the finished copy a save left beside it (.tmp) is, that copy is put in its place: a save before 2026-12-25 could
+    # lose the file and leave only the copy. A copy that does not read as a whole file (a save cut short) is left alone.
+    param([string]$Root, [string]$Name)
+    $path = Join-Path $Root $Name; $tmp = "$path.tmp"
+    if (Test-Path -LiteralPath $path) { return $path }
+    if (-not (Test-Path -LiteralPath $tmp)) { return $null }
+    try { if (-not ([IO.File]::ReadAllText($tmp) | ConvertFrom-Json).savedAt) { return $null } } catch { return $null }
+    try { [IO.File]::Move($tmp, $path); return $path } catch { return $tmp }
+}
+
 function New-PantheonLogWatchState {
     # The watcher's state, with the types seen in earlier runs (types.json) and the feed's last number.
     param([string]$Root, [string]$CatalogPath)
@@ -331,19 +429,19 @@ function New-PantheonLogWatchState {
         context = @{ mission = $null; node = $null; missionType = $null; faction = $null; tileset = $null; enemySpec = $null; levels = $null }
         startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     }
-    $tp = Join-Path $Root 'types.json'
-    if (Test-Path -LiteralPath $tp) {
+    $tp = Get-PantheonLogWatchSaved -Root $Root -Name 'types.json'
+    if ($tp) {
         try {
             $j = Get-Content -LiteralPath $tp -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($p in @($j.types)) { $w.types[[string]$p.type] = @{ status = [string]$p.status; rule = [string]$p.rule; count = [long]$p.count; first = [long]$p.first; last = [long]$p.last; example = [string]$p.example; known = $true } }
-        } catch { }
+        } catch { Add-PantheonFault -Step 'Log watcher: its list of lines' -Err $_ }
     }
-    $lp = Join-Path $Root 'lexicon.json'
-    if (Test-Path -LiteralPath $lp) {
+    $lp = Get-PantheonLogWatchSaved -Root $Root -Name 'lexicon.json'
+    if ($lp) {
         try {
             $j = Get-Content -LiteralPath $lp -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($p in @($j.terms)) { $w.lexicon["$($p.category)|$($p.term)"] = @{ term = [string]$p.term; category = [string]$p.category; meaning = [string]$p.meaning; meaningFrom = [string]$p.meaningFrom; count = [long]$p.count; first = [long]$p.first; last = [long]$p.last; scripts = @{} } }
-        } catch { }
+        } catch { Add-PantheonFault -Step 'Log watcher: its list of words' -Err $_ }
     }
     $fp = Join-Path $Root 'feed.jsonl'
     if (Test-Path -LiteralPath $fp) {
@@ -367,6 +465,48 @@ function Add-PantheonLogWatchFeed {
     [IO.File]::AppendAllText($fp, (($e | ConvertTo-Json -Compress -Depth 6) + "`n"), (New-Object Text.UTF8Encoding $false))
 }
 
+function Remove-PantheonLogWatchOldTypes {
+    # (2026-12-25) Makes room in a full table of types: engine lines (noise) go first, the longest unseen first, then the
+    # others the same way, until LogWatchRoomTypes are left. A type that comes again is sorted again by the catalog, so
+    # only its count is lost. Before, a full table took no new type at all, and it is never emptied: on a watcher kept
+    # for two weeks no new kind of line was told for the last 9 days, and 8% of the lines were not counted.
+    # Returns how many types went.
+    param($Watch)
+    $go = $Watch.types.Count - $script:LogWatchRoomTypes
+    if ($go -le 0) { return 0 }
+    # One text a type, sorted as text: noise first ('0'), then by when it was last seen.
+    $order = [string[]]::new($Watch.types.Count); $i = 0
+    foreach ($k in $Watch.types.Keys) {
+        $e = $Watch.types[$k]
+        $order[$i++] = $(if ($e.status -eq 'noise') { '0' } else { '1' }) + ([long]$e.last).ToString('D19') + $k
+    }
+    [Array]::Sort($order, [StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $go; $i++) {
+        $k = $order[$i].Substring(20)
+        $Watch.types.Remove($k)
+        if ($Watch.Contains('catalogOf')) { $Watch['catalogOf'].Remove($k) }
+    }
+    $Watch.dirty = $true
+    return $go
+}
+
+function Remove-PantheonLogWatchOldTerms {
+    # (2026-12-26) Makes room in the words, which had no limit: those with no known meaning go first, the longest unseen
+    # first, then the others the same way. A word that comes again is learnt again. Returns how many went.
+    param($Watch)
+    if ($Watch.lexicon.Count -le $script:LogWatchMaxTerms) { return 0 }
+    $go = $Watch.lexicon.Count - $script:LogWatchRoomTerms
+    $order = [string[]]::new($Watch.lexicon.Count); $i = 0
+    foreach ($k in $Watch.lexicon.Keys) {
+        $e = $Watch.lexicon[$k]
+        $order[$i++] = $(if ($e.meaning) { '1' } else { '0' }) + ([long]$e.last).ToString('D19') + $k
+    }
+    [Array]::Sort($order, [StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $go; $i++) { $Watch.lexicon.Remove($order[$i].Substring(20)) }
+    $Watch.lexiconDirty = $true
+    return $go
+}
+
 function Add-PantheonLogWatchLines {
     # Sorts each line by its type. A type is sorted once, from the first line of it seen (a rule, the catalog, or unknown);
     # a type the live rules only miss is sorted again from each new line until one is read.
@@ -387,6 +527,11 @@ function Add-PantheonLogWatchLines {
     # (2026-12-19, the look waits) The C# steps called here, not through the functions (a call costs more than they do).
     Initialize-PantheonLogWatchNames
     $nt = $script:LogWatchNamesType; $notNames = [string[]]$script:LogWatchNotNames; $inPs = [bool]$script:LogWatchInPs
+    # (2026-12-26, memory) On the owner's PC one call of a function makes about 26 KB of throwaway memory, and three were made
+    # for each line: a line without any of the live reader's words is not asked about, and the words are put away below.
+    $cats = $script:LogWatchTermCats; $patterns = $script:LogWatchTermPatterns; $lexicon = $Watch.lexicon
+    if ($null -eq $script:LogWatchLiveWords) { $script:LogWatchLiveWords = Get-PantheonLiveLineWords }
+    $liveWords = $script:LogWatchLiveWords; $keys = $(if ($inPs -or -not ('Pantheon.LiveKeys' -as [type])) { $null } else { [Pantheon.LiveKeys] })
     foreach ($line in $Lines) {
         if (-not $line -or -not $line.Trim()) { continue }
         # Players' names, learnt from the lines that bring them (a squad joining), before the line is cut to its type.
@@ -400,12 +545,16 @@ function Add-PantheonLogWatchLines {
         $t = $(if ($inPs) { ConvertTo-PantheonLogWatchType -Line $line -Names $all } else { $nt::TypeOf($line, $all, $notNames) })
         $e = $Watch.types[$t]
         if (-not $e) {
-            if ($Watch.types.Count -ge $script:LogWatchMaxTypes) { $Watch.overflow++; continue }
+            if ($Watch.types.Count -ge $script:LogWatchMaxTypes) {
+                $gone = Remove-PantheonLogWatchOldTypes -Watch $Watch
+                $Watch.overflow += $gone   # (types.json's 'overflow': the types let go of, so far)
+                Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'state' -Text "The table of line types was full: $gone of the longest unseen let go of, engine lines first"
+            }
             $e = @{ status = $null; rule = $null; count = [long]0; first = $NowMs; last = $NowMs; example = $null; known = $false }
             $Watch.types[$t] = $e
         }
         if (-not $e.status -or $e.status -eq 'miss' -or $e.status -eq 'unknown') {
-            $rule = Get-PantheonLiveLineRule -Line $line
+            $rule = $(if ($keys -and $keys::First($line, $liveWords) -lt 0) { $null } else { Get-PantheonLiveLineRule -Line $line })
             $cat = $catalogOf[$t]
             if ($null -eq $cat) { $cat = [string](Get-PantheonLogWatchCatalogStatus -Catalog $Watch.catalog -Type $t); $catalogOf[$t] = $cat }
             $old = $e.status
@@ -428,7 +577,18 @@ function Add-PantheonLogWatchLines {
         $Watch.dirty = $true
         if ($e.status -ne 'noise') {
             if ($inPs -or $nt::MayGiveContext($line)) { Update-PantheonLogWatchContext -Watch $Watch -Line $line }
-            Add-PantheonLogWatchTerms -Watch $Watch -Line $line -NowMs $NowMs
+            if ($inPs) { Add-PantheonLogWatchTerms -Watch $Watch -Line $line -NowMs $NowMs }
+            else {
+                # as Add-PantheonLogWatchTerms does (the suite compares the two)
+                $found = $nt::Terms($line, $cats, $patterns)
+                for ($fi = 1; $fi -lt $found.Length; $fi += 2) {
+                    $lk = $found[$fi] + '|' + $found[$fi + 1]; $le = $lexicon[$lk]
+                    if (-not $le) { $le = @{ term = $found[$fi + 1]; category = $found[$fi]; meaning = ''; meaningFrom = ''; count = [long]0; first = $NowMs; last = $NowMs; scripts = @{} }; $lexicon[$lk] = $le }
+                    $le.count++; $le.last = $NowMs
+                    if ($found[0] -and $le.scripts.Count -lt 8) { $le.scripts[$found[0]] = $true }
+                    $Watch.lexiconDirty = $true
+                }
+            }
             $masked = $line; foreach ($n in $Names) { if ($n -and $n.Length -ge 3) { $masked = $masked.Replace($n, '<player>') } }
             if ($masked.Length -gt 400) { $masked = $masked.Substring(0, 400) + '...' }
             $Watch.recent.Enqueue($masked); while ($Watch.recent.Count -gt $script:LogWatchSituationBefore) { [void]$Watch.recent.Dequeue() }
@@ -668,8 +828,9 @@ function Update-PantheonLogWatch {
         foreach ($k in $Watch.window.Keys.Clone()) { $Watch.window[$k] = 0 }
         $Watch.snapshot = Get-PantheonLogWatchSnapshot -Live $Live
     }
-    # Heimdall's events since the last look.
-    foreach ($ev in @($Live.events | Where-Object { [long]$_.id -gt $Watch.lastEventId })) {
+    # Heimdall's events since the last look. (2026-12-26) The list is only gone through when a new one was numbered: it was at
+    # every look, twice a second, also with the game closed.
+    foreach ($ev in $(if (([long]$Live.nextEventId - 1) -gt $Watch.lastEventId) { @($Live.events | Where-Object { [long]$_.id -gt $Watch.lastEventId }) } else { @() })) {
         Add-PantheonLogWatchFeed -Watch $Watch -At ([long]$ev.at) -Kind 'event' -Text ([string]$ev.text) -Data ([ordered]@{ kind = $ev.kind })
         Start-PantheonLogWatchSituation -Watch $Watch -Live $Live -Kind ([string]$ev.kind) -Text ([string]$ev.text) -NowMs $NowMs
         $Watch.lastEventId = [long]$ev.id
@@ -711,32 +872,27 @@ function Update-PantheonLogWatch {
 }
 
 # Makes and writes types.json and lexicon.json from what Save-PantheonLogWatchTypes hands it. It runs either where it
-# is called or in a runspace of its own (its text is given to it), so it uses nothing of this module.
+# is called or in a runspace of its own (its text is given to it), so it uses nothing of this module but its C#.
+# (2026-12-25) Each finished .tmp is put in place in one step, by Windows' replacing move, tried again for a second while
+# another program has a file open. Move-Item -Force deleted the old file first: with the new one held just then (a virus
+# scan, say) the move failed, only the .tmp was left, and nothing told of it.
 $script:LogWatchSaveScript = {
     param($a)
+    $place = {
+        param($from, $to)
+        for ($i = 1; ; $i++) {
+            try { [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($from, $to, $true); return }
+            catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 50 }
+        }
+    }
     try {
-        $enc = New-Object Text.UTF8Encoding $false
-        $t = $a.types
-        $list = @($a.typeKeys | Sort-Object { -$t[$_].count } | ForEach-Object {
-            $e = $t[$_]; if (-not $e) { return }
-            [ordered]@{ type = $_; status = $e.status; rule = $e.rule; count = $e.count; first = $e.first; last = $e.last; example = $e.example } })
-        $doc = [ordered]@{ savedAt = $a.now; overflow = $a.overflow; counts = $a.counts; types = $list }
+        # (2026-12-25, memory) Written entry by entry (Pantheon.LogWatchFiles, above), compact as before.
         $tmp = Join-Path $a.root 'types.json.tmp'
-        # (2026-12-23, memory) -Compress: without it PowerShell 5.1 makes the JSON once and then a second, indented copy
-        # (types.json is ~11 MB on a long-kept watcher: ~45-55 MB of large strings at each save). Read-PantheonLogWatch
-        # and the watcher read either form.
-        [IO.File]::WriteAllText($tmp, ($doc | ConvertTo-Json -Depth 5 -Compress), $enc)
-        Move-Item -LiteralPath $tmp -Destination (Join-Path $a.root 'types.json') -Force
-        $terms = @($a.terms | Sort-Object { $_.category }, { -$_.count } | ForEach-Object {
-            # A term's scripts may be added to while this runs: their names are copied out in one step (again, when
-            # one was added just then).
-            $term = $_; $sc = @()
-            for ($try = 0; $try -lt 3; $try++) { try { $sk = [object[]]::new($term.scripts.Count); $term.scripts.Keys.CopyTo($sk, 0); $sc = @($sk | Where-Object { $_ } | Sort-Object); break } catch { } }
-            [ordered]@{ term = $_.term; category = $_.category; meaning = $_.meaning; meaningFrom = $_.meaningFrom; count = $_.count; first = $_.first; last = $_.last; scripts = $sc } })
-        $cats = [ordered]@{}; foreach ($g in ($terms | Group-Object { $_.category } | Sort-Object Name)) { $cats[$g.Name] = [ordered]@{ terms = $g.Count; withMeaning = @($g.Group | Where-Object { $_.meaning }).Count } }
+        [Pantheon.LogWatchFiles]::Types($tmp, [long]$a.now, [long]$a.overflow, $a.counts, $a.types, [object[]]$a.typeKeys)
+        & $place $tmp (Join-Path $a.root 'types.json')
         $ltmp = Join-Path $a.root 'lexicon.json.tmp'
-        [IO.File]::WriteAllText($ltmp, ([ordered]@{ savedAt = $a.now; categories = $cats; terms = $terms } | ConvertTo-Json -Depth 5 -Compress), $enc)
-        Move-Item -LiteralPath $ltmp -Destination (Join-Path $a.root 'lexicon.json') -Force
+        [Pantheon.LogWatchFiles]::Terms($ltmp, [long]$a.now, [object[]]$a.terms)
+        & $place $ltmp (Join-Path $a.root 'lexicon.json')
     } catch { $a.error = [string]$_.Exception.Message }
     $a.done = $true
 }
@@ -750,6 +906,7 @@ function Complete-PantheonLogWatchSave {
     try { $job.Shell.Dispose() } catch { }
     $Watch['saveError'] = [string]$job.Arg.error
     if (-not $job.Arg.done -and -not $Watch['saveError']) { $Watch['saveError'] = 'the save did not end' }
+    if ($Watch['saveError']) { $Watch.dirty = $true; $Watch.lexiconDirty = $true }   # (2026-12-25) written again at the next save
     $Watch['saveJob'] = $null
 }
 
@@ -774,6 +931,7 @@ function Save-PantheonLogWatchTypes {
     # by one thread while another writes to it), with the lists of their keys and entries copied first; while one save
     # is still under way the next waits for a later look.
     param($Watch, [long]$NowMs, [switch]$Background)
+    Initialize-PantheonLogWatchNames   # the C# that writes the files
     if ($Watch['saveJob']) {
         if (-not $Watch['saveJob'].Handle.IsCompleted) { if ($Background) { return }; [void]$Watch['saveJob'].Handle.AsyncWaitHandle.WaitOne(60000) }
         Complete-PantheonLogWatchSave -Watch $Watch
@@ -783,6 +941,7 @@ function Save-PantheonLogWatchTypes {
             Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'flag' -Text ("The watcher's own files were not written: " + $Watch['saveError']) -Data ([ordered]@{ key = 'save' })
         }
     }
+    [void](Remove-PantheonLogWatchOldTerms -Watch $Watch)
     $typeKeys = [object[]]::new($Watch.types.Count); $Watch.types.Keys.CopyTo($typeKeys, 0)
     $terms = [object[]]::new($Watch.lexicon.Count); $Watch.lexicon.Values.CopyTo($terms, 0)
     $arg = @{ root = $Watch.root; now = $NowMs; overflow = $Watch.overflow; counts = $Watch.counts.Clone(); types = $Watch.types; typeKeys = $typeKeys; terms = $terms; error = ''; done = $false }
@@ -804,7 +963,8 @@ function Save-PantheonLogWatchAtStop {
     # first. $true when the files were written, $false when nothing was new (or there is no watcher).
     param($Watch, [long]$NowMs)
     if (-not $Watch) { return $false }
-    if (-not ($Watch.dirty -or $Watch.lexiconDirty)) { [void](Wait-PantheonLogWatchSave -Watch $Watch -Ms 30000); return $false }
+    if (-not ($Watch.dirty -or $Watch.lexiconDirty)) { [void](Wait-PantheonLogWatchSave -Watch $Watch -Ms 30000) }
+    if (-not ($Watch.dirty -or $Watch.lexiconDirty)) { return $false }   # (a save that failed leaves them to be written now)
     Save-PantheonLogWatchTypes -Watch $Watch -NowMs $NowMs
     return $true
 }
@@ -846,7 +1006,7 @@ function Update-PantheonLogWatchArchive {
                         $in = [IO.File]::OpenRead($old.FullName)
                         try { $out = [IO.File]::Create($old.FullName + '.gz'); try { $gz = New-Object IO.Compression.GZipStream($out, [IO.Compression.CompressionMode]::Compress); try { $in.CopyTo($gz) } finally { $gz.Dispose() } } finally { $out.Dispose() } } finally { $in.Dispose() }
                         Remove-Item -LiteralPath $old.FullName -Force
-                    } catch { }
+                    } catch { Add-PantheonFault -Step 'Log watcher: an old log packed' -Err $_ }
                 }
                 @(Get-ChildItem -LiteralPath $dir -Filter 'EE-*.log.gz' | Sort-Object Name -Descending | Select-Object -Skip $Keep) | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
             }
@@ -859,7 +1019,9 @@ function Update-PantheonLogWatchArchive {
             [void]$fs.Seek($have, 'Begin')
             $out = [IO.File]::Open($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read)
             try {
-                $buf = New-Object byte[] 1048576; $left = $n
+                # (2026-12-26, memory) No larger than what is copied, 64 KB at most: a megabyte was made here every 2 seconds
+                # (300 MB in 10 minutes of play), among the large arrays that only a full collection lets go of.
+                $buf = New-Object byte[] ([int][math]::Min(65536, $n)); $left = $n
                 while ($left -gt 0) { $r = $fs.Read($buf, 0, [int][math]::Min($buf.Length, $left)); if ($r -le 0) { break }; $out.Write($buf, 0, $r); $left -= $r }
             } finally { $out.Dispose() }
         }

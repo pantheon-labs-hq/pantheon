@@ -19,6 +19,7 @@ param(
     [double]$Hours = 16,
     [int]$EverySeconds = 5,
     [int]$Quality = 85,
+    [int]$MaxMB = 1000,      # (2026-12-26) at so many MB of pictures it stops taking them; the log is still followed
     [int]$MarkKey = 0x77,   # F8
     [string]$Log = (Join-Path $env:LOCALAPPDATA 'Warframe\EE.log')
 )
@@ -32,6 +33,7 @@ if (-not ('Pantheon.Vision' -as [type])) {
 if (-not $Out) { $Out = Join-Path $env:LOCALAPPDATA ('Pantheon\trainer\missions-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 $frames = Join-Path $Out 'frames'
 New-Item -ItemType Directory -Force -Path $frames | Out-Null
+$full = $false; $pictureBytes = [long]0; foreach ($f in (New-Object IO.DirectoryInfo $frames).GetFiles()) { $pictureBytes += $f.Length }
 $utf8 = New-Object Text.UTF8Encoding($false)
 function Write-Line([string]$file, $obj) { [IO.File]::AppendAllText((Join-Path $Out $file), ($obj | ConvertTo-Json -Compress -Depth 6) + "`n", $utf8) }
 function Get-NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
@@ -153,6 +155,10 @@ while ((Get-NowMs) -lt $endAt -and -not (Test-Path (Join-Path $Out 'stop.txt')))
         if (($now - $lastShot) -ge $every - 50) { $why = $(if ($bossUp) { 'boss' } else { 'interval' }) }
     }
     if (-not $why) { continue }
+    if ($pictureBytes -ge $MaxMB * 1MB) {
+        if (-not $full) { $full = $true; Write-Line 'warnings.jsonl' @{ at = $now; warning = "full: $MaxMB MB of pictures, no more are taken" }; Write-Host "$(Get-Date -Format HH:mm:ss) full: $MaxMB MB of pictures" }
+        continue
+    }
     if ($inFront -eq [IntPtr]::Zero) {
         if (-not $notInFront) { Write-Line 'frames.jsonl' @{ at = $now; why = $why; skipped = 'no game window (closed or minimised)' }; $notInFront = $true }
         continue
@@ -176,6 +182,7 @@ while ((Get-NowMs) -lt $endAt -and -not (Test-Path (Join-Path $Out 'stop.txt')))
         $count++
         $name = '{0:D5}-{1}.jpg' -f $count, (Get-Date -Format 'HHmmss')
         $bmp.Save((Join-Path $frames $name), $jpeg, $encParams)
+        $pictureBytes += (New-Object IO.FileInfo (Join-Path $frames $name)).Length
         $lastShot = $now
         $o = $(if ($a) { $a.objective } else { $null })
         Write-Line 'frames.jsonl' ([ordered]@{

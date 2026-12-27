@@ -8,11 +8,12 @@
   const eq = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a) + ' is not ' + JSON.stringify(b)); };
   const ok = v => { if (!v) throw new Error('not so'); };
   const ids = list => list.map(i => i.id);
-  const OLD = ['de-check', 'year', 'done', 'next', 'account', 'standing', 'goals', 'last-mission', 'closest-goals', 'states'];
+  const OLD = ['de-check', 'year', 'done', 'next', 'account', 'standing', 'goals', 'last-mission', 'closest-goals'];
 
   T('Home widgets (plan 57): the default starts with what Home showed before, in its order, then the new widgets; the heavier ones start hidden', () => {
     const d = H.fresh();
     eq(ids(d.items).slice(0, OLD.length), OLD);
+    eq(ids(d.items).pop(), 'states');   // (2026-12-26) how Pantheon itself is doing comes last
     ok(d.items.slice(0, OLD.length).every(i => !i.hidden));
     eq(ids(H.hidden(d)), ['spiral', 'lifetime']);
     ok(ids(H.shown(d)).indexOf('cycles') > 0 && ids(H.shown(d)).indexOf('mastery') > 0 && ids(H.shown(d)).indexOf('build-day') > 0);

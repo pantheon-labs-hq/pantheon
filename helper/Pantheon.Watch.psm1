@@ -13,6 +13,7 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) one quick retry on 5xx
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # The engine files the watch runs, in load order. They must keep to the syntax chakra.dll reads (see watch.js).
@@ -51,6 +52,36 @@ function Invoke-PantheonEngine {
     $gNames = @(); $gValues = @()
     if ($Globals) { foreach ($k in $Globals.Keys) { $gNames += [string]$k; $gValues += [string]$Globals[$k] } }
     return [Pantheon.Js]::Run($scripts.ToArray(), $names.ToArray(), [string[]]$gNames, [string[]]$gValues, $MaxMegabytes)
+}
+
+# (2026-12-25) An engine kept open for a reader that calls it many times a minute: Invoke-PantheonEngine starts a new
+# engine and loads its files and tables at every call, which for the vendor reader was most of a reading's time.
+#   $s = New-PantheonEngineSession -AppRoot <app> -Files @('portau') [-MaxMegabytes 64]
+#   Invoke-PantheonEngineSession -Session $s -Globals @{ a = '...' } -Script 'JSON.stringify(...)'
+#   Close-PantheonEngineSession -Session $s
+# What a script leaves in a global variable is still there at the next call. After an error close it and make another.
+function New-PantheonEngineSession {
+    param([string]$AppRoot, [string[]]$Files, [int]$MaxMegabytes = 128)
+    Initialize-PantheonJs
+    foreach ($f in @($Files)) { if ($f -notmatch '^[a-z][a-z0-9-]{1,30}$') { throw "Not an engine file: $f" } }
+    $session = New-Object 'Pantheon.Js+Session' $MaxMegabytes
+    try {
+        [void]$session.Call('var globalThis = this;', 'shim', $null, $null)
+        foreach ($f in @($Files)) { [void]$session.Call([System.IO.File]::ReadAllText((Join-Path $AppRoot "js\engine\$f.js"), $script:Utf8NoBom), "$f.js", $null, $null) }
+    } catch { $session.Dispose(); throw }
+    return $session
+}
+
+function Invoke-PantheonEngineSession {
+    param($Session, [hashtable]$Globals, [string]$Script)
+    $gNames = @(); $gValues = @()
+    if ($Globals) { foreach ($k in $Globals.Keys) { $gNames += [string]$k; $gValues += [string]$Globals[$k] } }
+    return $Session.Call($Script, 'session step', [string[]]$gNames, [string[]]$gValues)
+}
+
+function Close-PantheonEngineSession {
+    param($Session)
+    if ($Session) { try { $Session.Dispose() } catch { } }
 }
 
 function Get-PantheonWatchPath {
@@ -108,7 +139,7 @@ function Update-PantheonWatchList {
     $text = ConvertTo-Json -InputObject $doc -Depth 8 -Compress
     $part = $OutPath + '.part'
     [System.IO.File]::WriteAllText($part, $text, $script:Utf8NoBom)
-    Move-Item -LiteralPath $part -Destination $OutPath -Force
+    Move-PantheonFileOver -From $part -To $OutPath
     return @{ ok = $true; wanted = @($list.wanted).Count; problem = '' }
 }
 
@@ -187,4 +218,4 @@ function Test-PantheonEngineFiles {
     } catch { return $_.Exception.Message }
 }
 
-Export-ModuleMember -Function Initialize-PantheonJs, Invoke-PantheonEngine, Get-PantheonWatchPath, Get-PantheonWatchList, Update-PantheonWatchList, Get-PantheonWatchLines, Test-PantheonEngineFiles, Get-PantheonWatchFound, Read-PantheonWorldSource
+Export-ModuleMember -Function Initialize-PantheonJs, New-PantheonEngineSession, Invoke-PantheonEngineSession, Close-PantheonEngineSession, Invoke-PantheonEngine, Get-PantheonWatchPath, Get-PantheonWatchList, Update-PantheonWatchList, Get-PantheonWatchLines, Test-PantheonEngineFiles, Get-PantheonWatchFound, Read-PantheonWorldSource

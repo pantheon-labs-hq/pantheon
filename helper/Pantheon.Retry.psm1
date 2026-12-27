@@ -18,7 +18,6 @@ $script:RetryWaits = @{
     news   = @(2000, 6000)          # news: a background job
     world  = @(1500)                # the world state: on the helper's thread, so one quick retry only (see -BudgetMs)
 }
-$script:RetryLastTries = 0
 
 function Get-PantheonRetryWaits {
     # The waits (ms) for -Kind, or PANTHEON_RETRY_MS when set (each 0 to 60000). Given down the pipeline: wrap in @().
@@ -66,15 +65,13 @@ function Invoke-PantheonWithRetry {
     # Runs -Action; when it throws an error worth another try (Test-PantheonRetryable), or -RetryIf says so of its answer,
     # waits and runs it again, at most once per wait in -Waits (default Get-PantheonRetryWaits -Kind). -BudgetMs: no
     # further try once that much time has gone (counting the wait), so a read on the helper's thread stays short.
-    # The last error is thrown, or the last answer given back. $script:RetryLastTries says how many tries it took
-    # (Get-PantheonRetryLastTries).
+    # The last error is thrown, or the last answer given back.
     param([scriptblock]$Action, [string]$Kind = 'export', $Waits = $null, [scriptblock]$RetryIf = $null, [long]$BudgetMs = 0)
     $list = @(if ($null -ne $Waits) { $Waits } else { Get-PantheonRetryWaits -Kind $Kind })
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $try = 0
     while ($true) {
         $try++
-        $script:RetryLastTries = $try
         $again = $false; $failure = $null; $answer = $null
         try {
             $answer = & $Action
@@ -94,6 +91,4 @@ function Invoke-PantheonWithRetry {
     }
 }
 
-function Get-PantheonRetryLastTries { return $script:RetryLastTries }
-
-Export-ModuleMember -Function Invoke-PantheonWithRetry, Test-PantheonRetryable, Get-PantheonRetryWaits, Get-PantheonRetryStatus, Get-PantheonRetryLastTries
+Export-ModuleMember -Function Invoke-PantheonWithRetry, Test-PantheonRetryable, Get-PantheonRetryWaits, Get-PantheonRetryStatus

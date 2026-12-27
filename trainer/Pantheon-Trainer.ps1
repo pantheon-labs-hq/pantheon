@@ -14,6 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Trainer.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\helper\Pantheon.PictureData.psm1') -DisableNameChecking   # which readers are proven
 Import-PantheonVision
 $root = Get-PantheonTrainerFolder -Folder $Folder
 # The smoke test clicks through picks and saves: it works on a throwaway copy of the trainer folder (without the
@@ -887,7 +888,7 @@ function Get-NowText($bar) {
 
 
 # ---------- Export (plan 15, phase P1) ----------
-$expireDays = 14; $expireGB = 3
+$expireDays = 3; $expireGB = 0.5   # (2026-12-26) 1 GB before, more than the whole folder may hold now. (2026-12-25) 14 days and 3 GB before. The days count only with proven readers and sure readings
 function Format-Bytes([long]$b) { if ($b -ge 1GB) { '{0:N2} GB' -f ($b / 1GB) } else { '{0:N0} MB' -f ($b / 1MB) } }
 function Update-ExportUi {
     $window.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::Background)
@@ -897,7 +898,7 @@ function Show-ExportTab {
     $states = @(Get-PantheonRecordingStates -Root $root -ExpireDays $expireDays -ExpireGB $expireGB)
     $items = @(foreach ($r in $states) {
         $state = if ($r.FramesDeleted) { 'exported, frames deleted' } elseif ($r.Exported) { 'exported ' + [DateTimeOffset]::FromUnixTimeMilliseconds([long]$r.Exported.at).LocalDateTime.ToString('MM-dd HH:mm') } else { 'not exported' }
-        $exp = if (-not $r.Frames) { '' } elseif ($r.Expired) { 'expires now' } else { 'expires ' + $r.ExpiresAt.ToString('MM-dd') }
+        $exp = if (-not $r.Frames) { '' } elseif ($r.Held) { 'kept for now' } elseif ($r.Expired) { 'expires now' } elseif ($r.Stays) { 'kept as an example' } else { 'expires ' + $r.ExpiresAt.ToString('MM-dd') }
         $e = New-Object PantheonTrainer.AuditEntry; $e.Data = $r
         $e.Label = '{0}  {1,5} frames {2,9}   icons {3,4}/{4,-4} answered   {5,-26} {6}' -f $r.Name, $r.Frames, $(if ($r.Frames) { Format-Bytes $r.Bytes } else { '-' }), $r.IconsAnswered, $r.Icons, $state, $exp
         $e
@@ -910,7 +911,7 @@ function Show-ExportTab {
     $m = if (Test-Path -LiteralPath $mf) { try { [System.IO.File]::ReadAllText($mf) | ConvertFrom-Json } catch { $null } } else { $null }
     $ui.ExportSummary.Text = if ($m) { 'Dataset: {0} recordings, {1:N0} icons ({2:N0} answered), {3:N0} damage numbers ({4:N0} answered), {5} reserve frames - {6}. Frames still on disk: {7}.' -f @($m.recordings).Count, $m.counts.icons, $m.counts.iconsAnswered, $m.counts.numbers, $m.counts.numbersAnswered, $m.counts.reserve, (Format-Bytes ([long]$m.bytes)), (Format-Bytes $onDisk) }
         else { 'Nothing exported yet. Frames on disk: {0} in {1} recordings.' -f (Format-Bytes $onDisk), $states.Count }
-    $ui.ExpiryText.Text = 'Recordings you do not export are exported and their frames deleted automatically {0} days after recording, or sooner (oldest first) when frames on disk pass {1} GB. Nothing you answered is lost either way.' -f $expireDays, $expireGB
+    $ui.ExpiryText.Text = 'Recordings you do not export are exported and their frames deleted automatically (oldest first) when frames on disk pass {1} GB. For their age, {0} days, only those go whose readers are proven and whose readings you have all answered. Nothing you answered is lost either way. Those from before {2} are kept for now.' -f $expireDays, $expireGB, (Get-PantheonPictureHold).ToLocalTime().ToString('yyyy-MM-dd HH:mm')
     $ui.ExportOne.IsEnabled = -not $script:session; $ui.ExportFree.IsEnabled = -not $script:session; $ui.ExportAllFree.IsEnabled = -not $script:session
 }
 function Show-ExportProof {
@@ -977,7 +978,7 @@ function Invoke-Expiry {
     # On opening (never while recording): recordings past their time are exported, then their frames deleted - in the
     # background, so the window opens at once; Start recording waits until it is done.
     $ui.StartStop.IsEnabled = $false
-    Start-Background 'expiry' 'param($r, $d, $g) @(Invoke-PantheonExpiry -Root $r -ExpireDays $d -ExpireGB $g)' @($root, $expireDays, $expireGB) {
+    Start-Background 'expiry' 'param($r, $d, $g, $c, $p) @(Invoke-PantheonExpiry -Root $r -ExpireDays $d -ExpireGB $g); Import-Module $c, $p -DisableNameChecking; [void](Clear-PantheonReadPictures -Root $r); [void](Limit-PantheonTrainerData -Root $r)' @($root, $expireDays, $expireGB, (Join-Path $PSScriptRoot 'Pantheon.TrainerClean.psm1'), (Join-Path $PSScriptRoot '..\helper\Pantheon.PictureData.psm1')) {
         param($done, $err)
         if (-not $script:session) { $ui.StartStop.IsEnabled = $true }
         if ($err) { $ui.ExportText.Text = 'Expiry problem: ' + $err; return }
@@ -2371,6 +2372,7 @@ $auditTimer.add_Tick({
 })
 $ui.AuditFind.add_Click({
     if ($script:session -or -not $script:auditDir -or $auditTimer.IsEnabled -or $textTimer.IsEnabled) { return }
+    if (-not @(Get-ChildItem -LiteralPath (Join-Path $script:auditDir 'frames') -Filter *.png -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^\d{13}$' }).Count) { Show-TrainerMessage 'This recording has no frames left to read (they were deleted), so its numbers stay as they are.'; return }
     if (@($script:auditSamples | Where-Object { $_.Type -ne 'text' }).Count) {
         $answer = Show-TrainerQuestion 'Find the numbers in this recording again? The pictures and readings are made afresh; answers you gave stay saved but may no longer match the boxes.'
         if ($answer -ne 'Yes') { return }
@@ -2848,7 +2850,9 @@ $ui.SnapDone.add_Click({
     $blank = @($ui.SnapFields.ItemsSource | Where-Object { $_.Kind -notin 'Not text', 'Icon or graphic' -and -not ([string]$_.Says).Trim() })
     if ($blank.Count) { $ui.SnapSaved.Foreground = $gold; $ui.SnapSaved.Text = 'Field {0} has no text: say what it says, or mark it Not text or Icon or graphic.' -f $blank[0].Index; $ui.SnapFields.SelectedItem = $blank[0]; $ui.SnapFields.ScrollIntoView($blank[0]); return }
     $id = $script:snapId
-    $slim = [bool]$ui.SnapSlim.IsChecked
+    # (A picture on hold, or one the menu reader is still learned from, keeps its full size here; the button that asks
+    # first can still drop it.)
+    $slim = [bool]$ui.SnapSlim.IsChecked -and (Test-PantheonPictureProven -Kind 'snapshot') -and -not (Test-PantheonPictureHeld -Path (Get-PantheonSnapshot -Root $root -Id $id).Image)
     [void](Save-SnapCurrent -Done)
     $m = Measure-PantheonSnapshot (Get-PantheonSnapshot -Root $root -Id $id)
     $freed = 0L; if ($slim) { try { $freed = Convert-PantheonSnapshotToCheck -Root $root -Id $id } catch { $freed = 0L }; $script:rootBytes = Get-PantheonTrainerSize -Folder $root; Show-Folder }
@@ -3355,6 +3359,9 @@ if ($SelfTest) {
             $tm.add_Tick({ if ((& $Done) -or [Environment]::TickCount - $t0 -gt $Ms) { $tm.Stop(); $frame.Continue = $false } }.GetNewClosure())
             $tm.Start(); [Windows.Threading.Dispatcher]::PushFrame($frame)
         }
+        # (2026-12-26) The progress lines below were added for ever (13 MB): past 1 MB the file starts afresh.
+        $plogOld = New-Object IO.FileInfo (Join-Path ([System.IO.Path]::GetTempPath()) 'pantheon-smoke-progress.log')
+        if ($plogOld.Exists -and $plogOld.Length -gt 1MB) { try { $plogOld.Delete() } catch { } }
         function Invoke-SmokeAct([string]$name, [scriptblock]$sb) {
             $before = $Error.Count; $sw = [Diagnostics.Stopwatch]::StartNew()
             # A progress line per step (start, then time and memory), written at once: a slow or growing step shows while it runs.

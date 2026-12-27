@@ -88,4 +88,12 @@
       X.planetName('KUVA FORTRESS') === 'Kuva Fortress' && X.planetName('DARK REFRACTORY, DEIMOS') === 'Dark Refractory, Deimos' && X.planetName('H\u00D6LLVANIA') === 'H\u00F6llvania' &&
       X.planetName('Kuva Fortress') === 'Kuva Fortress' && X.planetName('Io') === 'Io' && X.planetName('') === '' && X.planetName(undefined) === undefined && X.planetName(null) === null;
   });
+  // (2026-12-25) Your kills and downs.
+  T('explore: kills and downs come only from missions where they are known, and the kills per hour from those alone', () => {
+    const X = PantheonExplore, HOUR = 3600000, ms = ['a', 'b', 'c'].map(id => ({ id, startedAt: 1, durationMs: HOUR, missionType: 'MT_TEST' }));
+    const fight = { a: { kills: 100, killsAbout: true, downs: 1 }, b: { kills: 300, downs: 2, downsAtLeast: true }, c: { kills: null, downs: null } };
+    const r = X.explore(ms, { groupBy: 'type', sortBy: 'killsPerHour' }, { fightOf: m => fight[m.id] }, 2).rows[0], none = X.explore(ms, { groupBy: 'type' }, {}, 2).rows[0];
+    return r.count === 3 && r.kills === 400 && r.killMissions === 2 && r.killsPerHour === 200 && r.killsAbout && r.downs === 3 && r.downMissions === 2 && r.downsAtLeast && none.kills === null && none.killsPerHour === null && none.downs === null &&
+      X.cleanSpec({ sortBy: 'downs' }).sortBy === 'downs';
+  });
 })(window.PantheonTest);

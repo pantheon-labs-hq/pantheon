@@ -59,6 +59,8 @@
     if (!old && o.in.length >= LIST_MAX) return { r: o, status: 'full' };
     const item = { id: req.from, card: req.card, name: req.card.name || '', note: req.note || '', t: req.t, at: now, env: req.id };
     if (req.check) item.check = { id: req.check.id, commit: req.check.commit, tries: 0 };   // (piece 5)
+    if (req.glyph) item.glyph = req.glyph;   // their profile picture (engine/social-profile.js)
+    if (req.filtered) item.filtered = true;   // from a key the relay's moderators limited: the page lists it apart
     if (/^[0-9a-f]{64}$/.test(req.rh || '')) item.rh = req.rh;   // (moderation) the relay's hash of it, for a report
     o.in = o.in.filter(x => x.id !== req.from).concat([item]);
     return { r: o, status: old ? 'again' : 'new' };
@@ -69,7 +71,7 @@
   const findOut = (r, id) => lists(r).out.find(x => x.id === id) || null;
 
   // What a request carries: my card (its own proof) and the note.
-  const reqData = (card, note, check) => { const d = { card }; const n = cleanNote(note); if (n) d.note = n; if (check) d.check = { id: check.id, commit: check.commit }; return d; };
+  const reqData = (card, note, check, glyph) => { const d = { card }; if (glyph) d.glyph = glyph; const n = cleanNote(note); if (n) d.note = n; if (check) d.check = { id: check.id, commit: check.commit }; return d; };
 
   // ---- (piece 5) the whispered name check ----
   // The player proving a name makes a random 6-digit code and sends only its commitment, SHA-256(code || check id); they
@@ -128,7 +130,7 @@
     if (!v.ok) return { ok: false, error: 'the card in the request does not check (' + v.error + ')' };
     if (card.id !== from) return { ok: false, error: 'the card in the request is someone else\'s' };
     if (card.box !== b64(env.fbox)) return { ok: false, error: 'the request was sealed with a box key not in its card' };
-    return { ok: true, kind: 'req', from, card, note: cleanNote(c.data.note), check: c.data.check || null, id: b64(env.id), t: env.t };
+    return { ok: true, kind: 'req', from, card, note: cleanNote(c.data.note), check: c.data.check || null, glyph: String(c.data.glyph || ''), id: b64(env.id), t: env.t };
   }
 
   const api = { CONDUCT, conductAgreed, REQ_MS, AGAIN_MS, NOTE_MAX, cleanNote, lists, expire, addOut, addIn, dropIn, dropOut, findIn, findOut, reqData, openRequest,

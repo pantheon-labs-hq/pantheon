@@ -26,6 +26,7 @@
       "marketOrder": "warframe.market's order types (its API's order_type), from its public API's documented values, not yet checked against a live answer",
       "marketPlatform": "warframe.market's platforms (its API's platform values and Platform header), as above; mobile is not certain",
       "marketStatus": "warframe.market's player status (its API's user.status), as above",
+      "_credits": "Höllars (Höllvania) and Bits (the Fornax Alliance) are Credits by a place's own name: one balance (DE's Update 38 and 45 notes; the owner confirmed it 2026-12-24); Chips are their own currency",
       "_currencyWord": "a currency marked spelledAsCode (standing, credits) is written as its code wherever a shop table, the game's log or a file wrote it (\"Standing\", \"Credits\"); every other currency keeps the name its source wrote (PantheonVocab.currencyWord, ConvertTo-PantheonCurrencyWord, tools/data/update_vendor_table.py)",
       "valence": "DE's InnateDamage mods (the seven elements a Kuva, Tenet or Coda weapon can carry) [V]; the account file's short forms (Rad, Freeze, Elec, Mag) as AlecaFrame's file writes them [V]"
     },
@@ -99,6 +100,15 @@
       { "code": "MT_VAULTS", "name": "Netracells", "mark": "", "pic": null, "aliases": ["Vaults"] },
       { "code": "MT_VOID_CASCADE", "name": "Void Cascade", "mark": "", "pic": null, "endless": true, "aliases": [] },
       { "code": "MT_INTERCEPTION", "name": "Interception", "mark": "", "pic": null, "endless": true, "note": "a guess kept in case; the game's code is MT_TERRITORY", "aliases": [] },
+      { "code": "MT_RACKET", "name": "Racket", "mark": "", "pic": null, "endless": true, "aliases": [] },
+      { "code": "MT_MAYHEM", "name": "Mayhem", "mark": "", "pic": null, "endless": true, "aliases": [] },
+      { "code": "MT_HIGHWAY", "name": "Ringway", "mark": "", "pic": null, "aliases": [] },
+      { "code": "MT_NIGHT_WALK", "name": "Nightwalk", "mark": "", "pic": null, "aliases": [] },
+      { "code": "MT_DESCENT", "name": "The Descendia", "mark": "", "pic": null, "aliases": [] },
+      { "code": "MT_ASCENSION", "name": "Ascension", "mark": "", "pic": null, "aliases": [] },
+      { "code": "MT_RAILJACK", "name": "Railjack", "mark": "", "pic": null, "aliases": [] },
+      { "code": "MT_ANY", "name": "", "mark": "", "pic": null, "aliases": [] },
+      { "code": "MT_GENERIC", "name": "", "mark": "", "pic": null, "aliases": [] },
       { "code": "MT_DEFAULT", "name": "", "mark": "", "pic": null, "aliases": [] }
     ],
     "faction": [
@@ -114,6 +124,9 @@
       { "code": "FC_TENNO", "name": "Tenno", "mark": "", "pic": null, "emblem": null, "aliases": ["tenno"] },
       { "code": "Kuva", "name": "Kuva Grineer", "mark": "K", "pic": null, "emblem": "Kuva", "game": false, "note": "no world-state code of its own (FC_GRINEER); an emblem the wiki's enemy table names", "aliases": ["kuva", "kuva grineer"] },
       { "code": "Amalgam", "name": "Amalgam", "mark": "A", "pic": null, "emblem": "Amalgam", "game": false, "note": "an emblem the wiki's enemy table names", "aliases": ["amalgam"] },
+      { "code": "FC_TAU_SENTIENT", "name": "Tau Sentient", "mark": "TS", "pic": null, "emblem": null, "aliases": [] },
+      { "code": "FC_DAZANNAH", "name": "Sump Dazannah", "mark": "SD", "pic": null, "emblem": null, "aliases": [] },
+      { "code": "FC_DUVIRI", "name": "Duviri", "mark": "Du", "pic": null, "emblem": null, "aliases": [] },
       { "code": "Deimos", "name": "Deimos Infested", "mark": "Di", "pic": null, "emblem": "Deimos", "game": false, "note": "an emblem the wiki's enemy table names", "aliases": ["deimos"] }
     ],
     "syndicate": [
@@ -141,7 +154,7 @@
       { "code": "NightcapJournalSyndicate", "name": "Nightcap", "mark": "Nc", "pic": "syndicates/NightcapJournalSyndicate.png", "aliases": [] }
     ],
     "currency": [
-      { "code": "credits", "name": "Credits", "mark": "cr", "pic": null, "spelledAsCode": true, "held": "RegularCredits", "aliases": ["cur:RegularCredits", "RegularCredits"] },
+      { "code": "credits", "name": "Credits", "mark": "cr", "pic": null, "spelledAsCode": true, "held": "RegularCredits", "aliases": ["cur:RegularCredits", "RegularCredits", "Höllars", "Hollars", "Bits"] },
       { "code": "platinum", "name": "Platinum", "mark": "p", "pic": null, "held": "PremiumCredits", "aliases": ["cur:PremiumCredits", "PremiumCredits", "cur:PremiumCreditsFree", "PremiumCreditsFree", "plat"] },
       { "code": "endo", "name": "Endo", "mark": "", "pic": null, "held": "FusionPoints", "aliases": ["cur:FusionPoints", "FusionPoints"] },
       { "code": "standing", "name": "Standing", "mark": "", "pic": null, "spelledAsCode": true, "held": null, "aliases": [] },

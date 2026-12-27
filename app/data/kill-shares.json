@@ -1,0 +1,30 @@
+{
+  "_about": "How many of each enemy type made in a mission the game counted as the player's kills: [made, counted]. The live kill counter leaves out the rest (enemies that die by themselves: expired ghouls, drills). Types are the last part of the game's name without Agent or Avatar. Only counts are kept here.",
+  "_source": "2026-12-24: two solo missions (a Zariman Exterminate and a Mars Disruption), the types the game's log said it made against the growth of the player's own profile between the reading before them and the one after. The same evening five more: a Survival, a Mobile Defense and a Defense, and the two Railjack missions of Pontis Tower (JS2M types, by the log's name). A Crossfire is left out (the other faction kills some), and types cut short by a mission's end. 2026-12-26: from three solo missions (Perita, Pluto, Hollvania) only what is made but is hardly ever a kill: riderless horses, dropships, cars, drones. Each PC adds what it learns itself (Pantheon.KillCheck.psm1).",
+  "alias": { "FortressGrineerFemale": "FortressFemaleGrineer", "MinigunBombard": "HeavyFemaleGrineer", "MeleeRunner": "Runner", "MeleeAncient": "Ancient", "MeleeCrawler": "Crawler",
+    "LightningCrawler": "Lightning", "GrenadeCrawler": "Grenade", "SecurityCamera": "SecurityCameraNarrow", "GrineerFemale": "FemaleGrineer", "OrokinMinigunBombard": "OrokinHeavyFemale",
+    "PNWNarmerMinigunBombard": "PNWNarmerHeavyFemaleGrineer", "PNWNarmerGrineerFemale": "PNWNarmerFemaleGrineer", "PNWNarmerJetpackMarine": "NarmerJetpackMarine", "PNWNarmerBlowtorchSawman": "NarmerBlowtorchSawman",
+    "LasrianLancer1999": "LasrianRifleLancer1999", "LasrianSedan": "LasrianSedanDrophip", "HMTauDaxHeavyArchgun": "HMTauDaxHeavyArch" },
+  "never": ["SentientAmalgamArtifactA", "SentientAmalgamArtifactB", "SentientAmalgamArtifactC", "SentientAmalgamArtifactD", "GenericDisarmed", "ZanukaPet", "BryskoHound", "HoundPickupGuide", "DaxHorse", "HMTauDaxMountedKnockbackHorse", "HMTauDaxMountedBomberHorse", "SiriusOrion", "InfestedMaggot1999"],
+  "types": {
+    "FortressRifleLancer": [51, 51], "FortressEliteRifleLancer": [48, 47], "FortressBladeSawman": [26, 23], "FortressShieldLancer": [10, 10],
+    "FortressMacheteWoman": [9, 9], "FortressJetpackMarine": [4, 4], "GrnAntiWarframe": [3, 3], "DuviriRifle": [2, 2], "DuviriMelee": [2, 2],
+    "FortressFemaleGrineer": [2, 2], "FortressIncendiaryBombard": [1, 1], "FortressEviseratorLancer": [1, 1], "RogueAcolyte": [1, 0],
+    "RifleLancer": [87, 87], "ShotgunLancer": [35, 34], "BladeSawman": [32, 31], "MacheteWoman": [23, 22], "GhoulExpired": [23, 5],
+    "GhoulDrill": [10, 7], "HeavyFemaleGrineer": [8, 7], "RocketBombard": [6, 6], "JetpackMarine": [5, 5], "EliteRifleLancer": [4, 4],
+    "EvisceratorLancer": [1, 1], "GhoulSawman": [1, 1], "GhoulDevourer": [1, 0], "DisruptionCharger": [2, 2], "DisruptionMinigunBombard": [2, 2],
+    "DemoDevourer": [2, 2], "DemoExpired": [2, 2],
+    "Quadruped": [290, 262], "Runner": [139, 130], "Ancient": [31, 29], "HealingAncient": [40, 38], "LeapingRunner": [71, 67], "NaniteCloudBiped": [25, 23],
+    "PoisonDrone": [47, 45], "SlowBombBiped": [26, 26], "SuicideRunner": [59, 40], "ToxicAncient": [35, 33],
+    "Crawler": [12, 12], "NoxiousCrawler": [10, 10], "Lightning": [9, 8], "Grenade": [8, 7], "GraspingCrawler": [8, 6], "SecurityCameraNarrow": [15, 12],
+    "PNWNarmerBladeSawman": [45, 44], "PNWNarmerEliteRifleLancer": [53, 52], "PNWNarmerRifleLancer": [93, 91], "PNWNarmerShotgunLancer": [15, 14],
+    "PNWNarmerMacheteWoman": [12, 12], "PNWNarmerHeavyFemaleGrineer": [10, 10], "PNWNarmerFemaleGrineer": [4, 4], "PNWNarmerGrineerMarinePistol": [6, 5],
+    "PNWNarmerPistonSawman": [3, 3], "PNWNarmerRocketBombard": [1, 1], "PNWNarmerShieldLancer": [6, 6], "PNWNarmerForestDrone": [2, 1],
+    "NarmerJetpackMarine": [17, 15], "NarmerBlowtorchSawman": [4, 3], "SentientBrachiolyst": [13, 13], "SentientOrtholyst": [2, 2], "SentientSymbilyst": [2, 2],
+    "JS2MAshGroundBossMinionRollerball": [96, 67], "JS2MAshGroundBossMinionRiotMoa": [124, 104], "JS2MInfestedSpaceBaseDrone": [14, 0], "JS2MCorpusSpaceFodder": [11, 0],
+    "JS2MGrineerSpaceScout": [9, 0], "JS2MAshBossBladestormClone": [12, 3], "JS2MCorpusSpaceSpider": [7, 0], "JS2MInfestedSpaceBomberDrone": [6, 0],
+    "JS2MGarudaGroundGrabber": [28, 28], "JS2MTetherTurret": [5, 5],
+    "DaxUnmannedHorseSpawn": [14, 0], "HMTauDaxMountedKnockbackUnmannedHorseSpawn": [1, 0], "HMTauDaxMountedBomberHorseUnmannedSpawn": [1, 0],
+    "HMTauDropship": [6, 3], "LasrianSedanDrophip": [3, 1], "LasrianDrone": [2, 0], "InfestedVolatileRunner1999": [2, 0], "RiotBipedPrevention": [2, 0]
+  }
+}

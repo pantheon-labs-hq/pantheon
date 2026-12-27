@@ -101,6 +101,12 @@
     const n = String(name || '').trim().toLowerCase();
     return !!n && (Array.isArray(keep) ? keep : []).some(k => String(k || '').trim().toLowerCase() === n);
   }
+  // (2026-12-25) Whether the keep list covers a thing that could be traded away: its own name, or, for a Prime part, the
+  // name it begins with ("Nikana Prime" or "Nikana" keeps "Nikana Prime Hilt"), as Seshat's Selling tab reads the list.
+  function keepCovers(name, keep) {
+    const n = String(name || '').trim().toLowerCase(), part = /\bprime\b/.test(n);
+    return !!n && (Array.isArray(keep) ? keep : []).some(k => { const w = String(k || '').trim().toLowerCase(); return !!w && (n === w || (part && n.startsWith(w + ' '))); });
+  }
   // The keep list tidied: plain names, no doubles, at most 300.
   function keepList(list) {
     const out = [], seen = new Set();
@@ -166,7 +172,7 @@
     if (c.sell) why.push('it is on your list to sell');
     return why.length ? 'Before you add a Forma to ' + name + ': ' + why.join('; ') + '. A Forma on it is lost with it.' : '';
   }
-  const api = { STEPS, step, subsumeCheck, modsInUse, sellCheck, keepHit, keepList, useUpCheck, sellAdvice, formaCheck, subsumeWanted, subsumeFor };
+  const api = { STEPS, step, subsumeCheck, modsInUse, sellCheck, keepHit, keepCovers, keepList, useUpCheck, sellAdvice, formaCheck, subsumeWanted, subsumeFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGuard = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -26,6 +26,7 @@
 # Reads and writes only under the two folders above. Sends nothing.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # Get-PantheonAccounts, Read/Write-PantheonJsonFile
 
 $script:StoreUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -220,8 +221,7 @@ function Invoke-PantheonAccountStoreMigration {
                 foreach ($l in [IO.File]::ReadAllLines($old, $script:StoreUtf8)) { if ($l.Trim()) { $lines.Add($l) } }
                 foreach ($l in [IO.File]::ReadAllLines($new, $script:StoreUtf8)) { if ($l.Trim()) { $lines.Add($l) } }
                 [IO.File]::WriteAllText($new + '.part', (($lines -join [Environment]::NewLine) + [Environment]::NewLine), $script:StoreUtf8)
-                Remove-Item -LiteralPath $new -Force
-                Move-Item -LiteralPath ($new + '.part') -Destination $new
+                Move-PantheonFileOver -From ($new + '.part') -To $new
                 Remove-Item -LiteralPath $old -Force
             } else {
                 # goals.json, benches.json (or a line file the account has none of): the account's own wins when it has

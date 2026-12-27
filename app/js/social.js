@@ -42,7 +42,7 @@ function socialLoad(force) {
       social.ring = social.vault && social.supported ? await X.keyring(social.vault) : null;
       social.code = social.vault ? PantheonSocialCodes.friendCode(await X.fingerprint(social.vault.dl.id)) : '';
       social.state = 'ready';
-      if (social.ring && typeof socialReadStore === 'function') { try { const r = await socialReadStore(); if (r.friends.length) friendView.message = 'New from ' + r.friends.join(', ') + '.'; } catch (e) { } }
+      if (social.ring && typeof socialReadStore === 'function') { try { const words = socialReadWords(await socialReadStore()); if (words) friendView.message = words; } catch (e) { } }
     } catch (e) {
       social.state = 'error';
       social.message = e && e.locked ? e.message : 'Could not read your Pantheon identity: ' + ((e && e.message) || e);
@@ -321,7 +321,10 @@ async function socialPrepareScopes() {
   await socialSaveMe();
   return { rotated };
 }
-async function socialAfterRemove() { await socialPrepareScopes(); }
+async function socialAfterRemove() {
+  await socialPrepareScopes();
+  if (typeof relayAccessSync === 'function') { try { await relayAccessSync(); } catch (e) { /* the next mail check */ } }
+}
 
 // A share file. who: 'all', or a list of friend ids. o: { inventory, name, game, stats }. Returns { text, envs,
 // readers, picks, skipped: [labels too large] }.
@@ -371,7 +374,7 @@ async function socialMakeOpenBundle(o) {
 // into a plan 50 file and kept by the helper (signed by their key), so every view of the Friends page works as before.
 // Returns { read, friends: [names] }.
 async function socialReadStore() {
-  if (!social.ring) return { read: 0, friends: [] };
+  if (!social.ring) return { read: 0, friends: [], refused: [] };
   const X = PantheonSocialCrypto, now = Date.now(), list = (await api('/api/social/store')).envelopes || [];
   const seenDoc = await api('/api/social/seen'), seen = new Set(Array.isArray(seenDoc.ids) ? seenDoc.ids : []);
   const byFolder = {};
@@ -380,7 +383,8 @@ async function socialReadStore() {
   const got = [];
   for (const m of list) if (byFolder[m.sender] && !seen.has(m.id)) { try { got.push({ m, json: await api('/api/social/envelope?id=' + m.id) }); } catch (e) { } }
   const order = { seal: 0, open: 1, scope: 2 };
-  got.sort((a, b) => (order[a.json.cls] || 0) - (order[b.json.cls] || 0));
+  // Oldest first within a class (the store lists the newest first), so the last word of a friend is the one kept.
+  got.sort((a, b) => (order[a.json.cls] || 0) - (order[b.json.cls] || 0) || (Number(a.json.t) || 0) - (Number(b.json.t) || 0));
   const parts = {}, stats = {}, drop = [];
   let read = 0, vaultChanged = false, contactsChanged = false;
   for (const g of got) {
@@ -413,7 +417,7 @@ async function socialReadStore() {
     }
   }
   if (vaultChanged) await socialSaveVault();
-  const names = [];
+  const names = [], refused = [];   // refused: a friend's joined file this PC would not keep, and why
   let kept = null;   // the friend files already kept: a joined file the same as the one kept is not imported again
   for (const from of new Set(Object.keys(parts).concat(Object.keys(stats)))) {
     const ps = parts[from] || [], c = PantheonContacts.find(social.contacts, from);
@@ -430,14 +434,22 @@ async function socialReadStore() {
     const answer = await fetch('/api/friends/import?signedBy=' + (await socialSenderFolder(from)), { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
     const res = await answer.json().catch(() => ({}));
     if (answer.ok && res.ok && res.friend && c && c.linked !== res.friend.id) { social.contacts = PantheonContacts.link(social.contacts, from, res.friend.id); contactsChanged = true; }
-    if (c) names.push(c.name || 'a friend');
+    if (answer.ok && res.ok) { if (c) names.push(c.name || 'a friend'); }
+    else refused.push({ name: (c && c.name) || 'a friend', error: String(res.error || 'it was not taken') });
   }
   if (contactsChanged) await socialSaveContacts();
   if (drop.length) { try { await socialPost('/api/social/drop', { ids: [...new Set(drop)] }); } catch (e) { } }
   const ids = [...seen].slice(-5000);
   await socialPost('/api/social/seen', { ids });
   if (names.length) friendView.list = null;
-  return { read, friends: names };
+  return { read, friends: names, refused };
+}
+
+// What a read of the store brought, in words for the Friends page; '' when there is nothing to say.
+function socialReadWords(r) {
+  const friends = (r && r.friends) || [], refused = (r && r.refused) || [];
+  return [friends.length ? 'New from ' + friends.join(', ') + '.' : '']
+    .concat(refused.map(x => 'What ' + x.name + ' shared could not be kept: ' + x.error)).filter(Boolean).join(' ');
 }
 
 // "Open once without adding": a share file for anyone, from someone not a friend: shown, not kept.

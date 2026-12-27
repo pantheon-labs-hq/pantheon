@@ -10,6 +10,7 @@
 #     newest table (the player's own, when one was built on this PC and passed its checks; else the shipped one).
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:ShopUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:WareKeys = @('name', 'cost', 'currency', 'extra', 'rank', 'rankTitle', 'mr', 'vendor', 'group', 'blueprint', 'types', 'allTypes', 'product', 'rotation', 'rotIndex', 'rotMatch', 'lastSeen', 'alsoAt', 'file', 'trade', 'cat', 'terms')
@@ -182,8 +183,7 @@ function Write-PantheonShopJson {
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText($Path + '.part', $serializer.Serialize($Data), $script:ShopUtf8)
-    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
-    Move-Item -LiteralPath ($Path + '.part') -Destination $Path
+    Move-PantheonFileOver -From ($Path + '.part') -To $Path
 }
 
 function Invoke-PantheonShopBuild {

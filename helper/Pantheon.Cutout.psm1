@@ -1,20 +1,22 @@
 # Pantheon picture cut-out (cosmetic looks, step 5; Windows PowerShell 5.1).
 #
-# What it does: takes the background out of a picture of a Warframe (or any picture), on this PC, with U^2-Net's
-# small model run by ONNX Runtime (helper\PantheonCutout.cs; the files and their licences: helper\onnx\LICENSES.txt).
+# What it does: takes the background out of a picture of a Warframe (or any picture), on this PC, with BiRefNet's
+# light model run by ONNX Runtime (helper\PantheonCutout.cs; the files and their licences: helper\onnx\LICENSES.txt).
 # What it sends: nothing. The runtime has no network code, and its diagnostic events are switched off in this process
 # before it starts (PantheonCutout.cs says how; a suite check proves it, and that no TCP connection is opened).
 # What it keeps: only the picture the caller asks it to write. A picture it can't cut out is never lost: the caller
 # keeps the plain picture.
-# Cost: about 0.3-0.5 s of one background thread at below-normal priority per picture (2 of ORT's threads), and
-# about 40 MB while the model is open; Close-PantheonCutoutIfIdle frees the model a minute after the last picture.
+# Cost (2026-12-25, measured on Linux, and on a quiet Windows PC with an i7-12700K: 12 s the first, 10 s the next, 1.2 GB at the peak): about 12 s of two threads in the background and
+# about 2 GB of memory while it runs, about 0.4 GB while the model stays open; Close-PantheonCutoutIfIdle frees the
+# model 20 seconds after the last picture. It isn't started when the PC has less than 2.5 GB free.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Add-Type -AssemblyName System.Drawing
 
 $script:CutFailed = $null
 $script:CutLastUse = [long]0
-$script:CutIdleMs = [long]60000
+$script:CutIdleMs = [long]20000
 
 function Get-PantheonCutoutFolder { return (Join-Path $PSScriptRoot 'onnx') }
 
@@ -25,7 +27,7 @@ function Import-PantheonCutout {
     if ($null -ne $script:CutFailed) { return $false }
     $dir = Get-PantheonCutoutFolder
     $dll = Join-Path $dir 'onnxruntime.dll'
-    $model = Join-Path $dir 'u2netp.onnx'
+    $model = Join-Path $dir 'birefnet-lite.onnx'
     try {
         if (-not (Test-Path -LiteralPath $dll -PathType Leaf) -or -not (Test-Path -LiteralPath $model -PathType Leaf)) { throw 'the cut-out''s files are missing from helper\onnx' }
         if (-not [Environment]::Is64BitProcess) { throw 'the cut-out needs 64-bit PowerShell' }
@@ -79,10 +81,13 @@ function Invoke-PantheonCutout {
 }
 
 function Close-PantheonCutoutIfIdle {
-    # Frees the model a minute after the last picture (the runtime stays loaded: about 30 MB). $true when it did.
+    # Frees the model 20 seconds after the last picture (the runtime stays loaded: about 30 MB). $true when it did. Never
+    # while a cut-out runs: freeing waits for it, and this is called on the helper's own thread. Also lets go a picture
+    # that was taken and then neither kept nor thrown away.
     param([long]$NowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
-    if (-not (('Pantheon.Cutout' -as [type]) -and [Pantheon.Cutout]::SessionOpen)) { return $false }
-    if ($NowMs - $script:CutLastUse -lt $script:CutIdleMs) { return $false }
+    if ($script:LookShot -and $NowMs - $script:LookShot.at -gt $script:LookShotMs) { Clear-PantheonLookShot }
+    if (-not (('Pantheon.Cutout' -as [type]) -and [Pantheon.Cutout]::SessionOpen) -or [Pantheon.Cutout]::Busy) { return $false }
+    if ($NowMs - [Math]::Max($script:CutLastUse, [Pantheon.Cutout]::LastEndMs) -lt $script:CutIdleMs) { return $false }
     [Pantheon.Cutout]::CloseSession()
     return $true
 }
@@ -91,12 +96,17 @@ function Close-PantheonCutoutIfIdle {
 # Kept in <data>\accounts\<key>\looks\<first 20 hex of the item path's SHA-256>-<config>.png, on this PC only. A picture
 # holds whatever the game window showed, cropped to its middle (where the Arsenal shows the item); it leaves the PC only
 # in a Friends share with its own tick, off by default.
-# The crop (fractions of the window): where the Arsenal shows the item. To measure on real pictures (the lead's go).
-# (2026-12-20, tuned on real Arsenal pictures, the owner's go) The game's menus are sized by the window's height, not its
-# width: a share of the width took in the item's Swap/Upgrade/Appearance menu and the round preview on a wide window.
-# The crop is centred and as wide as 0.76 of the height (0.38 each side; the whole width if narrower), from 4% to 98%
-# of the height (the feet are near the bottom). The frame on the Arsenal stand filled it on every picture.
-$script:LookCrop = @{ half = 0.38; y0 = 0.04; y1 = 0.98 }
+# The crop: centred, its half width as a share of the window's HEIGHT (the game's menus are sized by the height), and the
+# window's whole height.
+#   half   for a picture that keeps its background: 0.38 clears the menus on a 16:9 window (2026-12-20, real pictures).
+#   menu   what the menus take at each side, so a wider window gives a wider picture (2026-12-25, real pictures of a
+#          wide window: the left menu with its Swap/Upgrade/Appearance part ends 0.63 of the height from the edge).
+#   cut    for the cut-out: wide enough for a bow or a second frame beside the first. It may take in menus; the model
+#          left them out on all six real pictures it was tried on.
+$script:LookCrop = @{ half = 0.38; menu = 0.64; cut = 0.56 }
+# A picture just taken, held in memory until the player keeps it, throws it away or takes another; let go after 10 minutes.
+$script:LookShot = $null
+$script:LookShotMs = [long]600000
 $script:LookSha = $null
 
 function Get-PantheonLookPicturePath {
@@ -113,7 +123,8 @@ function Get-PantheonLookPicturePath {
 function Get-PantheonLookCrop {
     # The middle of a window's picture, as a new bitmap. $null for a picture that is (almost) all black: the game in
     # exclusive fullscreen gives that.
-    param([System.Drawing.Bitmap]$Bitmap)
+    # -Cut: the wider one for the cut-out.
+    param([System.Drawing.Bitmap]$Bitmap, [switch]$Cut)
     $w = $Bitmap.Width; $h = $Bitmap.Height
     $dark = 0; $n = 0
     for ($y = 0; $y -lt $h; $y += [Math]::Max(1, [int]($h / 24))) {
@@ -123,47 +134,105 @@ function Get-PantheonLookCrop {
         }
     }
     if ($n -and $dark / $n -gt 0.98) { return $null }
-    $cw = [Math]::Min($w, [int](2 * $script:LookCrop.half * $h))
-    $rect = New-Object System.Drawing.Rectangle ([int](($w - $cw) / 2)), ([int]($h * $script:LookCrop.y0)), $cw, ([int]($h * ($script:LookCrop.y1 - $script:LookCrop.y0)))
+    $half = $(if ($Cut) { [Math]::Max($script:LookCrop.cut * $h, $w / 2 - $script:LookCrop.menu * $h) } else { [Math]::Max($script:LookCrop.half * $h, $w / 2 - $script:LookCrop.menu * $h) })
+    $cw = [Math]::Max(1, [Math]::Min($w, [int](2 * $half)))
+    $rect = New-Object System.Drawing.Rectangle ([int][Math]::Floor(($w - $cw) / 2)), 0, $cw, $h
     return $Bitmap.Clone($rect, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 }
 
-function Save-PantheonLookPicture {
-    # Keeps a picture for an account's item and config: cropped, with its background cut out when -Cut and the
-    # cut-out can, else as it is (the plain picture is never lost). Returns { ok; mode ('cutout' or 'plain'); reason }.
+function ConvertTo-PantheonPictureText {
+    # A bitmap as base64: a PNG, or a JPEG (-Jpeg: smaller and quicker, for a preview with no transparency).
+    param([System.Drawing.Bitmap]$Bitmap, [switch]$Jpeg)
+    $ms = New-Object System.IO.MemoryStream
+    try {
+        $Bitmap.Save($ms, $(if ($Jpeg) { [System.Drawing.Imaging.ImageFormat]::Jpeg } else { [System.Drawing.Imaging.ImageFormat]::Png }))
+        return [Convert]::ToBase64String($ms.ToArray())
+    } finally { $ms.Dispose() }
+}
+
+# (2026-12-25) Take, look, then keep: a picture just taken replaced the kept one at once, so one bad shot lost a good
+# picture, and a bad cut-out lost the background with it. Now it is shown first, both ways, and only Keep writes a file.
+function New-PantheonLookShot {
+    # Holds a picture of the game window for an account's item and config and starts its cut-out when -Cut. Returns
+    # { ok; id; jpg (the picture with its background, base64); cutting; reason }. The one held before is let go.
     param($Settings, [string]$Key, [string]$Item, $Config, [System.Drawing.Bitmap]$Bitmap, [bool]$Cut = $true,
         [long]$NowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
-    $out = [ordered]@{ ok = $false; mode = ''; reason = '' }
-    $path = Get-PantheonLookPicturePath -Settings $Settings -Key $Key -Item $Item -Config $Config -Make
-    if (-not $path) { $out.reason = 'That isn''t an item and config of yours.'; return [pscustomobject]$out }
-    $crop = Get-PantheonLookCrop -Bitmap $Bitmap
-    if (-not $crop) { $out.reason = 'The picture came out black: the game is probably in exclusive fullscreen. Switch Display Mode to Borderless Fullscreen in the game''s options to take pictures.'; return [pscustomobject]$out }
-    $keep = $crop; $cutPic = $null
-    try {
-        $out.mode = 'plain'
-        if ($Cut) {
-            $loadWatch = [System.Diagnostics.Stopwatch]::StartNew()
-            $isLoaded = Import-PantheonCutout
-            $loadMs = [int]$loadWatch.ElapsedMilliseconds
-            if ($isLoaded) {
-                $script:CutLastUse = $NowMs
-                $r = [Pantheon.Cutout]::Run($crop)
-                # (2026-12-19) Where the cut-out's time went (ms): loading it (the first picture), waiting, opening the model, running it.
-                $out.cutMs = [ordered]@{ load = $loadMs; wait = [int]$r.WaitMs; open = [int]$r.OpenMs; run = [int]$r.RunMs; all = [int]$r.Ms }
-                if ($r.Ok) { $cutPic = $r.Picture; $keep = $cutPic; $out.mode = 'cutout' } else { $out.reason = 'The background stayed: ' + $r.Reason + '.' }
-            } else { $out.reason = 'The background stayed: the cut-out isn''t available (' + $script:CutFailed + ').' }
-        }
-        # Written beside, then moved over the old one: a picture is never half-written. A PNG from a new bitmap holds
-        # no metadata (no time, no place, no path).
-        $tmp = $path + '.new'
-        $keep.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-        Move-Item -LiteralPath $tmp -Destination $path
-        Set-PantheonLookIndex -Path $path -Item $Item -Config $Config -NowMs $NowMs
-        $out.ok = $true
-    } catch { $out.ok = $false; $out.reason = 'The picture couldn''t be kept: ' + $_.Exception.Message }
-    finally { $crop.Dispose(); if ($cutPic) { $cutPic.Dispose() } }
+    $out = [ordered]@{ ok = $false; id = ''; jpg = ''; cutting = $false; reason = '' }
+    if (-not (Get-PantheonLookPicturePath -Settings $Settings -Key $Key -Item $Item -Config $Config)) { $out.reason = 'That isn''t an item and config of yours.'; return [pscustomobject]$out }
+    $plain = Get-PantheonLookCrop -Bitmap $Bitmap
+    if (-not $plain) { $out.reason = 'The picture came out black: the game is probably in exclusive fullscreen. Switch Display Mode to Borderless Fullscreen in the game''s options to take pictures.'; return [pscustomobject]$out }
+    Clear-PantheonLookShot
+    $shot = @{ id = [guid]::NewGuid().ToString('N'); at = $NowMs; key = $Key; item = $Item; config = $Config; plain = $plain; job = $null; reason = ''; loadMs = 0 }
+    if ($Cut) {
+        $loadWatch = [System.Diagnostics.Stopwatch]::StartNew()
+        if (Import-PantheonCutout) {
+            $script:CutLastUse = $NowMs
+            $wide = Get-PantheonLookCrop -Bitmap $Bitmap -Cut
+            try { $shot.job = [Pantheon.Cutout]::Start($wide) } finally { $wide.Dispose() }
+        } else { $shot.reason = 'the cut-out isn''t available (' + $script:CutFailed + ')' }
+        $shot.loadMs = [int]$loadWatch.ElapsedMilliseconds
+    }
+    $script:LookShot = $shot
+    $out.ok = $true; $out.id = $shot.id; $out.jpg = ConvertTo-PantheonPictureText -Bitmap $plain -Jpeg
+    $out.cutting = $null -ne $shot.job; $out.reason = $shot.reason
     return [pscustomobject]$out
+}
+
+function Get-PantheonLookShot {
+    # How the held picture's cut-out is: { state ('cutting', 'cutout', 'plain': no cut-out, 'none': no such picture); png; reason; cutMs }.
+    param([string]$Id)
+    $out = [ordered]@{ state = 'none'; png = ''; reason = '' }
+    $shot = $script:LookShot
+    if (-not $shot -or $shot.id -ne $Id) { return [pscustomobject]$out }
+    if (-not $shot.job) { $out.state = 'plain'; $out.reason = $shot.reason; return [pscustomobject]$out }
+    if (-not $shot.job.Done) { $out.state = 'cutting'; return [pscustomobject]$out }
+    $r = $shot.job.Result
+    # Where its time went (ms): loading the runtime (the first picture), waiting, opening the model, running it.
+    $out.cutMs = [ordered]@{ load = $shot.loadMs; wait = [int]$r.WaitMs; open = [int]$r.OpenMs; run = [int]$r.RunMs; all = [int]$r.Ms }
+    if ($r.Ok -and $r.Picture) { $out.state = 'cutout'; $out.png = ConvertTo-PantheonPictureText -Bitmap $r.Picture } else { $out.state = 'plain'; $out.reason = $r.Reason }
+    return [pscustomobject]$out
+}
+
+function Clear-PantheonLookShot {
+    # Lets the held picture go; nothing of it was written anywhere. -Id: only when it is that one.
+    param([string]$Id = '')
+    $shot = $script:LookShot
+    if (-not $shot -or ($Id -and $shot.id -ne $Id)) { return }
+    $script:LookShot = $null
+    $shot.plain.Dispose()
+    if ($shot.job) { $shot.job.Drop() }
+}
+
+function Save-PantheonLookShot {
+    # Keeps the held picture as its item and config's one, with its background ('plain') or without ('cutout'), and
+    # lets it go. Returns { ok; mode; reason }; when it isn't ok, the kept picture and the held one stay as they were.
+    param($Settings, [string]$Id, [string]$Mode, [long]$NowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    $out = [ordered]@{ ok = $false; mode = $Mode; reason = '' }
+    $shot = $script:LookShot
+    if (-not $shot -or $shot.id -ne $Id) { $out.reason = 'That picture is gone. Take it again.'; return [pscustomobject]$out }
+    $bitmap = $null
+    if ($Mode -eq 'plain') { $bitmap = $shot.plain }
+    elseif ($Mode -eq 'cutout' -and $shot.job -and $shot.job.Done -and $shot.job.Result.Ok) { $bitmap = $shot.job.Result.Picture }
+    if (-not $bitmap) { $out.reason = 'The picture has no cut-out to keep.'; return [pscustomobject]$out }
+    try {
+        Save-PantheonLookPicture -Settings $Settings -Key $shot.key -Item $shot.item -Config $shot.config -Bitmap $bitmap -NowMs $NowMs
+        $out.ok = $true
+    } catch { $out.reason = 'The picture couldn''t be kept: ' + $_.Exception.Message; return [pscustomobject]$out }
+    Clear-PantheonLookShot
+    return [pscustomobject]$out
+}
+
+function Save-PantheonLookPicture {
+    # Writes a finished picture for an account's item and config. Throws when it can't; the old picture then stays.
+    param($Settings, [string]$Key, [string]$Item, $Config, [System.Drawing.Bitmap]$Bitmap, [long]$NowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    $path = Get-PantheonLookPicturePath -Settings $Settings -Key $Key -Item $Item -Config $Config -Make
+    if (-not $path) { throw 'that isn''t an item and config of yours' }
+    # Written beside, then moved over the old one: a picture is never half-written. A PNG from a new bitmap holds
+    # no metadata (no time, no place, no path).
+    $tmp = $path + '.new'
+    $Bitmap.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
+    Move-PantheonFileOver -From $tmp -To $path
+    Set-PantheonLookIndex -Path $path -Item $Item -Config $Config -NowMs $NowMs
 }
 
 function Get-PantheonLookPicture {
@@ -208,29 +277,11 @@ function Set-PantheonLookIndex {
     $tmp = Join-Path $dir 'index.json.new'
     [System.IO.File]::WriteAllText($tmp, ($idx | ConvertTo-Json -Depth 3 -Compress), (New-Object System.Text.UTF8Encoding($false)))
     $dest = Join-Path $dir 'index.json'
-    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
-    Move-Item -LiteralPath $tmp -Destination $dest
+    Move-PantheonFileOver -From $tmp -To $dest
 }
 
 # A PNG with only the chunks that draw it (IHDR, PLTE, tRNS, IDAT, IEND): no text, time, EXIF or anything else.
 $script:PngKeep = @('IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND')
-function Get-PantheonPngChunks {
-    # The chunk types of a PNG, in order; $null when it isn't one.
-    param([byte[]]$Bytes)
-    $sig = [byte[]](137, 80, 78, 71, 13, 10, 26, 10)
-    if ($Bytes.Length -lt 8) { return $null }
-    for ($i = 0; $i -lt 8; $i++) { if ($Bytes[$i] -ne $sig[$i]) { return $null } }
-    $list = New-Object System.Collections.Generic.List[string]
-    $at = 8
-    while ($at + 12 -le $Bytes.Length) {
-        $len = ([int]$Bytes[$at] -shl 24) -bor ([int]$Bytes[$at + 1] -shl 16) -bor ([int]$Bytes[$at + 2] -shl 8) -bor [int]$Bytes[$at + 3]
-        if ($len -lt 0 -or $at + 12 + $len -gt $Bytes.Length) { return $null }
-        $list.Add([System.Text.Encoding]::ASCII.GetString($Bytes, $at + 4, 4))
-        $at += 12 + $len
-    }
-    if ($at -ne $Bytes.Length) { return $null }
-    return ,$list.ToArray()
-}
 function Get-PantheonPngStripped {
     param([byte[]]$Bytes)
     $ms = New-Object System.IO.MemoryStream
@@ -284,5 +335,5 @@ function Get-PantheonLookShareList {
 }
 
 Export-ModuleMember -Function Import-PantheonCutout, Get-PantheonCutoutState, Invoke-PantheonCutout, Close-PantheonCutoutIfIdle,
-    Get-PantheonLookPicturePath, Get-PantheonLookCrop, Save-PantheonLookPicture, Get-PantheonLookPicture, Remove-PantheonLookPicture,
-    Get-PantheonLookShareList, Get-PantheonPngChunks, Get-PantheonPngStripped
+    Get-PantheonLookPicturePath, Get-PantheonLookCrop, New-PantheonLookShot, Get-PantheonLookShot, Save-PantheonLookShot, Clear-PantheonLookShot, Get-PantheonLookPicture, Remove-PantheonLookPicture,
+    Get-PantheonLookShareList, Get-PantheonPngStripped

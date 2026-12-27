@@ -37,7 +37,9 @@
 
 const relay = { state: 'idle', url: '', isDefault: true, session: false, sessionExp: 0, info: null, load: null, poll: null, message: '', busy: false,
   mail: null, notices: [], lastSync: 0, timer: null, syncing: false, standing: null,
-  retryAt: 0, retryWait: 0, shareRetryAt: 0, shareRetryWait: 0, shareProblem: '' };   // (stability) waits after failed checks and shares
+  retryAt: 0, retryWait: 0, shareRetryAt: 0, shareRetryWait: 0, shareProblem: '',   // (stability) waits after failed checks and shares
+  liveUntil: 0,          // the live link stays open until then, also while Pantheon is hidden
+  shareAccount: false };   // the keys went out before the account was read: its parts are still to go
 
 async function relayHelper(path, value) {
   const answer = await fetch(path, value === undefined ? { headers: { 'X-Pantheon-Token': TOKEN }, cache: 'no-store' }
@@ -167,7 +169,8 @@ async function relaySync(manual) {
     relaySyncEnded(r.ok);
     if (r.added > 0 && typeof socialReadStore === 'function') {
       const s = await socialReadStore();
-      if (s && s.friends && s.friends.length && typeof friendView !== 'undefined') friendView.message = 'New from ' + s.friends.join(', ') + '.';
+      const words = socialReadWords(s);
+      if (words && typeof friendView !== 'undefined') friendView.message = words;
       // (Step 2, piece 3, requests.js) Requests and answers from players who are not friends yet; a new friend's own
       // envelopes are then read as a friend's.
       if (typeof requestsRead === 'function') {
@@ -180,6 +183,7 @@ async function relaySync(manual) {
     // (Fault pass, 2026-12-20) Only after a check that worked: a relay that is down or busy is not called again until
     // the next check is due (the check's own wait grows).
     if (r.ok && typeof requestsRefuseSync === 'function') { try { await requestsRefuseSync(); } catch (e) { } }   // (piece 2) blocks to the relay
+    if (r.ok) { try { await relayAccessSync(); } catch (e) { } }   // readers taken off a part
     if (r.ok && typeof relayNameSync === 'function') { try { await relayNameSync(false); } catch (e) { } }   // (2026-12-20) relay-account.js: the name listing
     const st = await relayHelper('/api/social/relay');
     relayKeepMail(st.mail);
@@ -240,14 +244,15 @@ async function relayTick() {
   }
   if (relayMoved()) return null;
   // (Stability) A share that fails waits like a failed check (30 s, growing to 10 minutes) and never stops the mail check.
-  if (relayShareDue(now) && now >= relay.shareRetryAt && typeof accountInventory !== 'undefined' && accountInventory) {
+  if ((relay.shareAccount || relayShareDue(now)) && now >= relay.shareRetryAt && typeof accountInventory !== 'undefined' && accountInventory) {
     try { await relayShare(false); relay.shareRetryAt = 0; relay.shareRetryWait = 0; relay.shareProblem = ''; }
     catch (e) { const b = relayBackoff(relay.shareRetryWait, Date.now()); relay.shareRetryWait = b.wait; relay.shareRetryAt = b.at; relay.shareProblem = socialErr(e); }
     relayRedraw();
   }
   // Hidden (minimised, behind other windows): the link is closed and the relay's own pace is the fallback; once seen
   // again the next look reopens it, and the new link's hello brings one catch-up check.
-  const hidden = typeof PantheonActive !== 'undefined' && typeof PantheonActive.state === 'function' && PantheonActive.state() === 'hidden';
+  // While a squad search runs (relayKeepLive) the link stays open, so answers come without asking the relay again and again.
+  const hidden = !(relay.liveUntil > now) && typeof PantheonActive !== 'undefined' && typeof PantheonActive.state === 'function' && PantheonActive.state() === 'hidden';
   let live = relay.live;
   if (!hidden || (live && (live.state === 'open' || live.state === 'connecting'))) {
     try { live = await relayHelper('/api/social/relay/live', hidden ? { pause: true } : {}); } catch (e) { live = null; }
@@ -259,6 +264,9 @@ async function relayTick() {
   }
   return null;
 }
+// Keeps the live link open while Pantheon is hidden, for at most an hour from now (0 ends it). The caller runs relayTick
+// at the pace it needs: a look asks only this PC's helper, and the relay is asked when the link has heard something.
+function relayKeepLive(ms) { relay.liveUntil = ms > 0 ? Date.now() + Math.min(ms, 60 * 60000) : 0; }
 function relaySchedule() {
   if (!relayOn()) { if (relay.timer) { relay.timer.stop(); relay.timer = null; } relay.live = null; relay.liveSeen = null; return; }
   if (relay.timer || typeof PantheonActive === 'undefined') return;
@@ -315,7 +323,7 @@ async function relayDisconnect() {
   social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay || {}, { on: false }) });
   await socialSaveMe();
   await relayHelper('/api/social/relay/address', { url: relay.isDefault ? '' : relay.url }).catch(() => null);
-  Object.assign(relay, { session: false, sessionExp: 0, standing: null });
+  Object.assign(relay, { session: false, sessionExp: 0, standing: null, shareAccount: false });
   relaySchedule();   // (piece 2) stops the mail loop
 }
 
@@ -417,7 +425,10 @@ function relayShareDue(now) {
 }
 async function relayShare(manual) {
   if (!relayOn()) throw new Error('Connect to a relay first.');
-  if (typeof accountInventory === 'undefined' || !accountInventory) { if (manual) throw new Error('Pantheon has not read your account yet.'); return null; }
+  // Without the account read yet, readers still get their keys and the access list (a squad post or presence needs no
+  // account); the account's own parts follow once it is read (relayTick).
+  const hasAccount = typeof accountInventory !== 'undefined' && !!accountInventory;
+  if (!hasAccount && manual) throw new Error('Pantheon has not read your account yet.');
   if (!relay.session) await relayOpenSession();
   await socialPrepareScopes();
   const X = PantheonSocialCrypto, S = PantheonAccountShare, now = Date.now(), v = social.vault, ring = social.ring, s = socialSharing();
@@ -427,22 +438,23 @@ async function relayShare(manual) {
   const game = typeof dataStatus !== 'undefined' && dataStatus && dataStatus.current ? String(dataStatus.current.buildLabel || dataStatus.current.build || '') : '';
   const stats = typeof janusStatsFor === 'function' && typeof PantheonStats !== 'undefined' ? (() => { try { return PantheonStats.shareable(janusStatsFor('month', 0)); } catch (e) { return null; } })() : null;
   const extras = typeof looksShareExtras === 'function' ? await looksShareExtras(null) : {};
-  const inventory = Object.assign({}, accountInventory, extras);
+  const inventory = Object.assign({}, hasAccount ? accountInventory : null, extras);
   const sent = new Set((social.me.relay && social.me.relay.keys) || []);
-  const envs = [], acl = [], newKeys = [];
+  const envs = [], acl = [], newKeys = [], given = {};   // given: who the relay lets read each scope, for relayAccessSync
   let parts = 0;
   for (const l of PantheonScopes.labels()) {
     const cur = socialCurrent(l.label);
     if (!cur) continue;
     const readers = PantheonScopes.readersOf(s, social.contacts, l.label).map(id => friends.find(c => c.id === id)).filter(Boolean);
     acl.push({ scope: cur.sid, readers: await Promise.all(readers.map(c => relayFp(c.id))) });
+    given[cur.sid] = readers.map(c => c.id);
     if (!readers.length || (!l.live && !l.pick && !l.help && !stats)) continue;
     if (!l.live) {   // (step 2, piece 7) presence is published by presence.js; here only its key goes to its readers
       let packed = null, exp = 0;
       if (l.help) {   // (step 3) a help part, made by help.js; none yet: only its key goes
         const hp = typeof helpPart === 'function' ? await helpPart(l.label) : null;
         try { if (hp) { packed = await X.packContent(hp.kind, hp.data, { compress: true }); exp = hp.exp || 0; } } catch (e) { packed = null; }
-      } else {
+      } else if (hasAccount || !l.pick) {
         try { packed = await X.packContent(l.pick ? 'acct.part' : 'acct.stats', l.pick ? S.exportPart(inventory, l.pick, name, now, game) : { stats }, { compress: true }); } catch (e) { continue; }
       }
       if (packed) {
@@ -462,12 +474,35 @@ async function relayShare(manual) {
   if (acl.length) {
     const a = await relayCall('POST', '/v1/acl', { scopes: acl.slice(0, 32) });
     if (!a.ok) throw new Error(relayError(a));
+    social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, { readers: given }) });
   }
   if (envs.length) await socialPost('/api/social/out', envs);
-  social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, { lastShare: now, keys: [...sent, ...newKeys].slice(-RELAY_KEYS_KEPT) }) });
+  social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, hasAccount ? { lastShare: now } : {}, { keys: [...sent, ...newKeys].slice(-RELAY_KEYS_KEPT) }) });
   await socialSaveMe();
+  relay.shareAccount = !hasAccount;
   await relaySync(manual);
   return { parts, keys: newKeys.length };
+}
+// Someone who may no longer read a part (removed, blocked, or unticked on the Sharing tab) is taken off the relay's
+// access list for it now, not at the next share: until then the relay would go on giving them the sealed part they hold
+// the key for. Asked after each mail check too, so one made while not connected follows. Returns the scopes changed.
+async function relayAccessSync() {
+  if (!relayOn() || !relay.session || !social.vault) return 0;
+  const s = socialSharing(), had = (social.me.relay && social.me.relay.readers) || {}, less = {};
+  for (const l of PantheonScopes.labels()) {
+    const cur = socialCurrent(l.label), ids = (cur && had[cur.sid]) || [];
+    const want = ids.length ? PantheonScopes.readersOf(s, social.contacts, l.label) : [], stay = ids.filter(id => want.includes(id));
+    if (stay.length < ids.length) less[cur.sid] = stay;
+  }
+  const sids = Object.keys(less);
+  if (!sids.length) return 0;
+  const scopes = [];
+  for (const sid of sids) scopes.push({ scope: sid, readers: await Promise.all(less[sid].map(relayFp)) });
+  const r = await relayCall('POST', '/v1/acl', { scopes });
+  if (!r.ok) throw new Error(relayError(r));
+  social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, { readers: Object.assign({}, social.me.relay.readers, less) }) });
+  await socialSaveMe();
+  return sids.length;
 }
 async function relaySetAutoShare(on) {
   social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, { autoShare: !!on }) });
@@ -592,12 +627,22 @@ async function relayPairNewAnswer(pair, same, onWait) {
   relayPairDrop();
   throw new Error('The keys did not come from the other PC in time. Make a new link and try again.');
 }
+// What a linked PC takes over of the player's choices: who reads each part, whether the name is listed, and who may send
+// requests. Read the same way on both sides, so only these fields cross. An older Pantheon sends none: the defaults.
+function relayPairChoices(from) {
+  const c = from && typeof from === 'object' ? from : {}, out = {};
+  if (c.sharing && typeof c.sharing === 'object') out.sharing = PantheonScopes.clean(c.sharing);
+  if (c.nameList === false) out.nameList = false;
+  if (c.askers === 'nobody') out.askers = 'nobody';
+  return out;
+}
 // The new PC: the vault from the old PC's bundle (this PC's own device key, the identity's shared keys), its card, and
 // the relay connected. The list must name this PC and the old PC and check under the identity.
 async function relayPairNewKeep(pair, b) {
   const X = PantheonSocialCrypto, now = Date.now(), dl = b && b.dl;
   if (!dl || !Array.isArray(dl.devs) || !dl.devs.some(d => d.k === pair.offer.dev.pub) || !dl.devs.some(d => d.k === pair.hello.dev)) throw new Error('The other PC sent a device list without this PC.');
-  if (!(await X.verifyDeviceList(dl))) throw new Error('The other PC\'s device list does not check.');
+  // (Review, 2026-12-25) The answer is { ok }, never false itself: before, a list with a bad signature passed here.
+  if (!(await X.verifyDeviceList(dl)).ok) throw new Error('The other PC\'s device list does not check.');
   if (!Array.isArray(b.box) || !b.box.length) throw new Error('The other PC sent no box key.');
   social.vault = { v: 1, rec: null, dev: { pkcs8: pair.offer.dev.pkcs8, pub: pair.offer.dev.pub }, dl, box: b.box, scopes: b.scopes || {}, held: b.held || {},
     retire: b.retire || null, nostr: null, admin: null, linkedAt: now };
@@ -608,7 +653,8 @@ async function relayPairNewKeep(pair, b) {
   }
   const box = b.box.find(k => !k.until) || b.box[b.box.length - 1];
   const card = await X.signCard({ id: dl.id, dl, dev: pair.offer.dev.pub, box: box.pub, boxSince: box.since, seq: (Number(b.cardSeq) || 0) + 1, name: String(b.name || '').slice(0, 40), routes: [], made: now }, pair.offer.dev.pkcs8);
-  social.me = Object.assign({}, social.me, { card, madeAt: now, kitAt: b.kitAt || null, kitCheckedAt: b.kitAt || null, linkedAt: now });
+  // The other PC's own choices, before anything is shared from here: without them this PC would start from the defaults.
+  social.me = Object.assign({}, social.me, relayPairChoices(b.choices), { card, madeAt: now, kitAt: b.kitAt || null, kitCheckedAt: b.kitAt || null, linkedAt: now });
   await socialSaveMe();
   social.code = PantheonSocialCodes.friendCode(await X.fingerprint(dl.id));
   if (b.relay && b.relay !== pair.url) await relayHelper('/api/social/relay/address', { url: b.relay }).catch(() => null);
@@ -658,7 +704,7 @@ async function relayPairOldAnswer(pair, same, label, onWait) {
   await relayCall('POST', '/v1/card', { card: social.me.card }, true).catch(() => null);
   const contacts = { v: 1, list: (social.contacts.list || []).filter(c => c.state === 'friend' || c.state === 'blocked') };
   const bundle = { v: 1, dl: next, box: social.vault.box, scopes: social.vault.scopes || {}, held: social.vault.held || {}, retire: social.vault.retire || null,
-    name: (social.me.card || {}).name || '', cardSeq: (social.me.card || {}).seq || 0, kitAt: social.me.kitAt || null, contacts, relay: relay.url };
+    name: (social.me.card || {}).name || '', cardSeq: (social.me.card || {}).seq || 0, kitAt: social.me.kitAt || null, contacts, relay: relay.url, choices: relayPairChoices(social.me) };
   const key = await PantheonRelay.linkKey(pair.eph.pkcs8, pair.link.eph, pair.link.secret);
   for (const msg of await PantheonRelay.linkSeal(key, bundle)) {
     const r = await relayCall('POST', '/v1/link', { id: pair.boxId, msg });

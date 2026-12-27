@@ -81,7 +81,9 @@ $script:TrayScript = {
 
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 1000
+        $meter = [bool][GC].GetMethod('GetAllocatedBytesForCurrentThread')   # (2026-12-26) what this thread has made, for a development build's memory line
         $timer.add_Tick({
+            if ($meter) { $Box.Made = [GC]::GetAllocatedBytesForCurrentThread() }
             if ($Box.Stop) { $timer.Stop(); $tray.Visible = $false; $tray.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             if ([string]$Box.IconPath -ne $iconPath) {
                 $iconPath = [string]$Box.IconPath
@@ -113,7 +115,7 @@ $script:TrayScript = {
 
 function Start-PantheonTray {
     # Starts the tray icon; returns @{ Box; Shell; Runspace; Handle; Hidden } or throws when it did not come up.
-    param([string]$Url, [string]$IconPath = '', [switch]$HideConsole, [string]$Name = 'Pantheon')
+    param([string]$Url, [string]$IconPath = '', [switch]$HideConsole, [switch]$Quiet, [string]$Name = 'Pantheon')   # -Quiet: no notice, a game is being played
     Initialize-PantheonHelperWindow
     $box = [hashtable]::Synchronized(@{ Url = $Url; Name = $Name; Ready = $false; Ended = $false; Error = ''; Stop = $false; Quit = $false; ToggleAlerts = $false
         AlertsOn = $false; AlertsReady = $false; Tip = $Name; Balloon = ''; BalloonTitle = ''; IconPath = $IconPath; WindowMode = $false; OpenWindow = $false })
@@ -136,7 +138,7 @@ function Start-PantheonTray {
     $hidden = $false
     if ($HideConsole -and [Pantheon.HelperWindow]::Has()) {
         $hidden = [Pantheon.HelperWindow]::Set($false)
-        if ($hidden) { $box.Balloon = 'The helper window is put away. Right-click the Pantheon icon here to open Pantheon, show the window or quit.' }
+        if ($hidden -and -not $Quiet) { $box.Balloon = 'The helper window is put away. Right-click the Pantheon icon here to open Pantheon, show the window or quit.' }
     }
     return [pscustomobject]@{ Box = $box; Shell = $shell; Runspace = $runspace; Handle = $handle; Hidden = $hidden }
 }

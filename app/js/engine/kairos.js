@@ -144,6 +144,8 @@
   //   `from` is set only for something that has not started yet (Baro on his way).
   function timeline(world, now) {
     const w = world || {}, out = [];
+    // A relay's name for its code ("SaturnHUB": Kronia Relay), from the page's one list of names.
+    const place = code => (global.PantheonLabels ? global.PantheonLabels.name(code) : String(code));
     const add = (id, name, detail, to, from) => { if ((to > now) || (from > now)) out.push({ id, name, detail: detail || '', to: to || 0, from: from > now ? from : 0 }); };
     add('daily', 'Daily reset', 'Daily standing and focus caps, Steel Path incursions, daily tribute', periodEnd('day', now));
     add('weekly', 'Weekly reset', 'Archon Hunt, The Circuit, Netracells, Archimedeas, weekly shops', periodEnd('week', now));
@@ -151,8 +153,8 @@
     if (w.archon) add('archon', 'Archon Hunt', bossName(w.archon.boss) + (SHARD[w.archon.boss] ? ' (' + SHARD[w.archon.boss] + ' Archon Shard)' : ''), Number(w.archon.to));
     if (w.circuit) add('circuit', 'The Circuit', [(w.circuit.normal || []).length ? 'Warframes: ' + w.circuit.normal.map(c => plainCode(c)).join(', ') : '', (w.circuit.hard || []).length ? 'Steel Path Incarnon adapters: ' + w.circuit.hard.map(c => plainCode(c)).join(', ') : ''].filter(Boolean).join('. '), Number(w.circuit.to));
     if (w.trader && Number(w.trader.to) > 0) {
-      if (now < Number(w.trader.from)) add('baro', 'Baro Ki\'Teer arrives', w.trader.node ? 'at ' + w.trader.node : '', 0, Number(w.trader.from));
-      else add('baro', 'Baro Ki\'Teer leaves', (w.trader.items || []).length + ' things for sale' + (w.trader.node ? ' at ' + w.trader.node : ''), Number(w.trader.to));
+      if (now < Number(w.trader.from)) add('baro', 'Baro Ki\'Teer arrives', w.trader.node ? 'at ' + place(w.trader.node) : '', 0, Number(w.trader.from));
+      else add('baro', 'Baro Ki\'Teer leaves', (w.trader.items || []).length + ' things for sale' + (w.trader.node ? ' at ' + place(w.trader.node) : ''), Number(w.trader.to));
     }
     if (w.vault && Number(w.vault.to) > 0) add('vault', 'Prime Resurgence changes', (w.vault.items || []).length + ' offers from Varzia', Number(w.vault.to));
     if (w.deal) add('deal', 'Darvo\'s deal', (w.deal.discount ? w.deal.discount + '% off' : '') + (w.deal.total ? ', ' + Math.max(0, w.deal.total - (w.deal.sold || 0)) + ' of ' + w.deal.total + ' left' : ''), Number(w.deal.to));
@@ -268,7 +270,9 @@
     return { name: name + permanent, task: String(a.task || ''), required: n ? Number(n[0].replace(/,/g, '')) : 1, standing: NW_STANDING[a.kind || kind] || null, kind: a.kind || kind };
   }
 
-  function nightwaveActs(world, nw, now, info) {
+  // since (optional, 2026-12-25): the acts the game's log saw finished after that copy ([{ key, at }]): done at once, and
+  // marked fromLog until the next copy has them.
+  function nightwaveActs(world, nw, now, info, since) {
     const w = world && world.nightwave;
     if (!w || !Array.isArray(w.acts) || !w.acts.length || !nw || !Array.isArray(nw.history)) return null;
     const doneIds = new Set(nw.history.map(h => String(h.id || '').toLowerCase()).filter(Boolean));
@@ -276,9 +280,11 @@
     for (const a of w.acts) {
       if (!a || !a.path || !(Number(a.from) <= now && Number(a.to) > now)) continue;
       const short = String(a.path).split('/').pop(), i = (info && info(a.path)) || {};
-      const progress = (nw.progress && nw.progress[short]) || 0, required = i.required || null;
-      const act = { id: a.id, short, name: i.name || short, done: !!a.id && doneIds.has(String(a.id).toLowerCase()) && progress >= (required || 1),
-        progress, required, standing: i.standing || null, task: i.task || '', from: Number(a.from), to: Number(a.to), elite: /WeeklyHard/.test(short) };
+      const kept = (nw.progress && nw.progress[short]) || 0, required = i.required || null;
+      const known = !!a.id && doneIds.has(String(a.id).toLowerCase()) && kept >= (required || 1);
+      const fromLog = !known && (since || []).some(x => x && x.key === short && Number(x.at) >= Number(a.from) && Number(x.at) < Number(a.to));
+      const act = { id: a.id, short, name: i.name || short, done: known || fromLog, fromLog,
+        progress: fromLog ? Math.max(kept, required || 1) : kept, required, standing: i.standing || null, task: i.task || '', from: Number(a.from), to: Number(a.to), elite: /WeeklyHard/.test(short) };
       (a.daily ? out.daily : out.weekly).push(act);
     }
     out.daily.sort((a, b) => b.from - a.from);
@@ -360,7 +366,7 @@
       set('calendar', n >= w.calendar.days, n + ' of ' + w.calendar.days + ' days done');
     }
     // Simaris: today's target only (whether it was handed in is not yet clear from the inventory).
-    if (today && f.simaris && f.simaris.scans) out.tasks.simaris = { done: false, detail: 'today: ' + f.simaris.scans + ' scans of ' + f.simaris.enemies.map(e => (opts && typeof opts.enemyName === 'function' && opts.enemyName(e)) || plainCode(String(e).split('/').pop())).join(' or '), info: true };
+    if (today && f.simaris && f.simaris.scans) out.tasks.simaris = { done: false, detail: 'today: ' + f.simaris.scans + ' scans of ' + f.simaris.enemies.map(e => (opts && typeof opts.enemyName === 'function' && opts.enemyName(e)) || plainCode(String(e).split('/').pop().replace(/(Agent|Avatar)$/, ''))).join(' or '), info: true };
     // Not unlocked yet.
     const has = tag => (f.syndicates || []).indexOf(tag) >= 0;
     const lock = (cond, ...ids) => { if (cond) out.locked.push(...ids); };

@@ -84,6 +84,30 @@
     const hit = (best && hits.find(function (p) { return p.id === best.id; })) || hits.find(function (p) { return p.active; }) || hits[0];
     return { config: hit.configs[slot], from: String(hit.name || '') };
   }
+  // In-game loadouts, the one you have on first.
+  function onFirst(presets) { const all = (presets || []).filter(function (p) { return p && p.items; }); return all.filter(function (p) { return p.active; }).concat(all.filter(function (p) { return !p.active; })); }
+  // Your own copy's config to open when nothing says which: the one an in-game loadout has it on (own: an arsenal entry,
+  // { id, builds: [{ config }] }), else its first with mods; null when it has none.
+  function usedConfig(presets, own) {
+    const builds = (own && Array.isArray(own.builds) ? own.builds : []).filter(Boolean), want = low(own && own.id);
+    for (const p of want ? onFirst(presets) : []) for (const part of [p, p.more]) {
+      const slot = part && part.items ? Object.keys(part.items).find(function (s) { return low(part.items[s]) === want; }) : null;
+      const hit = slot ? builds.find(function (b) { return b.config === (part.configs || {})[slot]; }) : null;
+      if (hit) return hit;
+    }
+    return builds[0] || null;
+  }
+  // Which config an exalted item (or a companion that is part of a Warframe) is on in your in-game loadouts with this
+  // Warframe on this config (frameConfig null: any): { config, name (the loadout's) }, or null when none says.
+  function carriedConfig(presets, frameId, frameConfig, itemId) {
+    if (!low(frameId) || !low(itemId)) return null;
+    for (const p of onFirst(presets)) {
+      if (low(p.items.frame) !== low(frameId) || (frameConfig != null && (p.configs || {}).frame !== frameConfig)) continue;
+      const slot = EXALTED.find(function (s) { return low(p.items[s]) === low(itemId); }), n = slot ? (p.configs || {})[slot] : null;
+      if (Number.isInteger(n)) return { config: n, name: String(p.name || '') };
+    }
+    return null;
+  }
   // The in-game loadout that holds most of these slots' items (the same Warframe counts double); null when none
   // holds any.
   function bestPreset(presets, slots) {
@@ -672,15 +696,19 @@
     'Parasitic Link': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'a multiplier on the abilities that take weapon damage bonuses' },
     'Nourish': { reach: (t, wc) => wc.takes('universalElemental'), src: UWB, words: 'Viral on the abilities that take elemental weapon bonuses (not Spectral Scream)' },
     'Valence Formation': { reach: (t, wc) => wc.takes('universalElemental'), src: UWB, words: 'its element on the abilities that take elemental weapon bonuses' },
+    // (2026-12-26) A Warframe arcane, given as a buff by arcaneDamageBuffs below, not by abilityBuffs.
+    'Arcane Thermodynamic': { reach: (t, wc) => wc.takes('universalElemental'), src: WIKI + 'Arcane_Thermodynamic', words: 'Heat from Health Orbs and Cold from Energy Orbs at 10 stacks each, on the abilities that take elemental weapon bonuses' },
     'Cathode Grace': { reach: t => t.frame === 'Gyre' && !t.helminth, count: false, src: WIKI + 'Cathode_Grace', words: 'critical chance on Gyre\'s abilities; not counted (the table gives no critical numbers for Gyre\'s abilities)' }
   };
   // buffs: abilityBuffs' list (only those switched on count); target: { name, frame, helminth, area (it hits an
   // area) }; wc: PantheonAbilities.weaponCoded's answer for target.name (or null). -> { factor, used: [{ id, ability,
   // factor, words, assumed, src }], listed: [{ id, ability, words, src }] (reaching, not counted) }.
+  // (2026-12-26) Elemental bonuses add with one another, as they do on a weapon ("additive with existing elemental
+  // mods"): Nourish +75% and Arcane Thermodynamic +480% make x6.55, not x1.75 x 5.8.
   function abilityDamageBuffs(buffs, target, wc) {
     const t = target || {}, w = wc && typeof wc.takes === 'function' ? wc : { takes: () => false };
     const used = [], listed = [];
-    let faction = 0, mult = 1;
+    let faction = 0, element = 0, mult = 1;
     for (const b of buffs || []) {
       const r = b && b.on !== false ? ABILITY_DAMAGE_REACH[b.ability] : null;
       if (!r || !r.reach(t, w)) continue;
@@ -688,10 +716,17 @@
       if (b.kind !== 'damage') continue;
       const amount = buffAt(b, false).amount;
       if (!(amount > 0)) continue;
-      if (b.how === 'faction') faction += amount; else mult *= 1 + amount;
+      if (b.how === 'faction') faction += amount; else if (b.how === 'element') element += amount; else mult *= 1 + amount;
       used.push({ id: b.id, ability: b.ability, factor: 1 + amount, words: r.words, assumed: !!(r.assumed || b.assumed), src: r.src });
     }
-    return { factor: (1 + faction) * mult, used, listed };
+    return { factor: (1 + faction) * (1 + element) * mult, used, listed };
+  }
+  // (2026-12-26) The Warframe's arcanes that add elements to weapons (Arcane Thermodynamic) as buffs on ability damage.
+  // Kept out of abilityBuffs: a weapon already gets them as a Warframe arcane and would count them twice.
+  // list: [{ name, elements (PantheonWeapon.frameArcaneElements), on }]. Its Heat and Cold are one buff, worth their sum.
+  function arcaneDamageBuffs(list) {
+    return (list || []).filter(a => a && a.elements && ABILITY_DAMAGE_REACH[a.name]).map(a => ({ id: 'arcane|' + a.name, ability: a.name, kind: 'damage', how: 'element', type: '',
+      amount: Object.values(a.elements).reduce((s, v) => s + v, 0), elements: a.elements, on: !!a.on }));
   }
   // ---- (2026-12-20, the owner: "Account for that gap for weapon coded abilities") Ability critical hits ----
   // crit: a weapon-coded.json row's crit ({ chance, multiplier, canCrit, flatCrit, parts, source }); buffs: abilityBuffs'
@@ -730,8 +765,8 @@
     return { canCrit: true, modelled: true, chance, multiplier: mult, factor, tier: Math.floor(chance), used, src,
       note: !crit.flatCrit ? 'flat critical chance does not reach it' : mult === 1 ? 'at a 1.0x critical multiplier a critical hit does no more damage' : '' };
   }
-  const api = { ABILITY_CRIT_ARCANES: ABILITY_CRIT_ARCANES, abilityCrit: abilityCrit, splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
-    fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
+  const api = { arcaneDamageBuffs: arcaneDamageBuffs, ABILITY_CRIT_ARCANES: ABILITY_CRIT_ARCANES, abilityCrit: abilityCrit, splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+    fromPreset: fromPreset, configFor: configFor, usedConfig: usedConfig, carriedConfig: carriedConfig, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;
 })();

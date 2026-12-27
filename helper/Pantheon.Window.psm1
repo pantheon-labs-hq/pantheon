@@ -141,7 +141,8 @@ $script:WindowScript = {
 
         # (2026-12-20) The test suite's off-screen switch (Get-PantheonSiteTestSwitch): never the focus, never seen.
         if ($Box.Offscreen -and -not ('Pantheon.OffscreenForm' -as [type])) { throw 'The off-screen test window could not be made.' }
-        $form = $(if ($Box.Offscreen) { New-Object Pantheon.OffscreenForm } else { New-Object System.Windows.Forms.Form })
+        # (2026-12-26) Started again by an update while a game runs: the window comes back behind the others, without the focus.
+        $form = $(if ($Box.Offscreen) { New-Object Pantheon.OffscreenForm } elseif ($Box.Quiet -and 'Pantheon.BehindForm' -as [type]) { New-Object Pantheon.BehindForm } else { New-Object System.Windows.Forms.Form })
         $form.Text = $appName
         $form.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
         $form.MinimumSize = New-Object System.Drawing.Size 480, 360
@@ -154,14 +155,16 @@ $script:WindowScript = {
             foreach ($screen in [System.Windows.Forms.Screen]::AllScreens) { if ($screen.WorkingArea.IntersectsWith($wanted)) { $onScreen = $true } }
             if ($onScreen) { $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual; $form.Bounds = $wanted }
             else { $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen; $form.Size = New-Object System.Drawing.Size ([int]$place.width), ([int]$place.height) }
-            if ($place.maximized) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Maximized }
+            # (Windows gives a window shown maximized the focus: a quiet one is maximized when the player first turns to it.)
+            if ($place.maximized -and $Box.Quiet) { $Box.MaximizeLater = $true }
+            elseif ($place.maximized) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Maximized }
         } else {
             $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
             $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
             $form.Size = New-Object System.Drawing.Size ([Math]::Min(1500, [int]($area.Width * 0.85))), ([Math]::Min(950, [int]($area.Height * 0.88)))
         }
         if ($Box.Offscreen) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal; $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual; $form.Location = New-Object System.Drawing.Point -32000, -32000; $form.ShowInTaskbar = $false }
-        $form.Show()
+        if ($Box.Quiet -eq 'hidden') { $Box.Hidden = $true } else { $form.Show() }   # (hidden: put away as it was; the tray icon opens it)
 
         # The web view is made on the form's handle. Its two steps answer through Windows messages, so the message
         # queue is worked while waiting.
@@ -173,7 +176,10 @@ $script:WindowScript = {
             if ($Task.IsFaulted) { throw $Task.Exception.InnerException }
             return $Task.Result
         }
-        $environment = & $wait ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, [string]$Box.DataFolder, $null)) 20
+        # (2026-12-25) its page cache kept small by the browser itself; without the option when it cannot be made
+        $envOptions = $null
+        try { $envOptions = New-Object Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions -ArgumentList ([string]$Box.CacheFlag), ([NullString]::Value), ([NullString]::Value), $false, $null } catch { }
+        $environment = & $wait ([Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, [string]$Box.DataFolder, $envOptions)) 20
         $controller = & $wait ($environment.CreateCoreWebView2ControllerAsync($form.Handle)) 20
         $controller.Bounds = $form.ClientRectangle
         $controller.IsVisible = $true
@@ -236,6 +242,21 @@ $script:WindowScript = {
             if ($from.StartsWith('blob:' + [string]$Box.Origin + '/', [System.StringComparison]::OrdinalIgnoreCase)) { return }
             $e.Cancel = $true; $e.Handled = $true; $Box.Refused = 'download'
         })
+        # (2026-12-26) The page's process ended: the window stayed empty and nothing said why. It is loaded again on the
+        # next tick, at most three times in ten minutes (Get-PantheonPageRescue). The browser's own process ended: this
+        # window ends with an error, and the helper goes on in the player's browser. What happened is handed to the
+        # helper (PageFaults), which keeps it with the failed steps; a page that only hangs is noted, never cut off.
+        $web.add_ProcessFailed({
+            param($s, $e)
+            try {
+                $kind = [string]$e.ProcessFailedKind
+                $why = $kind; try { $why = $kind + ' (' + [string]$e.Reason + ', ' + [int]$e.ExitCode + ')' } catch { }
+                $rescue = Get-PantheonPageRescue -Kind $kind -PastMs @($seen.rescues) -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+                if ($Box.PageFaults.Count -lt 50) { [void]$Box.PageFaults.Add($why + ': ' + $rescue.said) }
+                $seen.rescues = $rescue.past
+                if ($rescue.act -eq 'reload') { $seen.reload = $true } elseif ($rescue.act -eq 'end') { $seen.pageEnded = $why }
+            } catch { }
+        })
         # A text size changed in the window itself (Ctrl and the mouse wheel) is handed to the helper to keep; one the
         # helper set is not handed back.
         $controller.add_ZoomFactorChanged({
@@ -248,7 +269,7 @@ $script:WindowScript = {
 
         $notePlace = {
             # The normal (not maximized, not minimized) bounds, so a maximized window comes back to its own size.
-            $max = ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Maximized)
+            $max = ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Maximized -or $Box.MaximizeLater)
             $b = $(if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Normal) { $form.Bounds } else { $form.RestoreBounds })
             $Box.Place = @{ x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height; maximized = $max }
             $Box.PlaceChanged = $true
@@ -262,6 +283,8 @@ $script:WindowScript = {
         })
         $form.add_ResizeEnd({ & $notePlace })
         $form.add_Move({ try { $controller.NotifyParentWindowPositionChanged() } catch { } })
+        $form.add_Activated({ $Box.Front = $true; if ($Box.MaximizeLater) { $Box.MaximizeLater = $false; $form.WindowState = [System.Windows.Forms.FormWindowState]::Maximized } })
+        $form.add_Deactivate({ $Box.Front = $false })
         $form.add_Activated({ try { $controller.MoveFocus([Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason]::Programmatic) } catch { } })
         $form.add_FormClosing({
             param($s, $e)
@@ -273,10 +296,14 @@ $script:WindowScript = {
 
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
+        $meter = [bool][GC].GetMethod('GetAllocatedBytesForCurrentThread')   # (2026-12-26) what this thread has made, for a development build's memory line
         $timer.add_Tick({
+            if ($meter) { $Box.Made = [GC]::GetAllocatedBytesForCurrentThread() }
             if ($Box.Stop) { $timer.Stop(); try { $irisTimer.Stop() } catch { }; try { $form.Close() } catch { }; [System.Windows.Forms.Application]::ExitThread(); return }
             # (Iris check, 2026-12-19: an "Unhandled exception" box with a Quit button) nothing of a tick gets out.
             try {
+            if ($seen.pageEnded) { $Box.Error = 'the browser part of the window ended: ' + $seen.pageEnded; $timer.Stop(); try { $irisTimer.Stop() } catch { }; $form.Hide(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($seen.reload) { $seen.reload = $false; $web.Navigate([string]$Box.Url) }
             if ($Box.Show) {
                 $Box.Show = $false
                 $form.Show()
@@ -307,7 +334,7 @@ $script:WindowScript = {
             }
             } catch { }
         })
-        $seen = @{ zoom = $zoom; icon = [string]$Box.IconPath; task = $null; handoffs = @() }
+        $seen = @{ zoom = $zoom; icon = [string]$Box.IconPath; task = $null; handoffs = @(); rescues = @(); reload = $false; pageEnded = '' }
 
         # ---- Iris's view (2026-12-19): the site browser inside Iris's own window on Pantheon's desktop ----
         # The owner: "I want the web page to exist inside of pantheon, but also have a button that pops it out", "the
@@ -653,14 +680,30 @@ $script:WindowScript = {
         $timer.Start()
         $web.Navigate([string]$Box.Url)
         $Box.Ready = $true
-        [System.Windows.Forms.Application]::Run($form)
-        if (-not $Box.Stop) { $Box.Closed = $true }
+        # Run($form) shows the form, so a window that stays put away has a loop of its own, ended when the form is closed.
+        if ($Box.Quiet -eq 'hidden') { $form.add_FormClosed({ [System.Windows.Forms.Application]::ExitThread() }); [System.Windows.Forms.Application]::Run() }
+        else { [System.Windows.Forms.Application]::Run($form) }
+        if (-not $Box.Stop -and -not $Box.Error) { $Box.Closed = $true }   # (an error set above: the window ended by itself, it was not closed)
     } catch {
         $Box.Error = $_.Exception.Message
     } finally {
         try { foreach ($v in @($views)) { try { $v.Ctl.Close() } catch { } } } catch { }   # Iris's tabs, if any were made
         $Box.Ended = $true
     }
+}
+
+function Get-PantheonPageRescue {
+    # (2026-12-26) What to do when a process of Pantheon's page failed: { act; past; said }. act: reload (the page's own
+    # process ended, at most three times in ten minutes), end (the browser's process ended: the window cannot go on), or
+    # '' (a helper process the browser replaces by itself, a page that hangs, or too many reloads). past: when it was
+    # loaded again. -Kind: WebView2's ProcessFailedKind.
+    param([string]$Kind, [long[]]$PastMs = @(), [long]$NowMs)
+    $past = @($PastMs | Where-Object { $_ -and ($NowMs - $_) -lt 600000 })
+    if ($Kind -eq 'BrowserProcessExited') { return @{ act = 'end'; past = $past; said = 'the window ends' } }
+    if ($Kind -eq 'RenderProcessUnresponsive') { return @{ act = ''; past = $past; said = 'the page does not answer; it is left to go on' } }
+    if ($Kind -ne 'RenderProcessExited') { return @{ act = ''; past = $past; said = 'the browser replaces it by itself' } }
+    if ($past.Count -ge 3) { return @{ act = ''; past = $past; said = 'three times in ten minutes; not loaded again' } }
+    return @{ act = 'reload'; past = @($past + $NowMs); said = 'the page is loaded again' }
 }
 
 function Test-PantheonWindowSeen {
@@ -676,13 +719,14 @@ function Test-PantheonWindowSeen {
 function Start-PantheonWindow {
     # Opens the window; returns @{ Box; Shell; Runspace; Handle } or throws when it did not come up (the caller then
     # opens the browser and says why).
-    param([string]$Url, [string]$Origin, [string]$DataFolder, [string]$IconPath = '', $Place = $null, [int]$Zoom = 100, [bool]$KeepRunning = $false, [string]$Name = 'Pantheon')
+    param([string]$Url, [string]$Origin, [string]$DataFolder, [string]$IconPath = '', $Place = $null, [int]$Zoom = 100, [bool]$KeepRunning = $false, [string]$Name = 'Pantheon', [ValidateSet('', 'shown', 'hidden')][string]$Quiet = '')
     $files = Get-PantheonWindowFiles
     if (-not (Test-Path -LiteralPath $DataFolder)) { New-Item -ItemType Directory -Path $DataFolder -Force | Out-Null }
-    $box = [hashtable]::Synchronized(@{ Url = $Url; Origin = $Origin; Name = $Name; DataFolder = $DataFolder; IconPath = $IconPath; CoreDll = $files.Core; FilesFolder = $files.Folder
+    $box = [hashtable]::Synchronized(@{ Url = $Url; Origin = $Origin; Name = $Name; DataFolder = $DataFolder; CacheFlag = ''; IconPath = $IconPath; CoreDll = $files.Core; FilesFolder = $files.Folder
         Place = $Place; PlaceChanged = $false; Zoom = $Zoom; ZoomNow = $Zoom; ZoomUser = 0; KeepRunning = $KeepRunning
-        Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Hidden = $false; Closed = $false; Script = ''; ScriptResult = $null; Outside = ''; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1')
+        Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Hidden = $false; Closed = $false; Script = ''; ScriptResult = $null; PageFaults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); Outside = ''; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1')
         OutsideRefused = ''; Refused = ''; ModuleFolder = $PSScriptRoot; DevTools = ($env:PANTHEON_DEVTOOLS -eq '1')
+        Quiet = $Quiet; MaximizeLater = $false; Front = $false   # Quiet: how it opens while a game runs (Get-PantheonQuietStart); Front: it is the window in use
         Offscreen = ($env:PANTHEON_TEST_OFFSCREEN -eq '1')   # the test suite's off-screen switch (Get-PantheonSiteTestSwitch), read once here
         # Iris's view inside this window (the site browser's table: the helper fills in the list and folders when the
         # page first asks about the site browser, Set-PantheonIrisConfig).
@@ -695,7 +739,15 @@ function Start-PantheonWindow {
     $shell = [powershell]::Create()
     $shell.Runspace = $runspace
     Import-Module (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1')   # (already loaded by the helper: not loaded again)
+    Import-Module (Join-Path $PSScriptRoot 'Pantheon.BrowserFiles.psm1')
+    # (2026-12-25) a cache grown large, unused parts and old crash reports go before the window opens on it
+    try {
+        $eb = Join-Path $DataFolder 'EBWebView'
+        [void](Limit-PantheonBrowserCache -ProfileFolder (Join-Path $eb 'Default')); [void](Clear-PantheonBrowserExtras -Folder $eb); [void](Limit-PantheonBrowserReports -Folder $eb)
+        $box.CacheFlag = Get-PantheonBrowserCacheFlag
+    } catch { }
     [void](Initialize-PantheonWindowCoverType)   # (Iris check: CPU) Iris's pages are paused while Pantheon is covered
+    if ($Quiet -eq 'shown' -and -not ('Pantheon.BehindForm' -as [type])) { try { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonBehindForm.cs'), $script:Utf8NoBom)) -ReferencedAssemblies System.Windows.Forms -Language CSharp -ErrorAction Stop } catch { } }
     if ($box.Offscreen) { [void](Initialize-PantheonOffscreenFormType) }   # (2026-12-20) the test suite's off-screen switch only
     [void]$shell.AddScript((Join-PantheonSiteViewCore -Script $script:WindowScript.ToString())).AddArgument($box)
     if (-not ('Pantheon.FormThreadGuard' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonFormThreadGuard.cs') -ReferencedAssemblies System.Windows.Forms -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }   # (2026-12-20) its errors never show a box
@@ -731,5 +783,5 @@ function Stop-PantheonWindow {
     try { $Window.Shell.Dispose(); $Window.Runspace.Dispose() } catch { }
 }
 
-Export-ModuleMember -Function Test-PantheonWindowSeen, Get-PantheonWindowFiles, Get-PantheonWebViewRuntime, Get-PantheonWindowPlan, Get-PantheonCloseAction, ConvertTo-PantheonWindowPlace,
+Export-ModuleMember -Function Test-PantheonWindowSeen, Get-PantheonPageRescue, Get-PantheonWindowFiles, Get-PantheonWebViewRuntime, Get-PantheonWindowPlan, Get-PantheonCloseAction, ConvertTo-PantheonWindowPlace,
     Get-PantheonWindowPlace, Save-PantheonWindowPlace, Test-PantheonOutsideLink, Start-PantheonWindow, Stop-PantheonWindow

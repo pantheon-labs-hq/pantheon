@@ -12,6 +12,24 @@
 Set-StrictMode -Version 2.0
 
 $script:ExpUtf8 = New-Object System.Text.UTF8Encoding($false)
+# (after 0.1.92, safe files) Read-PantheonFileSteady and Write-PantheonJsonFile (not -Force: whoever loaded it keeps it).
+# The player's list was copied to .prev, removed, then moved (none in between; none if stopped there), and one held by
+# another program read as an empty list, which the page then saved over it. Now read through the moment of a move, and
+# (Iris's reading of d741594e) the page is given a mark of the file it was shown (Get-PantheonExpectedMark: 'none',
+# 'refused' or the bytes' mark) and sends it back with a save: a save from a page shown a refused read, or a file that
+# changed since, is refused in plain words (503), never saved over the list. The write is one step with a .prev.
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')
+$script:ExpHeldText = 'Your expected changes could not be saved just now: another program has the file open. Nothing was changed; try again in a moment.'
+$script:ExpStaleText = 'Your expected changes could not be saved: the list could not be read when this page showed it, or it has changed since. Nothing was changed; open the list again and make the change once more.'
+
+function Get-PantheonExpectedMark {
+    # The mark of the player's list as it is now: 'none' (no file), 'refused' (it could not be read) or its bytes' mark.
+    param($Settings)
+    $bytes = $null
+    try { $bytes = Read-PantheonFileSteady -Path (Get-PantheonExpectedPath -Settings $Settings) -Bytes } catch { return 'refused' }
+    if ($null -eq $bytes) { return 'none' }
+    return (Get-PantheonBytesMark -Bytes $bytes)
+}
 $script:ExpMax = 300
 $script:ExpKinds = @('warframe', 'ability', 'weapon', 'mod', 'arcane', 'enemy', 'faction', 'mission', 'place', 'vendor', 'resource', 'system', 'quest', 'other')
 $script:ExpStates = @('expected', 'seen', 'not-in', 'dropped')
@@ -100,8 +118,10 @@ function Get-PantheonExpected {
     param($Settings)
     $path = Get-PantheonExpectedPath -Settings $Settings
     $out = [ordered]@{ items = @(); marks = [ordered]@{} }
-    if (-not (Test-Path -LiteralPath $path)) { return $out }
-    try { $doc = [System.IO.File]::ReadAllText($path, $script:ExpUtf8) | ConvertFrom-Json } catch { return $out }
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $path } catch { return $out }
+    if ($null -eq $text) { return $out }
+    try { $doc = $text | ConvertFrom-Json } catch { return $out }
     $clean = ConvertTo-PantheonExpectedDoc -Value $doc
     if ($clean) { return $clean }
     return $out
@@ -147,11 +167,19 @@ function Set-PantheonExpected {
     $path = Get-PantheonExpectedPath -Settings $Settings
     $dir = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $part = $path + '.part'
-    [System.IO.File]::WriteAllText($part, ($clean | ConvertTo-Json -Depth 6), $script:ExpUtf8)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force; Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath $part -Destination $path
+    # (Iris's reading of d741594e) only over the list the page was shown (its mark sent back as 'base'); a page with no
+    # mark (one from before) is saved as before unless the list cannot be read now
+    $now = Get-PantheonExpectedMark -Settings $Settings
+    if ($now -eq 'refused') { return [pscustomobject]@{ ok = $false; held = $true; problem = $script:ExpHeldText; saved = $null } }
+    $base = Get-PantheonExpectedValue $Value 'base'
+    if ($null -ne $base -and ([string]$base -eq 'refused' -or [string]$base -cne $now)) { return [pscustomobject]@{ ok = $false; held = $true; problem = $script:ExpStaleText; saved = $null } }
+    try { Write-PantheonJsonFile -Path $path -Json ($clean | ConvertTo-Json -Depth 6) }
+    catch {
+        $ex = $_.Exception.GetBaseException()
+        if ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException]) { return [pscustomobject]@{ ok = $false; held = $true; problem = $script:ExpHeldText; saved = $null } }
+        throw
+    }
     return [pscustomobject]@{ ok = $true; problem = ''; saved = $clean }
 }
 
-Export-ModuleMember -Function Get-PantheonExpected, Set-PantheonExpected, Get-PantheonExpectedShipped, ConvertTo-PantheonExpectedItem
+Export-ModuleMember -Function Get-PantheonExpected, Get-PantheonExpectedMark, Set-PantheonExpected, Get-PantheonExpectedShipped, ConvertTo-PantheonExpectedItem

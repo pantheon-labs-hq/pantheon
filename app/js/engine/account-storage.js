@@ -17,7 +17,7 @@
 
 (function (global) {
   const BASES = ['pantheon.guidedAnswers', 'pantheon.focusPlans', 'pantheon.foundrySeen', 'pantheon.relicsSeenAt', 'pantheon.athena.times',
-    'pantheon.loadout', 'pantheon.operator', 'pantheon.railjack', 'pantheon.slotPolarities'];
+    'pantheon.loadout', 'pantheon.operator', 'pantheon.railjack', 'pantheon.slotPolarities', 'pantheon.tradeList'];
   const MOVED = 'pantheon.accountKeysMoved', LAST = 'pantheon.accountKey', BACKUP = 'pantheon.backup.';
   const KEY_RE = /^[0-9a-f]{64}$/;
 

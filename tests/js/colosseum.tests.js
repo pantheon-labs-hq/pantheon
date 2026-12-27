@@ -59,6 +59,11 @@
     'Heavy Gunner': { General: { Name: 'Heavy Gunner', Faction: 'Grineer', InternalName: '/Lotus/Types/Enemies/Grineer/Desert/Avatars/MadeUpHeavyGunnerAgent' } },
     'Other Gunner': { General: { Name: 'Other Gunner', Faction: 'Grineer', InternalName: '/Lotus/Types/Enemies/Grineer/Desert/Avatars/MadeUpHeavyGunnerAgent' } },
     'No Path': { General: { Name: 'No Path' } } } };
+  T('simulacrum: the enemies are found inside the helper\'s /api/live answer: in the Simulacrum now, or just before; none elsewhere or with the log off', () => {
+    const sim = { kind: 'hub', name: 'Simulacrum', simEnemies: [{ path: '/Lotus/Types/Enemies/Made/Up', at: 5 }] }, other = { kind: 'mission', name: 'Made up' };
+    return S.loadsOf({ setting: 'on', live: { activity: sim, previous: other } })[0].at === 5 && S.loadsOf({ setting: 'on', live: { activity: other, previous: sim } }).length === 1
+      && S.loadsOf({ setting: 'on', live: { activity: other, previous: null } }).length === 0 && S.loadsOf({ setting: 'off', live: null }).length === 0 && S.loadsOf(null).length === 0;
+  });
   T('simulacrum: the enemies loaded, each once in first order with its time, named from the wiki table; an unknown one in words, marked unknown', () => {
     const got = S.spawned(lines, S.enemyIndex(table));
     return got.length === 2 && got[0].name === 'Heavy Gunner' && got[0].faction === 'Grineer' && got[0].known && got[0].at === 120.511

@@ -57,19 +57,21 @@ function janusSpan(kind) {
   bits.push(s.history ? 'account changes from ' + janusDate(s.history) : 'no account changes yet');
   const copies = src.profile;
   bits.push(copies.length && !copies[0].baseline ? 'lifetime numbers kept daily from ' + janusDate(copies[0].at) : copies.length ? 'DE\'s lifetime numbers (kept daily from now on)' : 'no lifetime numbers from DE\'s profile yet');
-  out.push(el('p', { class: 'dim janus-starts' }, 'Records: ' + bits.join('; ') + '.'));
-  if (kind !== 'all' && (!st.covers.missions || !st.covers.history)) out.push(el('p', { class: 'dim' }, 'This ' + kind + ' starts before some of these records, so its numbers cover only part of it.'));
+  // Said under the figures it is about.
+  const about = [el('p', { class: 'dim janus-starts' }, 'Records: ' + bits.join('; ') + '.')];
+  if (kind !== 'all' && (!st.covers.missions || !st.covers.history)) about.push(el('p', { class: 'dim' }, 'This ' + kind + ' starts before some of these records, so its numbers cover only part of it.'));
   // The figures, each with the span before.
   const h = P.headline(st), before = prev ? new Map(P.headline(prev).map(f => [f.key, f])) : new Map();
   // (Plan 56) The figures on screen, for the assistant's card of this page.
   if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('janus', { filters: [{ what: 'Span', value: p.label }], numbers: h.map(f => ({ what: f.label, value: f.text })) });
-  if (!h.length) { out.push(el('p', { class: 'dim' }, 'Nothing recorded in ' + (kind === 'all' ? 'Pantheon yet.' : 'this ' + kind + '.'))); return out; }
+  if (!h.length) { out.push(el('p', { class: 'dim' }, 'Nothing recorded in ' + (kind === 'all' ? 'Pantheon yet.' : 'this ' + kind + '.')), ...about); return out; }
   // (2026-12-19, data convergence step 1c) Hours and missions say where they come from: Pantheon's mission log only
   // when it covers the span; all time (and a span before tracking began) is DE's lifetime numbers when there are any.
   const fromNote = f => f.from === 'ledger' ? 'Pantheon\'s mission log' + (f.partial && s.missions ? ', since ' + janusDate(s.missions) : '') : f.from === 'de-profile' ? (kind === 'all' ? 'DE\'s lifetime totals' : 'DE\'s lifetime numbers' + (f.partial && st.profile ? ', since ' + janusDate(st.profile.since) : '')) : null;
   out.push(el('div', { class: 'figures section' }, ...h.map(f => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, f.label), el('div', { class: 'figure-value' }, f.text),
     f.from ? el('div', { class: 'figure-note' }, fromNote(f)) : null,
-    before.has(f.key) ? el('div', { class: 'figure-note' }, P.previous(p, now).label + ': ' + before.get(f.key).text) : null))));
+    f.since ? el('div', { class: 'figure-note' }, 'counted from ' + janusDate(f.since)) : null,
+    before.has(f.key) ? el('div', { class: 'figure-note' }, P.previous(p, now).label + ': ' + before.get(f.key).text) : null))), ...about);
   const pic = (id, size) => { const a = ((account && account.arsenal) || []).find(x => x.id === id); return a && typeof itemPicture === 'function' ? itemPicture(a.picture || a.type, size, a.name) : null; };
   const m = st.missions;
   if (m) {
@@ -134,6 +136,7 @@ function renderJanus() {
     { id: 'changed', label: 'Changes (Norns)', draw: () => n.changed() },
     // (data convergence, step 5) everything that happened to the account, from its event log (app/js/janus-timeline.js)
     { id: 'timeline', label: 'Timeline', draw: () => (typeof renderJanusTimeline === 'function' ? renderJanusTimeline() : [el('p', { class: 'dim' }, 'The timeline is not loaded.')]) },
+    { id: 'rankups', label: 'Mods ranked up', draw: () => (typeof renderRankUps === 'function' ? renderRankUps() : [el('p', { class: 'dim' }, 'Your rank-ups are not loaded.')]) },   // (2026-12-25) app/js/mod-rankups.js
     { id: 'played', label: 'Where you played', draw: () => n.played() }
   ], { open: PantheonBlocks.rememberedTab('janus') ? null : 'month' }));   // (Month first, until a tab is picked)
   return parts;

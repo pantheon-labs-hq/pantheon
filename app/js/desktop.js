@@ -11,7 +11,8 @@
 
 const desk = { on: false, d: null, wins: {}, saveTimer: 0, notes: [], seen: {}, moved: [], pagesMain: null, pop: null, tick: 0, unseen: null, seenSoon: false };
 
-function deskWanted() { return typeof userSettings !== 'undefined' && userSettings && (userSettings.layout || 'desktop') === 'desktop'; }
+// (2026-12-26, the owner: "Keep the desktop, but make the one window with the sidebar the default.") Only when chosen.
+function deskWanted() { return typeof userSettings !== 'undefined' && userSettings && userSettings.layout === 'desktop'; }
 function deskActive() { return desk.on; }
 function deskPageList() { return typeof PantheonPages !== 'undefined' ? PantheonPages.all() : []; }
 function deskPage(id) { return deskPageList().find(p => p.id === id) || { id, name: id, menu: id, job: '' }; }
@@ -616,13 +617,13 @@ function deskCalendarOpen(offset) {
   const inText = x => (typeof kairosIn === 'function' ? kairosIn(x, now) : new Date(x).toLocaleString(PantheonFormat.locale()));
   const pop = el('div', { class: 'desk-calendar', role: 'dialog', 'aria-label': 'Calendar' },
     el('div', { class: 'desk-cal-head' },
-      el('button', { type: 'button', class: 'button button-quiet', 'aria-label': 'Month before', onclick: () => deskCalendarOpen((offset || 0) - 1) }, '\u2039'),
+      el('button', { type: 'button', class: 'btn btn-secondary', 'aria-label': 'Month before', onclick: () => deskCalendarOpen((offset || 0) - 1) }, '\u2039'),
       el('strong', {}, at.toLocaleDateString(PantheonFormat.locale(), { month: 'long', year: 'numeric' })),
-      el('button', { type: 'button', class: 'button button-quiet', 'aria-label': 'Month after', onclick: () => deskCalendarOpen((offset || 0) + 1) }, '\u203a')),
+      el('button', { type: 'button', class: 'btn btn-secondary', 'aria-label': 'Month after', onclick: () => deskCalendarOpen((offset || 0) + 1) }, '\u203a')),
     el('table', { class: 'desk-cal' }, el('thead', {}, el('tr', {}, ...['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => el('th', {}, d)))),
       el('tbody', {}, ...weeks.map(w => el('tr', {}, ...w.map(c => el('td', { class: c && c.today ? 'desk-cal-today' : '' }, c ? String(c.d) : '')))))),
     el('p', { class: 'dim' }, 'Daily reset ' + inText(r.day) + '. Weekly reset ' + inText(r.week) + '.'),
-    el('button', { class: 'button', type: 'button', onclick: () => { deskPopClose(); show('kairos'); } }, 'Open Kairos'));
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { deskPopClose(); show('kairos'); } }, 'Open Kairos'));
   deskPopOpen(pop, document.getElementById('deskClock'));
 }
 
@@ -652,7 +653,7 @@ function deskBellOpen() {
   deskBellCount();
   const pop = el('div', { class: 'desk-notes', role: 'dialog', 'aria-label': 'Notifications' },
     el('div', { class: 'desk-cal-head' }, el('strong', {}, 'Notifications'),
-      desk.notes.length ? el('button', { class: 'button button-quiet', type: 'button', onclick: () => { desk.notes = []; deskBellOpen(); } }, 'Clear all') : null),
+      desk.notes.length ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { desk.notes = []; deskBellOpen(); } }, 'Clear all') : null),
     desk.notes.length ? el('div', { class: 'desk-note-list' }, ...desk.notes.map(n => el('button', { class: 'desk-note', type: 'button', onclick: () => { deskPopClose(); deskOpenNote(n.page); } },
       el('span', {}, n.text), el('span', { class: 'dim' }, PantheonDesktop.clockText(n.at, desk.d.clock24)))))
       : el('p', { class: 'dim' }, 'Nothing new. What Pantheon has to tell you shows here.'));
@@ -676,6 +677,7 @@ function deskWatch() {
   try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', deskOpenYear); } catch (e) { }
   try { if (typeof deCheckLine === 'function' && deCheckLine(true) && deCheckState.report) deskNotify('decheck-' + deCheckState.report.at, deCheckLine(true).textContent, 'hermes'); } catch (e) { }
   try { if (typeof settingsNote === 'string' && settingsNote) deskNotify('settings-note', settingsNote, 'settings'); } catch (e) { }   // (2026-12-23) settings.json mended
+  try { if (typeof alertsBell === 'function') alertsBell(deskNotify).catch(() => null); } catch (e) { }   // (2026-12-25) the player's own alerts
   try { if (typeof appUpdateAvailable === 'function' && appUpdateAvailable()) deskNotify('update-' + appUpdate.latest, 'Pantheon ' + appUpdate.latest + ' is available.', 'settings'); } catch (e) { }
 }
 
@@ -756,11 +758,11 @@ window.addEventListener('resize', deskSettleAll);
 
 // ---- Settings > Desktop ----
 function renderDesktopSettings() {
-  const choice = (label, on, fn) => el('button', { class: 'button' + (on ? '' : ' button-quiet'), type: 'button', 'aria-pressed': String(!!on), onclick: fn }, label);
-  const layout = userSettings.layout || 'desktop';
+  const choice = (label, on, fn) => el('button', { class: 'btn ' + (on ? 'btn-main' : 'btn-secondary'), type: 'button', 'aria-pressed': String(!!on), onclick: fn }, label);
+  const layout = userSettings.layout === 'desktop' ? 'desktop' : 'pages';
   const out = [el('section', { class: 'section' }, el('h2', {}, 'Layout'),
-    el('p', { class: 'dim' }, 'Desktop: each page in a window of its own, with a taskbar, a Start menu, a clock and notifications. Pages: one page at a time under the header.'),
-    el('div', { class: 'row' }, choice('Desktop', layout === 'desktop', () => saveSettings({ layout: 'desktop' })), choice('Pages', layout === 'pages', () => saveSettings({ layout: 'pages' }))))];
+    el('p', { class: 'dim' }, 'Sidebar: one page at a time, with every page listed at the left. Desktop: each page in a window of its own, with a taskbar, a Start menu, a clock and notifications.'),
+    el('div', { class: 'row' }, choice('Sidebar', layout === 'pages', () => saveSettings({ layout: 'pages' })), choice('Desktop', layout === 'desktop', () => saveSettings({ layout: 'desktop' }))))];
   if (!desk.on) { out.push(el('p', { class: 'dim' }, 'The desktop\u2019s own settings show here when the Desktop layout is on.')); return out; }
   const d = desk.d;
   out.push(el('section', { class: 'section' }, el('h2', {}, 'Wallpaper'),
@@ -772,6 +774,6 @@ function renderDesktopSettings() {
     el('div', { class: 'row' }, el('span', {}, 'To do (today\u2019s list from Kairos):'), choice('Shown', d.toDo, () => deskSet('toDo', true)), choice('Hidden', !d.toDo, () => deskSet('toDo', false)))));
   out.push(el('section', { class: 'section' }, el('h2', {}, 'Windows and icons'),
     el('p', { class: 'dim' }, 'Pin a page to the desktop or the taskbar with a right-click on it in the Start menu, on a window\u2019s title bar or on its taskbar button; drag icons and pinned buttons to arrange them. Drag a window\u2019s edge or corner to size it; a window is never taller than the desktop, and one partly off it has Fit to screen on its title bar\u2019s right-click menu. Ctrl+` brings the next window forward. Pantheon opens with the windows where you left them.'),
-    el('button', { class: 'button button-quiet', type: 'button', onclick: deskReset }, 'Close every window and put the icons back')));
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: deskReset }, 'Close every window and put the icons back')));
   return out;
 }

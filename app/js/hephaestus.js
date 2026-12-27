@@ -43,6 +43,7 @@ const forge = {
 };
 let forgeBuilds = null; // saved builds from the helper, newest first
 let forgeSaveOpen = false; // whether the "save / name build" box under the bench's title line is open
+let forgeSavedPage = '';  // the page of the Saved builds tab to open the next time it is drawn ('share' for an Overframe address)
 let forgeOpenTab = null; // a sub-tab to open the next time the page is drawn (a saved build opens on its own tab)
 let forgeChecks = null; // Kata calibration checks from the helper, newest first
 const KATA_LABELS = { punchThrough: 'punch through', damage: 'total damage', damage2: 'second attack total', damage3: 'third attack total', damage4: 'fourth attack total', critChance: 'critical chance', critMultiplier: 'critical multiplier', statusChance: 'status chance', fireRate: 'fire rate / attack speed', multishot: 'multishot', magazine: 'magazine', reload: 'reload', heavyDamage: 'heavy attack' };
@@ -579,7 +580,7 @@ function forgeExaltedPick() {
       for (const x of PantheonAbilities.associated(wiki.abilities, f, exported)) {
         if (!x || x.kind !== 'weapon' || !ids.has(x.id) || seen.has(x.id)) continue;
         seen.add(x.id);
-        out.push({ label: x.name + ' · Exalted (' + f.name + ')', frame: f });
+        out.push({ label: x.name + ' · Exalted (' + f.name + ')', frame: f, id: x.id });
       }
     }
     return out.sort((a, b) => a.label.localeCompare(b.label));
@@ -656,11 +657,13 @@ function weaponStatsBox(w, build, state, redraw, notes) {
   const line = (label, value, cls, info, full, text) => { const tr = el('tr', cls ? { class: cls } : {}, el('td', {}, label), ...two(value, full, text)); if (info) infoTip(tr, info); table.append(tr); };
   const cardOf = a => (a && a.card) || {};
   const stat = (row, a) => line(row.label, row.value, '', () => weaponStatInfo(row.key, row, { attack: cardOf(a || shown.attacks[0]), melee }), row.full, v => fmt(v, row.unit === 'x' || row.key === 'fireRate' ? 2 : 1) + unitText(row.unit));
-  shown.stats.forEach(r => stat(r));
+  // (2026-12-26) What Tau on the enemy makes of the status chance, for a weapon that deals Tau (PantheonStatus.tauRow).
+  const withTau = (r, a) => { stat(r, a); const t = PantheonStatus.tauRow(r, shown.attacks, 0); if (t) line(t.label, t.value, 'bench-tau', () => tauStatusInfo(t), t.full, v => fmt(v, 1) + '%'); };
+  shown.stats.forEach(r => withTau(r));
   const several = shown.attacks.length > 1;
   for (const a of shown.attacks) {
     if (several) table.append(el('tr', { class: 'bench-attack' }, el('th', { colspan: '3', scope: 'colgroup' }, a.name)));
-    a.own.forEach(r => stat(r, a));
+    a.own.forEach(r => withTau(r, a));
     a.types.forEach((d, i) => line(damageChip(d.type), d.value, i || several ? 'bench-dmg' : 'bench-dmg bench-dmg-first', () => damageTypeInfo(d.type, { value: d.value, full: d.full }), d.full, v => fmt(v, 1)));
     line('Total damage', a.total, 'bench-total', () => weaponStatInfo('damage', { label: 'Total damage', value: a.total, full: a.totalFull }, { attack: cardOf(a), melee }), a.totalFull, v => fmt(v, 1));
   }
@@ -668,6 +671,23 @@ function weaponStatsBox(w, build, state, redraw, notes) {
     ...modes.map(m => el('button', { class: 'bench-mode', type: 'button', 'aria-pressed': String(m === shown), onclick: () => { state.mode = m.index; redraw(); } }, m.name || 'Normal'))) : null;
   box.append(...[el('div', { class: 'bench-heading' }, melee ? 'MELEE' : 'WEAPON'), picks, table, ...(notes || []).map(n => el('p', { class: 'dim bench-note' }, n))].filter(Boolean));
   return box;
+}
+
+// (2026-12-26) Melee Influence on the Damage view: what it puts on each other enemy in range, element by element
+// (PantheonPlanner.influenceOf). Its Heat and Cold hold what Arcane Thermodynamic adds, as the hit's do. arcane: the
+// weapon's own ({ mod, rank }); r: the weapon result; card, maths: the view's figure maker and its notes. [] without it.
+function forgeInfluenceSection(arcane, r, card, maths) {
+  const a = arcane && arcane.mod, lv = a && Array.isArray(a.levelStats) ? a.levelStats[Math.max(0, Math.min(a.levelStats.length - 1, Number(arcane.rank) || 0))] : null;
+  const x = lv ? PantheonPlanner.influenceOf(r, (lv.stats || []).join(' ')) : null;
+  if (!x) return [];
+  const head = el('h2', {}, a.name + ': on each other enemy');
+  if (!(x.up > 0)) return [head, el('p', { class: 'dim', 'data-influence': 'none' }, 'Nothing spreads: this build lands no Electricity status, and only that starts it.')];
+  const table = el('table', { class: 'data', 'data-influence': String(x.types.length) }, el('tr', {}, el('th', {}, 'Status spread'), el('th', {}, 'Times a second while up'), el('th', {}, 'The hit\'s damage of this type'), el('th', {}, 'The status\'s own damage')));
+  for (const t of x.types) table.append(el('tr', {}, el('td', {}, PantheonPictures.damageUrl(t.type) ? damageChip(t.type) : t.type), el('td', {}, fmt(t.rate, 2)), el('td', {}, fmt(t.hit, 0)), el('td', {}, t.status > 0 ? fmt(t.status, 0) : '\u2014')));
+  maths.push(el('p', { class: 'dim' }, a.name + ' (WARFRAME Wiki, read 2026-12-26): each elemental status of a melee hit also lands on the other enemies in range and deals them the hit\'s damage of that element, critical hits averaged in. Heat and Cold include what Arcane Thermodynamic adds. The figures are for normal hits, before the enemy\'s weaknesses and armour and without faction mods (which count twice on the hit\'s part and three times on the status). A glaive\'s throw doesn\'t start it. Not checked in the game.'));
+  return [head, el('div', { class: 'figures' },
+    card('Damage a second to each', fmt(x.perSecond, 0), 'every other enemy within ' + fmt(x.radius, 0) + ' m, averaged over the time it is up and not; before armour'),
+    card('Up', pct(x.up), pct(x.chance) + ' chance on an Electricity status, for ' + fmt(x.seconds, 0) + ' s')), el('div', { class: 'table-wrap' }, table)];
 }
 
 // ---- What an equipped item needs, against what the config can do (PantheonNeeds; the warning marks on the slots) ----
@@ -1074,7 +1094,7 @@ if (typeof clearPlace === 'function') clearPlace({
   picked: () => !!forgeFormaPlan.weapon,
   clear: () => { forgeFormaPlan.weapon = ''; forgeFormaPlan.off = {}; forgeFormaPlan.from = ''; forgeFormaRedraw(); },
   pick: async () => {
-    show('hephaestus'); await new Promise(r => setTimeout(r, 300)); if (typeof clearSweepTab === 'function') clearSweepTab(/^Saved builds/i);
+    show('hephaestus'); await new Promise(r => setTimeout(r, 300)); if (typeof clearSweepTab === 'function') { clearSweepTab(/^Saved builds/i); clearSweepTab(/^Forma plan/i); }
     await new Promise(r => setTimeout(r, 300));
     const count = {}; let id = '';
     for (const b of forgeBuilds || []) { count[b.weapon] = (count[b.weapon] || 0) + 1; if (count[b.weapon] >= 2) id = b.weapon; }
@@ -1414,7 +1434,7 @@ function forgeOfPageGoTo(text) {
   // (a "?bs=" link carries the build: it goes in the Overframe links box, read without opening anything)
   if (PantheonOverframe.pageLink(t).link) { forgeShare.ofText = t; forgeShare.ofRead = null; forgeShare.ofNote = 'Pasted from Go to: press "Read the link".'; }
   else { forgeOfPage.url = t; forgeOfPage.auto = true; }
-  forgeOpenTab = 'saved';
+  forgeOpenTab = 'saved'; forgeSavedPage = 'share';
   const main = document.getElementById('main'); main.dataset.view = '';
   show('hephaestus'); window.scrollTo(0, 0);
   setTimeout(() => { const b = document.querySelector('[data-overframe-page]'); if (b) b.scrollIntoView({ block: 'center' }); }, 300);
@@ -1738,7 +1758,8 @@ function renderHephaestus() {
     const [name, slot] = weaponBox.value.split(' · ');
     const ex = exaltedPick.find(x => x.label === weaponBox.value) || (!slot ? exaltedPick.find(x => x.label.split(' · ')[0] === name) : null);
     if (ex && typeof frameForgePick === 'function') {
-      if (frameForge.frameId !== ex.frame.id) frameForgePick(ex.frame.id);
+      if (frameForge.frameId !== ex.frame.id) frameForgePickOwn(ex.frame.id);
+      if (ex.id) frameForge.openPage = frameItemPage(ex.id);
       weaponBox.value = current0 ? current0.name + ' · ' + WEAPON_PRODUCTS[current0.productCategory] : '';
       if (forgeTabs) forgeTabs.showTab('frame');
       return;
@@ -1858,7 +1879,10 @@ function renderHephaestus() {
     // A gun's Incarnon form has no magazine or reload of its own: it runs on its charges (the game's screen lists
     // Punch Through and Max Charges there instead).
     const formGun = shown.incarnon && !melee;
-    shown.stats.filter(r => !(formGun && (r.key === 'magazine' || r.key === 'reload'))).forEach(r => stat(r));
+    // (2026-12-26) What Tau on the enemy makes of the status chance: at the stacks set under "Target and conditions", or at
+    // the most when the weapon deals Tau itself (PantheonStatus.tauRow).
+    const withTau = (r, a) => { stat(r, a); const t = PantheonStatus.tauRow(r, shown.attacks, forge.conditions.tauStacks); if (t) line(t.label, t.value, 'bench-tau', () => tauStatusInfo(t), t.full, v => shownAs(v, 1) + '%'); };
+    shown.stats.filter(r => !(formGun && (r.key === 'magazine' || r.key === 'reload'))).forEach(r => withTau(r));
     if (formGun) {
       const rule = typeof PantheonPlanner !== 'undefined' && typeof PantheonPlanner.reachRule === 'function' ? PantheonPlanner.reachRule(w.name, shown.attacks[0].name || shown.name, 0) : null;
       const extra = wiki && wiki.weaponExtras ? wiki.weaponExtras[w.uniqueName] : null;
@@ -1873,7 +1897,7 @@ function renderHephaestus() {
         const listed = a.shown === 'arsenal' ? ' · as the Arsenal lists it; the shot deals more, and the fight counts that' : '';
         table.append(el('tr', { class: 'bench-attack' }, el('th', { colspan: '3', scope: 'colgroup' }, a.name, where || listed ? el('span', {}, where + listed) : null)));
       }
-      a.own.forEach(r => stat(r, a));
+      a.own.forEach(r => withTau(r, a));
       a.types.forEach((d, i) => line(damageChip(d.type), d.value, i || several ? 'bench-dmg' : 'bench-dmg bench-dmg-first', () => damageTypeInfo(d.type, { value: d.value, full: d.full, sources: sourcesOf(a, 'type:' + d.type) }), d.full,
         // (s54) A type the attack deals only with everything on (an arcane's element) has no Arsenal number: a dash, not "0".
         v => (v === 0 && d.value === 0 && d.full > 0 ? '—' : shownAs(v, 1)), wasOf(a, 'type:' + d.type)));
@@ -2009,6 +2033,13 @@ function renderHephaestus() {
             res.value = forge.frameArcanes[i].residual || 'Heat';
             res.addEventListener('change', () => { forge.frameArcanes[i].residual = res.value; drawSlots(); recompute(); });
             extra.push(el('label', { class: 'dim' }, 'The zone comes from ', res), el('p', { class: 'dim' }, 'Its damage is of that zone\u2019s element and combines with your elemental mods, after them. Counted at all 15 stacks.'));
+          }
+          // (2026-12-26) Arcane Thermodynamic: both halves, or one alone (kept in the same field as the zone's element).
+          if (a && PantheonWeapon.frameArcaneElements(a, forge.frameArcanes[i].rank)) {
+            const orbs = el('select', { class: 'field', 'aria-label': 'Which orbs you pick up' }, el('option', { value: '' }, 'Health and Energy Orbs (Heat and Cold)'), el('option', { value: 'Heat' }, 'Health Orbs only (Heat)'), el('option', { value: 'Cold' }, 'Energy Orbs only (Cold)'));
+            orbs.value = forge.frameArcanes[i].residual || '';
+            orbs.addEventListener('change', () => { if (orbs.value) forge.frameArcanes[i].residual = orbs.value; else delete forge.frameArcanes[i].residual; drawSlots(); recompute(); });
+            extra.push(el('label', { class: 'dim' }, 'You pick up ', orbs), el('p', { class: 'dim' }, 'Its Heat and Cold add to your elemental mods and never combine with other elements. Counted at all 10 stacks, which takes an orb of each kind about every 2 seconds.'));
           }
         }
         return slotPick(frameFits.filter(x => !other || other.id !== x.uniqueName), () => forge.frameArcanes[i], v => { forge.frameArcanes[i] = v ? Object.assign(v, { active: true }) : null; }, idx.arcaneById,
@@ -2360,8 +2391,10 @@ function renderHephaestus() {
   }
 
   // Conditions the player sets: what Pantheon can't know from the build alone.
+  const TAU_HELP = 'Tau statuses that your Warframe, a companion or a squad mate keeps on the enemy, 0 to 10. Each raises your status chance by a tenth of it. The weapon\'s own Tau is counted by itself.';
   const stacks = el('input', { class: 'field field-small', type: 'number', min: '0', max: '5', value: String(forge.conditions.galvanizedStacks), 'aria-label': 'On-kill stacks' });
   const statusTypes = el('input', { class: 'field field-small', type: 'number', min: '0', max: '16', value: String(forge.conditions.statusTypes), 'aria-label': 'Status types on the target' });
+  const tauStacks = el('input', { class: 'field field-small', type: 'number', min: '0', max: '10', value: String(forge.conditions.tauStacks || 0), 'aria-label': 'Tau stacks on the enemy' });
   const arcaneStacks = el('input', { class: 'field field-small', type: 'number', min: '0', max: '40', value: String(forge.conditions.arcaneStacks || 0), 'aria-label': 'Arcane stacks active' });
   const comboBox = el('select', { class: 'field field-small', 'aria-label': 'Melee combo multiplier' }, ...Array.from({ length: 13 }, (_, k) => el('option', { value: String(k + 1) }, 'x' + (k + 1) + (k === 0 ? ' (no combo)' : k === 12 ? ' (Venka Prime only)' : ''))));
   comboBox.value = String(forge.conditions.comboMultiplier || 1);
@@ -2372,10 +2405,11 @@ function renderHephaestus() {
   const weakShare = el('input', { class: 'field field-small', type: 'number', min: '0', max: '100', value: String(forge.conditions.weakPointShare || 0), 'aria-label': 'Weak point hits, percent', 'aria-description': 'How many of your hits land on a weak point, in percent. 0 leaves weak points out. Guns only.' });
   const weakMult = el('input', { class: 'field field-small', type: 'number', min: '1', max: '10', step: '0.5', value: String(forge.conditions.weakPointMultiplier || 3), 'aria-label': 'Weak point multiplier', 'aria-description': 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.' });
   const weakHead = el('input', { type: 'checkbox', 'aria-label': 'The weak point is a head' }); weakHead.checked = forge.conditions.weakPointHead !== false;
-  const condUpdate = () => { forge.conditions = { galvanizedStacks: Number(stacks.value) || 0, statusTypes: Number(statusTypes.value) || 0, arcaneStacks: Number(arcaneStacks.value) || 0, comboMultiplier: Number(comboBox.value) || 1, setPieces: forge.conditions.setPieces || {},
+  const condUpdate = () => { forge.conditions = { galvanizedStacks: Number(stacks.value) || 0, statusTypes: Number(statusTypes.value) || 0, arcaneStacks: Number(arcaneStacks.value) || 0, tauStacks: Math.max(0, Math.min(10, Math.round(Number(tauStacks.value) || 0))), comboMultiplier: Number(comboBox.value) || 1, setPieces: forge.conditions.setPieces || {},
     aiming: aimingTick.box.checked, weakPoint: weakTick.box.checked, triggered: otherTick.box.checked,
     weakPointShare: Math.max(0, Math.min(100, Number(weakShare.value) || 0)), weakPointMultiplier: Math.max(1, Math.min(10, Number(weakMult.value) || 3)), weakPointHead: weakHead.checked }; recompute(); };
   weakShare.addEventListener('change', condUpdate); weakMult.addEventListener('change', condUpdate); weakHead.addEventListener('change', condUpdate);
+  tauStacks.addEventListener('change', condUpdate);
   stacks.addEventListener('change', condUpdate); statusTypes.addEventListener('change', condUpdate); arcaneStacks.addEventListener('change', condUpdate); comboBox.addEventListener('change', condUpdate);
 
   // The Warframe holding the weapon, when its passive is part of the arsenal's numbers.
@@ -2558,8 +2592,9 @@ function renderHephaestus() {
     if (Date.now() - hitSim.at > 20000) {
       hitSim.at = Date.now();
       api('/api/live').then(d => {
-        const sim = [d && d.activity, d && d.previous].find(a => a && a.kind === 'hub' && a.name === 'Simulacrum' && Array.isArray(a.simEnemies) && a.simEnemies.length);
-        const list = sim ? PantheonSimulacrum.named(sim.simEnemies, PantheonSimulacrum.enemyIndex(wiki.enemies)) : null;
+        // (2026-12-26) Looked for beside the answer's "live" before, never in it: the list never showed.
+        const loads = PantheonSimulacrum.loadsOf(d);
+        const list = loads.length ? PantheonSimulacrum.named(loads, PantheonSimulacrum.enemyIndex(wiki.enemies)) : null;
         if (JSON.stringify(list) !== JSON.stringify(hitSim.list)) { hitSim.list = list; redraw(); }
       }, () => {});
     }
@@ -2774,6 +2809,7 @@ function renderHephaestus() {
         ? [card('With reloads', r.sustainedDps == null ? '—' : fmt(r.sustainedDps, 0), r.magazine ? 'damage a second · magazine ' + r.magazine + (r.ammoEfficiency ? ' (lasts ' + fmt(r.magazineShots, 0) + ' shots)' : '') + ', reload ' + fmt(r.reload, 2) + ' s' : 'no magazine')] : []))(PantheonInfo.hitWords(PantheonWeapon.isMelee(w), r.multishot)),
       card('Critical hits', pct(r.critChance) + ' × ' + fmt(r.critMultiplier, 2), 'a hit does ×' + fmt(r.avgCrit, 3) + ' on average'),
       ...(r.weak && !r.attacks && (r.weak.share > 0 || r.weak.bodyFactor !== 1) ? [card('Weak point hit', fmt(r.weak.avgHit, 0), '×' + fmt(r.weak.multiplier, 2) + (r.weak.head ? ' head' : '') + ' · critical ' + pct(r.weak.critChance) + ' · ' + fmt(r.weak.share * 100, 0) + '% of hits' + (r.weak.bodyFactor !== 1 ? ' · other hits ×' + fmt(r.weak.bodyFactor, 2) : '') + (r.multishotLocked ? ' · multishot fixed by Acuity' : ''))] : []),
+      ...(forge.conditions.tauStacks > 0 && !r.attacks ? [card('Status chance with Tau', pct(PantheonStatus.tauStatusChance(r.statusChance, forge.conditions.tauStacks)), 'against ' + forge.conditions.tauStacks + PantheonFormat.word(forge.conditions.tauStacks, ' Tau stack', ' Tau stacks') + ', as set')] : []),
       card('Status chance', pct(r.statusChance), (PantheonWeapon.isMelee(w) ? 'attack speed ' : 'fire rate ') + fmt(r.arsenalFireRate != null ? r.arsenalFireRate : r.fireRate, 2) + ' a second' + (r.chargeTime ? ' in the Arsenal; ' + fmt(r.fireRate, 2) + ' shots a second with the ' + fmt(r.chargeTime, 2) + ' s charge' : '')),
       ...(r.punchThroughKnown && r.punchThrough ? [card('Punch through', fmt(r.punchThrough, 1) + ' m', r.punchThroughAdded ? fmt(r.punchThrough - r.punchThroughAdded, 1) + ' m its own + ' + fmt(r.punchThroughAdded, 1) + ' m from mods and the Warframe' : 'the weapon\'s own')]
         : r.punchThroughAdded ? [card('Punch through added', '+' + fmt(r.punchThroughAdded, 1) + ' m', 'from mods and the Warframe')] : []),
@@ -2836,6 +2872,7 @@ function renderHephaestus() {
       for (const n of split.notes) maths.push(el('p', { class: 'dim' }, n));
       out.unshift(...bits);
     }
+    out.push(...forgeInfluenceSection(build.arcane, r, card, maths));
     const typeRows = r.attacks ? r.attacks.flatMap(p => Object.entries(p.result.perType).sort((a, b) => b[1] - a[1]).map(([k, v]) => [p.name, k, v, p.result.statusWeights[k]]))
       : Object.entries(r.perType).sort((a, b) => b[1] - a[1]).map(([k, v]) => [null, k, v, r.statusWeights[k]]);
     const t = el('table', { class: 'data' }, el('tr', {}, ...(r.attacks ? [el('th', {}, 'Attack')] : []), el('th', {}, 'Damage type'), el('th', {}, 'Per shot'), el('th', {}, 'Chance a status is this type')));
@@ -2888,7 +2925,7 @@ function renderHephaestus() {
       // Status effects over the fight (R132): procs, stacks, damage over time and what they do to the next hits.
       if (typeof PantheonStatus !== 'undefined') {
         const parts = r.attacks ? r.attacks.map(p => p.result) : [r];
-        const sim = PantheonStatus.simulate(parts, target, wiki.damage, PantheonWeapon.typeMultiplier, { bane: v.bane, strip: forge.target.strip, seconds: 120 });
+        const sim = PantheonStatus.simulate(parts, target, wiki.damage, PantheonWeapon.typeMultiplier, { bane: v.bane, strip: forge.target.strip, tauStacks: forge.conditions.tauStacks, seconds: 120 });
         fight = sim;
         const lastStacks = {};
         for (const snap of sim.timeline) for (const [k, n] of Object.entries(snap)) if (!/^(t|health|shield)$/.test(k)) lastStacks[k] = Math.max(lastStacks[k] || 0, n);
@@ -2960,6 +2997,7 @@ function renderHephaestus() {
       el('p', { class: 'dim' }, 'Most builds never need these. Hover a label for what it does.'),
       el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'Stacks built by kills (Galvanized mods and the like) that you assume are up.', 'aria-description': 'Stacks built by kills (Galvanized mods and the like) that you assume are up.' }, 'Kill stacks up'), stacks,
         el('span', { class: 'dim', title: 'How many different status effects are on the enemy (Condition Overload, Galvanized Aptitude and the like).', 'aria-description': 'How many different status effects are on the enemy (Condition Overload, Galvanized Aptitude and the like).' }, 'Status effects on the enemy'), statusTypes,
+        el('span', { class: 'dim', title: TAU_HELP, 'aria-description': TAU_HELP }, 'Tau stacks on the enemy'), tauStacks,
         el('span', { class: 'dim', title: 'How many stacks of the arcane\'s effect you assume are up (1 = active for arcanes that do not stack). 0 leaves the arcane\'s triggered effect out. Picking an arcane sets it to the most.', 'aria-description': 'How many stacks of the arcane\'s effect you assume are up (1 = active for arcanes that do not stack). 0 leaves the arcane\'s triggered effect out. Picking an arcane sets it to the most.' }, 'Arcane stacks up'), arcaneStacks),
       el('div', { class: 'row-actions' }, weakTick.node, otherTick.node),
       el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.', 'aria-description': 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.' }, 'Weak point multiplier ×'), weakMult,
@@ -2994,7 +3032,7 @@ function renderHephaestus() {
       { id: 'hits', label: 'Hit check', draw: () => [hitWrap] },
       { id: 'notes', label: 'Patch notes', draw: () => [historyWrap] },
       // (Looks, step 1) Your copy's saved looks: drawn each time the tab is shown, for the weapon on the bench now.
-      { id: 'look', label: 'Look', draw: () => [typeof looksSection === 'function' ? looksSection(forgeOwnedFor(idx.byId.get(forge.weaponId) || null)) : null] }
+      { id: 'look', label: 'Appearance', draw: () => [typeof looksSection === 'function' ? looksSection(forgeOwnedFor(idx.byId.get(forge.weaponId) || null)) : null] }
     ], { open: weaponOpen || undefined });
     weaponOpen = null;
     weaponArea.replaceChildren(weaponStrip, weaponViews);
@@ -3002,7 +3040,7 @@ function renderHephaestus() {
   // Plan 28 (s52): the loadout screen is the first tab (app/js/hephaestus-loadout.js). A slot's mod screen is the
   // Weapon or the Warframe tab, which then carry a way back to it.
   const hasLoadout = typeof renderForgeLoadout === 'function';
-  const backBar = () => (hasLoadout ? forgeLoadoutBackBar() : null);
+  const backBar = tab => (hasLoadout ? forgeLoadoutBackBar(tab) : null);
   // Which tab to open: the one asked for; else, when the page comes back on the loadout tab but another page has
   // put a weapon or a Warframe on a bench since it was last shown (the planners, Thoth, Athena), that bench.
   let openTab = forgeOpenTab || undefined;
@@ -3015,17 +3053,26 @@ function renderHephaestus() {
   // opens the Weapon tab on that view.
   if (WEAPON_VIEWS.includes(openTab)) { weaponOpen = openTab; openTab = 'build'; }
   else if (!openTab && WEAPON_VIEWS.includes(lastTab)) { weaponOpen = lastTab; openTab = 'build'; }
+  // (2026-12-25, asked: "each section should be a separate page") The saved builds by kind, the Forma plan and sharing.
+  const savedPages = () => { const open = forgeSavedPage || undefined; forgeSavedPage = '';
+    return subTabs('hephaestus.saved', [
+      { id: 'weapons', label: 'Weapon builds', draw: () => [library] },
+      ...(typeof frameSavedBuildsSection === 'function' ? [{ id: 'frames', label: 'Warframe builds', draw: () => [frameSavedBuildsSection(() => { if (forgeTabs) forgeTabs.showTab('frame'); })] }] : []),
+      ...(typeof gearSavedSection === 'function' ? [{ id: 'gear', label: 'Companion and vehicle builds', draw: () => [gearSavedSection(id => { if (forgeTabs) forgeTabs.showTab(id); })] }] : []),
+      { id: 'forma', label: 'Forma plan', draw: () => [forgeFormaSection(idx)] },
+      { id: 'share', label: 'Share or add a build', draw: () => [forgeShareSection(idx, () => { drawLibrary(); if (forgeTabs) forgeTabs.showTab('saved'); })] }
+    ], { open }); };
   forgeTabs = subTabs('hephaestus', [
     ...(hasLoadout ? [{ id: 'loadout', label: 'Loadout', draw: () => renderForgeLoadout() }] : []),
-    { id: 'build', label: 'Weapon', draw: () => [backBar(), hasLoadout ? forgeLoadoutGaveBox(idx) : null, weaponArea] },
+    { id: 'build', label: 'Weapon', draw: () => [backBar('build'), hasLoadout ? forgeLoadoutGaveBox(idx) : null, weaponArea] },
     // The Warframe build page (app/js/hephaestus-frame.js); it keeps and redraws itself.
-    ...(typeof renderFrameForge === 'function' ? [{ id: 'frame', label: 'Warframe', draw: () => [backBar(), renderFrameForge()] }] : []),
+    ...(typeof renderFrameForge === 'function' ? [{ id: 'frame', label: 'Warframe', draw: () => [backBar('frame'), renderFrameForge()] }] : []),
     // Plan 28 step 4: the companion's mods and numbers (app/js/hephaestus-companion.js).
-    ...(typeof renderCompanionForge === 'function' ? [{ id: 'companion', label: 'Companion', draw: () => [backBar(), renderCompanionForge(), ...(typeof beastsSection === 'function' ? [beastsSection()].filter(Boolean) : [])] }] : []),
-    ...(typeof renderVehicleForge === 'function' ? [{ id: 'vehicle', label: 'Archwing and Necramech', draw: () => [backBar(), renderVehicleForge()] }] : []),
+    ...(typeof renderCompanionForge === 'function' ? [{ id: 'companion', label: 'Companion', draw: () => [backBar('companion'), renderCompanionForge()] }] : []),
+    ...(typeof renderVehicleForge === 'function' ? [{ id: 'vehicle', label: 'Archwing and Necramech', draw: () => [backBar('vehicle'), renderVehicleForge()] }] : []),
     ...(typeof renderOperatorForge === 'function' ? [{ id: 'operator', label: 'Operator and Amp', draw: () => [renderOperatorForge()] }] : []),
     ...(typeof renderRailjackForge === 'function' ? [{ id: 'railjack', label: 'Railjack', draw: () => [renderRailjackForge()] }] : []),
-    { id: 'saved', label: 'Saved builds', draw: () => [library].concat(typeof frameSavedBuildsSection === 'function' ? [frameSavedBuildsSection(() => { if (forgeTabs) forgeTabs.showTab('frame'); })] : [], [typeof gearSavedSection === 'function' ? gearSavedSection(id => { if (forgeTabs) forgeTabs.showTab(id); }) : null, forgeFormaSection(idx), forgeShareSection(idx, () => { drawLibrary(); if (forgeTabs) forgeTabs.showTab('saved'); })]) }
+    { id: 'saved', label: 'Saved builds', draw: () => [savedPages()] }
   ], { open: openTab });
   forgeOpenTab = null;
   // Asking the page for one of the weapon's views opens the Weapon tab on it.

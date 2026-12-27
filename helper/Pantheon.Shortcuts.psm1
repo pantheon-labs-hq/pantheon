@@ -108,6 +108,30 @@ function Find-PantheonShortcuts {
     return @($script:ShortcutsKept.found | ForEach-Object { [pscustomobject]@{ place = $_.place; path = $_.path } })
 }
 
+function Test-PantheonShortcutLeft {
+    # (2026-12-25) For uninstalling: whether a shortcut that Pantheon made (by its description) starts a copy in one of
+    # -Roots, or one that is no longer there. The first copy may have been a folder since deleted, or an older version.
+    param([string]$Arguments, [string]$Description, [string[]]$Roots)
+    if (-not $Description.EndsWith(': Warframe build and loadout planner')) { return $false }
+    $m = [regex]::Match($Arguments, '^/c "([^"]+[\\/]Start-Pantheon\.cmd)"$')
+    if (-not $m.Success) { return $false }
+    $start = $m.Groups[1].Value
+    foreach ($r in $Roots) { if ($r -and $start.StartsWith($r.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return -not [IO.File]::Exists($start)
+}
+
+function Find-PantheonLeftShortcuts {
+    # The shortcuts on the Desktop and in the Start menu that Test-PantheonShortcutLeft names: @{ place; path }.
+    param([string[]]$Roots)
+    $shell = New-Object -ComObject WScript.Shell; $places = Get-PantheonShortcutPlaces
+    foreach ($place in 'desktop', 'startMenu') {
+        if (-not $places[$place] -or -not (Test-Path -LiteralPath $places[$place] -PathType Container)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $places[$place] -Filter 'Pantheon*.lnk' -File -ErrorAction SilentlyContinue)) {
+            try { $l = $shell.CreateShortcut($f.FullName); if (Test-PantheonShortcutLeft -Arguments ([string]$l.Arguments) -Description ([string]$l.Description) -Roots $Roots) { [pscustomobject]@{ place = $place; path = $f.FullName } } } catch { }
+        }
+    }
+}
+
 function Get-PantheonShortcutStatus {
     # For Settings: which shortcuts exist now.
     param($Settings)
@@ -169,4 +193,4 @@ function Set-PantheonShortcutIcons {
     return $changed
 }
 
-Export-ModuleMember -Function Test-PantheonDevBuild, Get-PantheonAppName, Get-PantheonLauncher, Get-PantheonIconStyles, Get-PantheonIconPath, Get-PantheonShortcutPlaces, Find-PantheonShortcuts, Get-PantheonShortcutStatus, New-PantheonShortcuts, Set-PantheonShortcutIcons
+Export-ModuleMember -Function Test-PantheonDevBuild, Get-PantheonAppName, Get-PantheonLauncher, Get-PantheonIconStyles, Get-PantheonIconPath, Get-PantheonShortcutPlaces, Find-PantheonShortcuts, Test-PantheonShortcutLeft, Find-PantheonLeftShortcuts, Get-PantheonShortcutStatus, New-PantheonShortcuts, Set-PantheonShortcutIcons

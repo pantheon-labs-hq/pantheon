@@ -13,6 +13,7 @@
 # What it refuses: more than $script:KindCap kinds (the rarest and oldest go first), samples over 160 characters.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:KindUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:KindCap = 1500
@@ -43,6 +44,7 @@ $script:KindNameRx = @(
     'will receive from (\S+) the following',
     'Chat message from (\S+)'
 )
+$script:KindSign = New-Object regex('[\uE000-\uF8FF]|\u00EE[\u0080-\u00BF][\u0080-\u00BF]', $script:KindOpt)
 # (0.1.89, the helper's memory) Each made once, as [regex]::Matches made it (no options). [regex]::Matches($Text, ...) kept
 # the regex in .NET's process-wide cache, and with it the whole log text it last searched (its runner holds the text):
 # after a reading, and after the reader's runspace was let go. These search an empty text after each use instead.
@@ -54,11 +56,13 @@ function Get-PantheonLineKindsPath { param($Settings) return (Join-Path (Join-Pa
 function Get-PantheonEeLogNames {
     # The player names the log gives (see $script:KindNameRx), and -Extra (the account's own name), longest first, so a
     # name inside another is taken out after it. Only names of 3 to 24 letters, digits, '_', '-', '.'.
+    # (2026-12-25) The game writes a sign of its own after a squad member's name (their platform, U+E000 on; read as
+    # Latin-1 it is three characters): taken off first. Until then those names failed the rule and stayed in the samples.
     param([string]$Text, [string[]]$Extra = @())
     $names = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($rx in $script:KindNameRegex) {
         foreach ($m in $rx.Matches($Text)) {
-            $n = $m.Groups[1].Value.Trim('"', ',', ':', ';')
+            $n = $script:KindSign.Replace($m.Groups[1].Value, '').Trim('"', ',', ':', ';')
             if ($n -match '^[A-Za-z0-9_\-\.]{3,24}$' -and $n -notmatch '^\d+$') { [void]$names.Add($n) }
         }
         [void]$rx.Match('')   # (it lets go of -Text)
@@ -121,9 +125,16 @@ function Read-PantheonLineKinds {
     $kinds = New-Object System.Collections.Hashtable
     $builds = New-Object System.Collections.ArrayList
     $log = @{ head = ''; headLen = 0; chars = 0 }
+    $old = $doc -and ([int]$(if ($doc.PSObject.Properties['version']) { $doc.version } else { 0 })) -lt 2
     if ($doc -and $doc.PSObject.Properties['kinds'] -and $doc.kinds) {
         foreach ($p in $doc.kinds.PSObject.Properties) {
             $v = $p.Value
+            if ($old) {
+                # (2026-12-25) A file of version 1 may hold squad members' names (Get-PantheonEeLogNames): its samples go,
+                # made again when the kind is met; so do kinds with a name among their first words.
+                if ($script:KindSign.IsMatch($p.Name) -or $p.Name -match '(?:AddSquadMember|RemoveSquadMember): (?!<name>)|will receive from (?!<name>)|Logged in (?!<name>)') { continue }
+                $v.sample = ''
+            }
             $kinds[$p.Name] = @{ n = [long]$v.count; firstBuild = [string]$v.firstBuild; lastBuild = [string]$v.lastBuild; firstAt = [long]$v.firstAt; lastAt = [long]$v.lastAt
                 known = [bool]$v.known; sample = [string]$v.sample }
         }
@@ -133,15 +144,108 @@ function Read-PantheonLineKinds {
     return @{ kinds = $kinds; builds = $builds; log = $log }
 }
 
+# (2026-12-25, the reader's memory) A reading keeps only the log's lines its readers use, so the count reads the rest from
+# the file itself, a piece of whole lines at a time (Update-PantheonEeLineKinds -Log). What it learned on the way stays
+# for the next count in this runspace: how far the file was read (bytes, and the characters they make) and the players'
+# names met so far, since a name read once is taken out of every later line.
+$script:KindWalk = $null   # @{ path; head (the log's first bytes); tail (the last bytes before `bytes`); bytes; chars; names }
+
+function Read-PantheonLineKindBytes {
+    # -Count bytes of a stream from -At.
+    param($Stream, [long]$At, [int]$Count)
+    $buf = New-Object byte[] $Count
+    [void]$Stream.Seek($At, [System.IO.SeekOrigin]::Begin)
+    $got = 0
+    while ($got -lt $Count) { $n = $Stream.Read($buf, $got, $Count - $got); if ($n -le 0) { throw 'the file ended early' }; $got += $n }
+    return , $buf
+}
+
+function Invoke-PantheonLineKindPieces {
+    # The whole lines of a stream from -From (a line's start) to -To (a line's end), as text, a piece at a time: -Do is
+    # called with each piece and where it ends.
+    param($Stream, [long]$From, [long]$To, [scriptblock]$Do)
+    $at = $From; $size = [int]$script:KindPiece
+    while ($at -lt $To) {
+        $want = [int][Math]::Min([long]$size, $To - $at)
+        $buf = Read-PantheonLineKindBytes -Stream $Stream -At $at -Count $want
+        $end = [array]::LastIndexOf($buf, [byte]10) + 1
+        if ($end -le 0) { if ($at + $want -ge $To) { throw 'no line end' }; $size *= 2; continue }   # a line longer than the piece
+        $piece = $script:KindUtf8.GetString($buf, 0, $end)
+        $at += $end; $size = [int]$script:KindPiece
+        & $Do $piece $at
+    }
+}
+
+function Test-PantheonLineKindBytes {
+    # Whether the stream holds -Want at -At.
+    param($Stream, [long]$At, [byte[]]$Want)
+    if ($Want.Length -eq 0) { return $true }
+    if ($At -lt 0 -or $At + $Want.Length -gt $Stream.Length) { return $false }
+    return ([Convert]::ToBase64String((Read-PantheonLineKindBytes -Stream $Stream -At $At -Count $Want.Length)) -ceq [Convert]::ToBase64String($Want))
+}
+
+function Initialize-PantheonLineKindFast {
+    # The compiled counting step (helper/PantheonKinds.cs), compiled at the first count; $script:KindFast says whether it could be.
+    if ($null -ne $script:KindFast) { return }
+    $script:KindFast = $false
+    try {
+        if (-not ('Pantheon.LineKindCount' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonKinds.cs'), $script:KindUtf8)) -Language CSharp }
+        $script:KindFast = $true
+    } catch { }
+}
+
 function Update-PantheonEeLineKinds {
     # Counts the kinds of line in -Text (the whole EE.log as just read) and keeps them. Only the part not counted before
     # is read: the same log (its first 300 characters the same) grown since is read from where the last count ended; a
     # new log from its start. -KnownWords: the fixed words of the log readers' patterns (Get-PantheonEeKnownWords); a
     # kind whose first line holds one of them counts as known. -Names: names to take out besides those the log gives.
     # Returns { ok, lines, kinds, newKinds, unknown, problem }.
-    param($Settings, [string]$Text, [string]$Build = '', [string[]]$KnownWords = @(), [string[]]$Names = @(), [long]$NowMs = 0)
+    # (2026-12-25) -Log, in place of -Text: @{ path; bytes; head; tail }, the log (UTF-8) as a reading saw it: counted up to
+    # `bytes` (its whole lines' end), read from the file a piece at a time, the same counts and the same file. $null, with
+    # nothing changed, when the file is no longer that log (its bytes at the start or before `bytes` are others) or the
+    # compiled step is not there: the caller then gives the text.
+    param($Settings, [string]$Text, [string]$Build = '', [string[]]$KnownWords = @(), [string[]]$Names = @(), [long]$NowMs = 0, $Log = $null)
+    if ($Log) {
+        Initialize-PantheonLineKindFast
+        if (-not $script:KindFast) { return $null }
+        $stream = $null
+        try {
+            $stream = New-Object System.IO.FileStream([string]$Log.path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+            if (-not (Test-PantheonLineKindBytes -Stream $stream -At 0 -Want $Log.head) -or -not (Test-PantheonLineKindBytes -Stream $stream -At ([long]$Log.bytes - $Log.tail.Length) -Want $Log.tail)) { return $null }
+            return (Update-PantheonEeLineKindsOf -Settings $Settings -Build $Build -KnownWords $KnownWords -Names $Names -NowMs $NowMs -Log $Log -Stream $stream)
+        } finally { if ($stream) { $stream.Dispose() } }
+    }
+    return (Update-PantheonEeLineKindsOf -Settings $Settings -Text $Text -Build $Build -KnownWords $KnownWords -Names $Names -NowMs $NowMs)
+}
+
+function Update-PantheonEeLineKindsOf {
+    # Update-PantheonEeLineKinds' work, on -Text, or on -Log read through -Stream.
+    param($Settings, [string]$Text, [string]$Build = '', [string[]]$KnownWords = @(), [string[]]$Names = @(), [long]$NowMs = 0, $Log = $null, $Stream = $null)
     $now = $(if ($NowMs -gt 0) { $NowMs } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
     $result = [ordered]@{ ok = $false; lines = 0; kinds = 0; newKinds = 0; unknown = 0; problem = '' }
+    $start = [long]0; $length = [long]$Text.Length; $walk = $null
+    if ($Log) {
+        # The names in the part not read before, and how many characters the whole lines make: from where the last count
+        # in this runspace stopped when this is still that log, else from the log's start. Nothing is counted yet.
+        $upTo = [long]$Log.bytes
+        $first = Read-PantheonLineKindBytes -Stream $Stream -At 0 -Count ([int][Math]::Min([long]3, $upTo))
+        if ($first.Length -eq 3 -and $first[0] -eq 0xEF -and $first[1] -eq 0xBB -and $first[2] -eq 0xBF) { $start = 3 }
+        $walk = $script:KindWalk; $script:KindWalk = $null
+        if (-not ($walk -and $walk.path -ceq [string]$Log.path -and $walk.bytes -le $upTo -and (Test-PantheonLineKindBytes -Stream $Stream -At 0 -Want $walk.head) -and (Test-PantheonLineKindBytes -Stream $Stream -At ($walk.bytes - $walk.tail.Length) -Want $walk.tail))) {
+            $walk = @{ path = [string]$Log.path; head = [byte[]]@(); tail = [byte[]]@(); bytes = $start; chars = [long]0; names = [System.Collections.Generic.HashSet[string]]::new() }
+        }
+        $marks = [System.Collections.ArrayList]::new(); [void]$marks.Add(@($walk.bytes, $walk.chars))   # where each piece starts, in bytes and characters
+        Invoke-PantheonLineKindPieces -Stream $Stream -From $walk.bytes -To $upTo -Do {
+            param($piece, $ends)
+            foreach ($nm in @(Get-PantheonEeLogNames -Text $piece)) { [void]$walk.names.Add($nm) }
+            $walk.chars += $piece.Length; $walk.bytes = [long]$ends
+            [void]$marks.Add(@($walk.bytes, $walk.chars))
+        }
+        $length = [long]$walk.chars
+        $Text = ''; if ($length -gt 0) { $hb = Read-PantheonLineKindBytes -Stream $Stream -At $start -Count ([int][Math]::Min([long]1200, $upTo - $start)); $Text = $script:KindUtf8.GetString($hb); if ($Text.Length -gt 300) { $Text = $Text.Substring(0, 300) } }
+        $walk.head = $Log.head; $walk.tail = $Log.tail
+        $Names = @($Names) + @($walk.names)
+    }
     if (-not $Text) { $result.problem = 'No log text'; return [pscustomobject]$result }
     $state = Read-PantheonLineKinds -Settings $Settings
     $buildName = $(if ($Build) { ($Build -split '\s')[0] } else { 'unknown' })
@@ -152,17 +256,18 @@ function Update-PantheonEeLineKinds {
         try { return ((($sha.ComputeHash($script:KindUtf8.GetBytes($Text.Substring(0, $len)))) | Select-Object -First 8 | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sha.Dispose() }
     }
     $from = 0
-    if ($state.log.chars -gt 0 -and $state.log.chars -le $Text.Length -and $state.log.headLen -gt 0 -and $state.log.headLen -le $Text.Length -and (& $headOf $state.log.headLen) -eq $state.log.head) { $from = [int]$state.log.chars }
+    if ($state.log.chars -gt 0 -and $state.log.chars -le $length -and $state.log.headLen -gt 0 -and $state.log.headLen -le $Text.Length -and (& $headOf $state.log.headLen) -eq $state.log.head) { $from = [int]$state.log.chars }
     $headLen = [Math]::Min(300, $Text.Length)
     $head = & $headOf $headLen
     # Only whole lines: up to the last line feed (a line still being written is counted next time).
-    $end = $Text.LastIndexOf([char]"`n")
+    $end = $(if ($Log) { $length - 1 } else { $Text.LastIndexOf([char]"`n") })
+    if ($Log) { $script:KindWalk = $walk }
     if ($end -lt $from) {
         $keepStamp = Get-PantheonLineKindsStamp -Path (Get-PantheonLineKindsPath -Settings $Settings)
         if ($keepStamp) { (Get-PantheonLineKindsStore)[(Get-PantheonLineKindsPath -Settings $Settings)] = @{ stamp = $keepStamp; state = $state } }
         $result.ok = $true; return [pscustomobject]$result
     }
-    $names = Get-PantheonEeLogNames -Text $Text -Extra $Names
+    $names = Get-PantheonEeLogNames -Text $(if ($Log) { '' } else { $Text }) -Extra $Names   # (with -Log its names are among -Names)
     # The names' pattern for the samples, made once (ConvertTo-PantheonLineKindText's, without its call and pipeline
     # for each new kind).
     $nameRx = $null
@@ -180,20 +285,37 @@ function Update-PantheonEeLineKinds {
     $seen = @{}
     $n = 0
     $ps = $from
-    if ($null -eq $script:KindFast) {
-        $script:KindFast = $false
-        try {
-            if (-not ('Pantheon.LineKindCount' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonKinds.cs'), $script:KindUtf8)) -Language CSharp }
-            $script:KindFast = $true
-        } catch { }
-    }
+    Initialize-PantheonLineKindFast
     if ($script:KindFast) {
         $pat = [Pantheon.LineKindCount+Patterns]::new()
         $pat.NotEntry = $script:KindNotEntry; $pat.Time = $script:KindTime; $pat.Names = $nameRx; $pat.Hex = $script:KindHex; $pat.Path = $script:KindPath
         $pat.Quoted = $script:KindQuoted; $pat.Number = $script:KindNumber; $pat.Head = $script:KindHead; $pat.Chat = $script:KindChat; $pat.Known = $knownRx; $pat.SampleMax = $script:KindSampleMax
-        $counted = [Pantheon.LineKindCount]::Count($Text, [int]$from, [int]$end, $kinds, $seen, $buildName, [long]$now, $pat)
-        $n = [int]$counted[0]; $result.newKinds = [int]$counted[1]
+        if ($Log) {
+            # the piece the count goes on in, and from its characters the place in it, to go on from in the file
+            $mark = $null; foreach ($mk in $marks) { if ($mk[1] -le $from) { $mark = $mk } }
+            if (-not $mark) { $mark = @($start, [long]0) }   # (counted less far than the last walk went: from the log's start)
+            $tally = @{ skip = [long]$from - [long]$mark[1]; n = 0; added = 0 }
+            Invoke-PantheonLineKindPieces -Stream $Stream -From ([long]$mark[0]) -To $upTo -Do {
+                param($piece, $ends)
+                if ($tally.skip -ge $piece.Length) { $tally.skip -= $piece.Length; return }
+                $counted = [Pantheon.LineKindCount]::Count($piece, [int]$tally.skip, ($piece.Length - 1), $kinds, $seen, $buildName, [long]$now, $pat)
+                $tally.skip = [long]0; $tally.n += [int]$counted[0]; $tally.added += [int]$counted[1]
+            }
+            $n = $tally.n; $result.newKinds = $tally.added
+        } else {
+            $counted = [Pantheon.LineKindCount]::Count($Text, [int]$from, [int]$end, $kinds, $seen, $buildName, [long]$now, $pat)
+            $n = [int]$counted[0]; $result.newKinds = [int]$counted[1]
+        }
         $ps = $end + 1   # counted: the loop below is the way without the compiled step
+    }
+    $sampleOf = {
+        # ConvertTo-PantheonLineKindText's steps for a sample (not -Key), in place
+        param([string]$line)
+        if ($script:KindChat.IsMatch($line)) { return '(a chat line: no sample is kept)' }
+        if ($nameRx) { $line = $nameRx.Replace($line, '<name>') }
+        $line = [regex]::Replace($script:KindHex.Replace($line, '<id>'), '\d{6,}', 'N')
+        if ($line.Length -gt $script:KindSampleMax) { $line = $line.Substring(0, $script:KindSampleMax - 3) + '...' }
+        return $line
     }
     while ($ps -le $end) {
         # a piece of whole lines: up to the last line end within the piece's size (a longer line: to its own end)
@@ -222,15 +344,7 @@ function Update-PantheonEeLineKinds {
             $e = $kinds[$k]
             if ($null -eq $e) {
                 $raw = $script:KindTime.Replace($rawLines[$i], '')
-                if ($script:KindChat.IsMatch($raw)) { $sample = '(a chat line: no sample is kept)' }
-                else {
-                    # ConvertTo-PantheonLineKindText's steps for a sample (not -Key), in place
-                    $sample = $raw
-                    if ($nameRx) { $sample = $nameRx.Replace($sample, '<name>') }
-                    $sample = $script:KindHex.Replace($sample, '<id>')
-                    $sample = [regex]::Replace($sample, '\d{6,}', 'N')
-                }
-                if ($sample.Length -gt $script:KindSampleMax) { $sample = $sample.Substring(0, $script:KindSampleMax - 3) + '...' }
+                $sample = & $sampleOf $raw
                 $e = @{ n = 0; firstBuild = $buildName; lastBuild = $buildName; firstAt = $now; lastAt = $now; known = [bool]($knownRx -and $knownRx.IsMatch($raw)); sample = $sample }
                 $kinds[$k] = $e
                 $result.newKinds++
@@ -238,6 +352,7 @@ function Update-PantheonEeLineKinds {
                 $e.lastBuild = $buildName; $e.lastAt = $now
                 # A reader added since may know it now.
                 if (-not $e.known -and $knownRx) { $e.known = $knownRx.IsMatch($script:KindTime.Replace($rawLines[$i], '')) }
+                if (-not $e.sample) { $e.sample = & $sampleOf $script:KindTime.Replace($rawLines[$i], '') }
             }
             $seen[$k] = $true
             $e.n++
@@ -248,7 +363,7 @@ function Update-PantheonEeLineKinds {
         $drop = @($kinds.Keys | Sort-Object -Property @{ Expression = { $kinds[$_].n } }, @{ Expression = { $kinds[$_].lastAt } } | Select-Object -First ($kinds.Count - $script:KindCap))
         foreach ($d in $drop) { $kinds.Remove($d) }
     }
-    $out = [ordered]@{ version = 1; updatedAt = $now; build = $buildName
+    $out = [ordered]@{ version = 2; updatedAt = $now; build = $buildName
         builds = @($state.builds | Sort-Object -Property @{ Expression = { $_.firstAt } } | Select-Object -Last 20 | ForEach-Object { [ordered]@{ build = $_.build; firstAt = $_.firstAt } })
         log = [ordered]@{ head = $head; headLen = $headLen; chars = ($end + 1) }
         kinds = [ordered]@{} }
@@ -260,8 +375,7 @@ function Update-PantheonEeLineKinds {
     $dir = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText($path + '.part', ($out | ConvertTo-Json -Depth 5 -Compress), $script:KindUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     $state.log = @{ head = $head; headLen = $headLen; chars = [long]($end + 1) }
     # as the file now gives it: the last 20 builds
     $state.builds = [System.Collections.ArrayList]@($out.builds | ForEach-Object { @{ build = [string]$_.build; firstAt = [long]$_.firstAt } })
@@ -277,7 +391,7 @@ function Get-PantheonEeLineKinds {
     param($Settings)
     $path = Get-PantheonLineKindsPath -Settings $Settings
     if (Test-Path -LiteralPath $path) { try { return ([System.IO.File]::ReadAllText($path, $script:KindUtf8) | ConvertFrom-Json) } catch { } }
-    return [pscustomobject]@{ version = 1; updatedAt = 0; build = ''; builds = @(); kinds = [pscustomobject]@{} }
+    return [pscustomobject]@{ version = 2; updatedAt = 0; build = ''; builds = @(); kinds = [pscustomobject]@{} }
 }
 
 function Clear-PantheonEeLineKinds {

@@ -43,7 +43,7 @@
     eq(P.step(withAi, 0, 1, 'pages', () => true, false), 2);   // the local AI off: "Ask about this" is skipped
     eq(P.step(withAi, 0, 1, 'pages', () => true, true), 1);
     eq(P.step(withAi, 2, -1, 'desktop', () => true), 0);
-    eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'pages').indexOf('All pages'), 0);
+    eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'pages').indexOf('Go to'), 0);
     eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'desktop').indexOf('Start'), 0);
     return true;
   });

@@ -278,8 +278,6 @@ function videosOpenWatch() {
   videosSetMode(videosSlotShown() ? 'full' : 'mini', !videosSlotShown());
   videosTick();
 }
-// Kept for older callers: closes the player.
-function videosStop() { videosClose(); }
 // "i", the mini player button and "Back to videos": the page goes back to its lists and the video keeps playing small.
 function videosMinimise() {
   if (!vids.playing || !vids.host) return;

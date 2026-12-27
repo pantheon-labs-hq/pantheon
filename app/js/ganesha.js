@@ -112,11 +112,29 @@ function ganeshaOffers(id) {
   // (A thing a clan dojo researches is bought at the dojo, not in the Market: its price is said with the research.)
   const made = recipe ? ganeshaName(PantheonGoals.plainId(recipe.resultType)) : '';
   if (recipe && ganeshaMarket && !(ganeshaResearch && ganeshaResearch[made])) { const m = PantheonGoals.marketOffer(ganeshaMarket, made); if (m) offers.unshift(m); }
-  return offers;
+  return ganeshaReadOffers(offers);
+}
+// (2026-12-25) An offer with no published price, or one that only rotates: with the price read from that shop's panel in
+// its present stock it is on sale now at a known price, so it counts in the costs like one always sold (seenAt says so).
+function ganeshaReadOffers(offers) {
+  if (typeof ebisuReadIndex !== 'function' || !offers.some(o => !o.market && (o.cost == null || o.when === 'rotating'))) return offers;
+  if (typeof ebisuConfig === 'undefined') return offers;
+  if (ebisuConfig === null && typeof ebisuLoad === 'function') Promise.resolve(ebisuLoad()).then(ganeshaRedraw);   // (how often each vendor's stock changes)
+  if (!ebisuConfig) return offers;
+  const read = ebisuReadIndex();
+  if (!read.size) return offers;
+  const tags = (ganeshaVendorsFile && ganeshaVendorsFile.shops) || {}, now = Date.now();
+  return offers.map(o => {
+    if (o.market || (o.cost != null && o.when !== 'rotating')) return o;
+    const tag = Object.keys(tags).find(t => (tags[t].name || t) === o.shop);
+    const seen = PantheonShops.readPrice(o, { tag, name: o.shop }, read, ebisuConfig, now);
+    if (!seen || (o.cost != null && (seen.parts.length > 1 || o.cost !== seen.parts[0].cost || o.currency !== seen.parts[0].currency))) return o;
+    return Object.assign({}, o, { cost: seen.parts[0].cost, currency: seen.parts[0].currency, also: seen.parts.slice(1), when: '', seenAt: seen.at });
+  });
 }
 // A Baro offer, with what the world state says today.
 function ganeshaOfferText(o, id) {
-  let text = PantheonGoals.offerText(o);
+  let text = PantheonGoals.offerText(o) + (o.seenAt ? ' (on sale now; price read from your screen ' + formatLocal(o.seenAt) + ')' : '');
   if (o.when === 'baro' && ganeshaBaro) {
     text += ganeshaBaro.here ? (ganeshaBaro.has(id) ? ' (he is here now and has it, until ' + formatLocal(ganeshaBaro.to) + ')' : ' (he is here now, without it)')
       : ' (he is not here; next visit ' + formatLocal(ganeshaBaro.from) + ')';
@@ -355,7 +373,7 @@ function renderGanesha() {
   // (s58, plan 39 D) The things on your in-game Market wishlist, offered as goals: none becomes a goal until you pick it.
   const goalIds = new Set(ganeshaGoals.map(g => g.item));
   const wished = ((account && account.wishlist) || []).map(w => PantheonGoals.plainId(w.id)).filter((id, i, a) => a.indexOf(id) === i && !goalIds.has(id));
-  const wishBox = wished.length ? el('div', { class: 'goal-wish' }, el('h3', {}, 'From your Market wishlist (' + wished.length + ')'),
+  const wishBox = wished.length ? el('details', { class: 'diff section goal-wish' }, el('summary', {}, 'From your Market wishlist (' + wished.length + ')'),
     el('p', { class: 'dim' }, 'The things you marked in the game\'s Market. Pantheon does not set them as goals by itself: pick the ones you want.'),
     el('ul', { class: 'goal-hits' }, ...wished.slice(0, 40).map(id => el('li', {}, pic(id, 's', ''), ' ', ganeshaName(id) + ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + ganeshaName(id) + ' as a goal', onclick: async () => {
@@ -363,7 +381,7 @@ function renderGanesha() {
         catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
         ganeshaRedraw();
       } }, 'Set as a goal'))))) : null;
-  const addSection = el('section', { class: 'section' }, el('h2', {}, 'Add a goal'), box, results, wishBox);
+  const addSection = el('section', { class: 'section' }, el('h2', {}, 'Add a goal'), box, results);
   drawResults();
 
   // ---------- The goals ----------
@@ -463,7 +481,8 @@ function renderGanesha() {
         const hits = ebisuShops ? PantheonShops.waresFor(goal.item, { table: ebisuShops }) : [];
         if (hits.length) {
           const h = hits[0], on = typeof ebisuOnList === 'function' && ebisuOnList(h.tag, h.ware);
-          const price = h.ware.cost != null && h.ware.currency ? ', for ' + ganeshaNumber(h.ware.cost) + ' ' + h.ware.currency : '';
+          const seen = h.ware.cost == null && ebisuConfig && typeof ebisuReadIndex === 'function' ? PantheonShops.readPrice(h.ware, { tag: h.tag, name: h.shop }, ebisuReadIndex(), ebisuConfig, Date.now()) : null;
+          const price = h.ware.cost != null && h.ware.currency ? ', for ' + ganeshaNumber(h.ware.cost) + ' ' + h.ware.currency : seen ? ', now for ' + PantheonShops.priceText({ options: [seen.parts] }) + ' (read from your screen)' : '';
           const button = meta && meta.key && typeof ebisuToggleList === 'function' ? el('button', { class: 'btn btn-quiet', type: 'button', 'data-goal-shop': on ? 'on' : 'off', 'aria-pressed': String(!!on),
             onclick: async () => { await ebisuToggleList(h.tag, h.ware); ganeshaRedraw(); } }, on ? '\u2713 On your shopping list' : '+ Shopping list') : null;
           shopLine = el('p', { class: 'dim goal-shop' }, 'A shop sells ' + (/blueprint/i.test(h.ware.name || '') && !/blueprint/i.test(name) ? 'its blueprint' : 'it') + ': ' + h.shop + (h.ware.vendor ? ' (' + h.ware.vendor + ')' : '') + price +
@@ -536,7 +555,9 @@ function renderGanesha() {
   const goalsTab = [addSection, el('section', { class: 'section' }, el('h2', {}, 'Your goals'), summary,
     active.length ? el('p', { class: 'dim' }, 'The top goal gets your resources first. Drag a goal by its picture onto another to put it in that place, or use Up and Down.')
       : el('p', { class: 'dim' }, 'No goals yet. Find something above and set it as a goal.'),
-    ...cards)];
+    ...cards), wishBox];
+  // The wishlist comes after the goals, open only while there are none.
+  if (wishBox && !active.length) wishBox.open = true;
   let missingTab = [el('p', { class: 'dim' }, active.length ? 'Nothing is missing: every goal can be built or bought with what you own.' : 'Nothing to get yet: set a goal first.')];
   let buyTab = [el('p', { class: 'dim' }, 'Nothing still missing is always for sale in a shop.')];
   let finishedTab = [el('p', { class: 'dim' }, 'No finished goals yet. "Finished" on a goal moves it here.')];
@@ -598,10 +619,11 @@ function renderGanesha() {
       el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => save(goal, { done: false }) }, 'Make it a goal again'), ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => remove(goal) }, 'Remove')))))];
   }
-  // The page's four sub-tabs (plan 22); the open one is remembered.
+  // The page's five sub-tabs (plan 22); the open one is remembered.
   if (typeof subTabs === 'function') parts.push(subTabs('ganesha', [
     { id: 'goals', label: 'Goals', count: active.length, draw: () => [clearSelection('ganesha')].filter(Boolean).concat(goalsTab) },
     { id: 'missing', label: 'Missing', count: known.missing.length, draw: () => missingTab },
+    { id: 'drops', label: 'Drops', draw: () => dropTrackTab(known.missing) },   // (2026-12-25) droptrack-ui.js
     { id: 'buy', label: 'Buy', count: buy.lines.length + marketBuys.length, draw: () => buyTab.filter(Boolean) },
     { id: 'finished', label: 'Finished', count: finished.length, draw: () => finishedTab }]));
   else parts.push(...goalsTab, ...missingTab, ...buyTab.filter(Boolean), ...finishedTab);

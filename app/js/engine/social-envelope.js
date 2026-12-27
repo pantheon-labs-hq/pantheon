@@ -178,8 +178,10 @@
   // (Social step 2, piece 3, engine/social-requests.js) Friend requests: a request with the sender's card and a short
   // note, the accepter's answer with their card, and the sender taking a request back.
   Object.assign(KINDS, {
-    'req': { fields: ['card', 'note', 'check'], ok: d => OBJ(d.card) && (d.note === undefined || STR(d.note, 140)) && (d.check === undefined || (OBJ(d.check) && B64(d.check.id, 16) && B64(d.check.commit, 32))) },
-    'req.ok': { fields: ['card'], ok: d => OBJ(d.card) },
+    // (glyph: the sender's profile picture, engine/social-profile.js; an older Pantheon drops it)
+    'req': { fields: ['card', 'note', 'check', 'glyph'], ok: d => OBJ(d.card) && (d.glyph === undefined || STR(d.glyph, 220)) && (d.note === undefined || STR(d.note, 140)) && (d.check === undefined || (OBJ(d.check) && B64(d.check.id, 16) && B64(d.check.commit, 32))) },
+    'req.ok': { fields: ['card', 'glyph'], ok: d => OBJ(d.card) && (d.glyph === undefined || STR(d.glyph, 220)) },
+    'profile': { fields: ['glyph', 'updated'], ok: d => STR(d.glyph, 220) && INT(d.updated) },
     'req.cancel': { fields: [], ok: () => true },
     // (Piece 5) The whispered name check: a commitment to a 6-digit code, and the checker's answer.
     'name.check': { fields: ['id', 'commit'], ok: d => B64(d.id, 16) && B64(d.commit, 32) },
@@ -188,9 +190,17 @@
     // (Social step 3, piece 9) Relic matching: the relics held ({ relic, ref, n }) and the Prime parts still needed.
     'relics': { fields: ['owned', 'needs', 'updated'], ok: d => Array.isArray(d.owned) && d.owned.length <= 1500 && Array.isArray(d.needs) && d.needs.length <= 1500 && INT(d.updated) },
     // (piece 10) Squad posts: the post (published again as friends join), and a friend's "I'm in" or "I'm out" (sealed).
-    'squad': { fields: ['id', 'what', 'relic', 'slots', 'at', 'note', 'joined', 'state', 'made'], ok: d => STR(d.id, 40) && d.id.length > 0 && STR(d.what, 60) && STR(d.relic, 60)
+    'squad': { fields: ['id', 'what', 'relic', 'slots', 'at', 'note', 'joined', 'state', 'made', 'find'], ok: d => (d.find === undefined || OBJ(d.find)) && STR(d.id, 40) && d.id.length > 0 && STR(d.what, 60) && STR(d.relic, 60)
       && INT(d.slots, 1) && d.slots <= 3 && INT(d.at, 1) && STR(d.note, 80) && Array.isArray(d.joined) && d.joined.length <= 3 && ['open', 'closed', 'cancelled'].includes(d.state) && INT(d.made) },
-    'squad.join': { fields: ['post', 'leave'], ok: d => STR(d.post, 40) && d.post.length > 0 && (d.leave === undefined || d.leave === true) },
+    // (relics: those a player asking to join a relic squad holds, by name)
+    'squad.join': { fields: ['post', 'leave', 'bring', 'relics'], ok: d => (d.relics === undefined || (Array.isArray(d.relics) && d.relics.length <= 200 && d.relics.every(r => STR(r, 30)))) && STR(d.post, 40) && d.post.length > 0 && (d.leave === undefined || d.leave === true) && (d.bring === undefined || (Array.isArray(d.bring) && d.bring.length <= 4)) },
+    // (Social step 4, engine/social-finder.js) "find" makes a squad post a search; Ready goes to its leader, sealed.
+    'squad.ready': { fields: ['post', 'round'], ok: d => STR(d.post, 40) && d.post.length > 0 && INT(d.round, 1) },
+    // (Social step 4, engine/social-posts.js) A player's posts, all in one part; each post is checked by clean() there.
+    'posts': { fields: ['posts', 'updated'], ok: d => Array.isArray(d.posts) && d.posts.length <= 30 && INT(d.updated) },
+    // A friend's comment on my post (remove: taken back) and their reaction (kind '': taken back), sealed to me.
+    'post.comment': { fields: ['post', 'id', 'text', 'remove'], ok: d => STR(d.post, 40) && d.post.length > 0 && STR(d.id, 40) && d.id.length > 0 && (d.remove === true ? d.text === undefined : d.remove === undefined && STR(d.text, 500)) },
+    'post.react': { fields: ['post', 'kind'], ok: d => STR(d.post, 40) && d.post.length > 0 && STR(d.kind, 20) },
     // (piece 11) Goal help: what each open goal still misses, by name.
     'goals': { fields: ['goals', 'updated'], ok: d => Array.isArray(d.goals) && d.goals.length <= 40 && INT(d.updated) },
     // (piece 12) Trades: what a player wants and what they can trade away ({ item, n, rank? }); no prices.
@@ -198,6 +208,16 @@
     'tradeables': { fields: ['items', 'updated'], ok: d => Array.isArray(d.items) && d.items.length <= 300 && INT(d.updated) },
     'presence': { fields: ['state', 'since', 'where', 'type', 'sp'], ok: d => ['pantheon', 'playing', 'hub', 'mission', 'offline'].includes(d.state) && INT(d.since)
       && (d.where === undefined || STR(d.where, 60)) && (d.type === undefined || STR(d.type, 60)) && (d.sp === undefined || d.sp === true) }
+  });
+  // (2026-12-25, engine/social-link.js) The link between two friends' trade lists: asked, agreed, a list, ended. id: the
+  // ask it belongs to. A list is checked thing by thing by clean() there.
+  const LINK_ID = v => B64(v, 16);
+  Object.assign(KINDS, {
+    'link.ask': { fields: ['id'], ok: d => LINK_ID(d.id) },
+    'link.ok': { fields: ['id'], ok: d => LINK_ID(d.id) },
+    'link.end': { fields: ['id'], ok: d => LINK_ID(d.id) },
+    'link.list': { fields: ['id', 'offer', 'needs', 'lacks', 'read'], ok: d => LINK_ID(d.id) && Array.isArray(d.offer) && d.offer.length <= 1000 && Array.isArray(d.needs) && d.needs.length <= 300
+      && Array.isArray(d.lacks) && d.lacks.length <= 1000 && INT(d.read) }
   });
   // (2026-12-20, pieces 13 and 14, engine/social-docs.js and groups.js) Group goals and squad plans: the owner's list of
   // members, a member leaving, an edit of the shared document (a Yjs update), its whole state, and "send me what I lack"

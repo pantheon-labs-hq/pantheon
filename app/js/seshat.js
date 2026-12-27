@@ -188,7 +188,8 @@ function renderSeshat() {
   // A goal with no known recipe or shop shows no cost (it has none Pantheon knows) and adds nothing to the totals.
   const kn = ganeshaHelps ? ganeshaKnownMissing(plan) : { missing: plan.missing, unknown: 0 }, noWay = i => ganeshaHelps && ganeshaUnknownGoal(plan.goals[i]);
   if (!active.length) {
-    tabsOf.costs.push(el('section', { class: 'section' }, el('h2', {}, 'What your goals cost'), el('p', { class: 'dim' }, 'You have no goals yet. Set one in Ganesha and its costs appear here.')));
+    tabsOf.costs.push(el('section', { class: 'section' }, el('h2', {}, 'What your goals cost'), el('p', { class: 'dim' }, 'You have no goals yet. Set one and its costs appear here.'),
+      el('p', {}, el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => show('ganesha') }, 'Open Goals'))));
   } else {
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Goal'), el('th', {}, 'Where it stands'), el('th', {}, 'Credits'), el('th', {}, 'Builds'), el('th', {}, 'Build time'), el('th', {}, 'Platinum to rush'), el('th', {}, 'Still to get'), el('th', {}, 'How long')));
     const farms = seshatFarms(plan, costs, history, flows, now);
@@ -293,19 +294,32 @@ function renderSeshat() {
   }
   tabsOf.flows.push(el('section', { class: 'section' }, ...flowParts));
   // (s59) What was bought from vendors, as the game's log recorded it (EE.log reading on): the shop and the table's
-  // price; the log has no count (one is assumed) and no price of its own. The kept sessions reach back about 50 starts.
+  // price, checked with the panel read on the screen (2026-12-25); the log has no count (one is assumed unless the panel or the
+  // inventory says more) and no price of its own. The kept sessions reach back about 50 starts.
   const bought = typeof accountPlay !== 'undefined' && accountPlay && Array.isArray(accountPlay.purchases) ? pricedPurchases(accountPlay.purchases) : null;
   const boughtParts = [el('h2', {}, 'Bought from vendors')];
   if (!bought) boughtParts.push(el('p', { class: 'dim' }, "Turn on reading the game's log (Settings) and Pantheon lists what you buy from vendors as you buy it."));
   else if (!bought.rows.length) boughtParts.push(el('p', { class: 'dim' }, 'Nothing bought from a vendor in the game sessions Pantheon has kept.'));
   else {
     const when = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    boughtParts.push(el('div', { class: 'table-wrap' }, el('table', { class: 'data', 'data-seshat-bought': String(bought.rows.length) }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'What'), el('th', {}, 'Where'), el('th', {}, 'Price')),
-      ...bought.rows.map(r => el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.item ? pic(PantheonPurchases.typeOf(r.item)) : '', ' ', (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.outcome === 'done' ? '' : ' (not seen to finish)')),
-        el('td', {}, r.shopName || '?'), el('td', {}, PantheonPurchases.priceText(r) ? PantheonPurchases.priceText(r) + (r.sure ? '' : ' ?') + (r.fromLog ? " (the game's price)" : '') : r.choices.length ? 'one of ' + r.choices.length + ' prices' : r.extra || 'not known',
-          purchaseInventory(r) ? el('div', { class: 'dim', 'data-bought-inventory': r.inventory.check || 'seen' }, purchaseInventory(r)) : ''))))));
-    if (bought.totals.length) boughtParts.push(el('p', {}, 'In all: ' + bought.totals.map(t => PantheonPurchases.priceText(t)).join(', ') + '.'));
-    boughtParts.push(el('p', { class: 'dim' }, "From the game's log: what was bought, when, and at which shop. A pack's count is its card reveals. The shop window does not say what was paid, so the price comes from the game's own vendor lists, or the wiki's shop table for what they lack (a plain purchase question gives the game's price itself). When AlecaFrame saved your inventory shortly before and after a purchase, the line under its price says what your inventory shows was spent."));
+    // (2026-12-25) The spending, and under it what bears it out; or why it is not matched to one.
+    const boughtPrice = r => {
+      const p = PantheonPurchases.priceText(r), why = PantheonPurchases.matchText(r), open = r.match.state === 'unmatched';
+      const note = [open ? '' : why, r.extra && !p ? r.extra : ''].filter(Boolean).join('. ');
+      return [p ? p + (r.fromLog ? " (the game's price)" : '') : open ? el('span', { 'data-bought-open': r.match.why }, why) : 'not known', note ? el('div', { class: 'dim', 'data-bought-by': r.match.by.join(' ') }, note) : ''];
+    };
+    // Said first, and the rows shown alone at a press: a sum that leaves something out is not the whole of it.
+    if (!bought.unmatched) seshatBoughtOpen = false;
+    if (bought.unmatched) boughtParts.push(el('p', { 'data-bought-unmatched': String(bought.unmatched) }, el('strong', {}, bought.unmatched + (bought.unmatched === 1 ? ' purchase has' : ' purchases have') + ' no known spending'), ' and ' + (bought.unmatched === 1 ? 'is' : 'are') + ' left out of the sum. If you remember what you paid, press Set price. ',
+      el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'aria-pressed': String(seshatBoughtOpen), onclick: () => { seshatBoughtOpen = !seshatBoughtOpen; seshatRedraw(); } }, seshatBoughtOpen ? 'Show all purchases' : 'Show only ' + (bought.unmatched === 1 ? 'this one' : 'these'))));
+    const boughtShown = seshatBoughtOpen ? bought.rows.filter(r => r.match.state === 'unmatched') : bought.rows;
+    const boughtFix = r => (r.outcome !== 'done' ? '' : el('button', { class: 'btn btn-small ' + (r.match.state === 'unmatched' ? 'btn-secondary' : 'btn-quiet'), type: 'button', onclick: () => seshatSetPrice(r, when(r.at)) }, r.match.state === 'unmatched' ? 'Set price' : 'Correct'));
+    boughtParts.push(el('div', { class: 'table-wrap' }, el('table', { class: 'data', 'data-seshat-bought': String(bought.rows.length) }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'What'), el('th', {}, 'Where'), el('th', {}, 'Price'), el('th', {}, '')),
+      ...boughtShown.map(r => el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.item ? pic(PantheonPurchases.typeOf(r.item)) : '', ' ', (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.outcome === 'done' ? '' : ' (not seen to finish)')),
+        el('td', {}, r.shopName || '?'), el('td', {}, ...boughtPrice(r),
+          purchaseInventory(r) ? el('div', { class: 'dim', 'data-bought-inventory': r.inventory.check || 'seen' }, purchaseInventory(r)) : ''), el('td', {}, boughtFix(r)))))));
+    if (bought.totals.length) boughtParts.push(el('p', {}, (bought.unmatched ? 'In all, without the ' + bought.unmatched + ' left out: ' : 'In all: ') + bought.totals.map(t => PantheonPurchases.priceText(t)).join(', ') + '.'));
+    boughtParts.push(el('p', { class: 'dim' }, "From the game's log: what was bought, when, and at which shop. A pack's count is its card reveals. The log does not say what a shop window's ware cost, so the price comes from the game's own vendor lists, or the wiki's shop table for what they lack (a plain purchase question gives the game's price itself). A listed price is counted only when the price on the shop's panel (Read vendor prices from the screen, in Heimdall) or what your inventory lost bears it out. Otherwise the purchase is left out of the sum until you set its price. When AlecaFrame saved your inventory shortly before and after a purchase, the line under its price says what your inventory shows was spent."));
   }
   tabsOf.flows.push(el('section', { class: 'section', 'data-seshat-purchases': '' }, ...boughtParts));
   // (2026-12-12, owner: "what did it contain and who was it with?") Trades with players, as the game's log wrote
@@ -368,7 +382,7 @@ function renderSeshat() {
         el('span', { class: 'dim', role: 'status' }, running ? 'Asking warframe.market: ' + run.done + ' of ' + run.of + '…' : (run && run.note) || (pricesOff ? 'Trade prices are switched off in Settings.' : !worth.unasked ? 'Every price is in.' : ''))));
       const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Ducats each'), el('th', {}, 'Traded in the last week'), el('th', {}, 'Before you sell')));
       // (Wave G [58]) The selling check on each row: what the part builds, whether you hold it built and mastered.
-      const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + a.lines[0]); };
+      const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + (a.verdict === 'fine' && /^No goal, saved build/.test(a.lines[0]) ? 'Nothing of yours needs it' : a.lines[0])); };
       const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
       for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, itemPageName(r.id, r.name, 's')), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
         el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' + (p && p.kept ? ' (older: read ' + new Date(p.fetchedAt).toLocaleString() + ')' : '') : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
@@ -413,9 +427,9 @@ function renderSeshat() {
     return tabsOf.sell;
   };
   const list3 = [
-    { id: 'costs', label: 'Costs', count: active.length || null, draw: () => tabsOf.costs },
-    { id: 'aside', label: 'Set aside', draw: () => tabsOf.aside },
-    { id: 'flows', label: 'Income and spending', draw: () => tabsOf.flows },
+    { id: 'costs', label: 'Costs', count: active.length || null, draw: () => tabsOf.costs, bare: !active.length },
+    { id: 'aside', label: 'Set aside', draw: () => tabsOf.aside, bare: !active.length },
+    { id: 'flows', label: 'Income and spending', draw: () => tabsOf.flows, bare: !active.length && !flows.records && !!spare.length },
     // (bug hunt 6) built once for this draw of Seshat: clicking back to it built it again (some 150 ms a click)
     { id: 'sell', label: 'Selling', count: spare.length || null, draw: () => sellMade || (sellMade = sellTab()) }];
   if (typeof subTabs === 'function') parts.push(subTabs('seshat', list3));
@@ -502,4 +516,37 @@ function seshatOtherIncome(S, account, keepNames) {
   }
   out.push(el('section', { class: 'section', 'data-seshat-mods-section': '' }, ...m));
   return out;
+}
+
+// (2026-12-25) What a purchase cost, set or corrected by the player: how many, and the whole price in each currency. A
+// dialog of its own, so that a redraw of the page takes nothing typed away. Kept by the helper (/api/vendors/correct).
+let seshatBoughtOpen = false;   // only the purchases left out of the sum are shown
+function seshatSetPrice(r, when) {
+  const P = PantheonPurchases, m = r.match, guess = r.parts || (m.ways && m.ways[0] ? m.ways[0].parts : []), count0 = r.parts ? r.count : m.ways && m.ways[0] ? m.ways[0].count : r.count;
+  const dlg = el('dialog', { class: 'slot-overlay', 'aria-label': 'What you paid' }), close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  const many = el('input', { class: 'field', type: 'number', min: '1', max: '9999', step: '1', value: String(count0) }), lines = el('div', {}), status = el('p', { class: 'dim', role: 'status' }, '');
+  const shown = c => (P.currencyName(c) === 'credits' ? 'Credits' : String(c).replace(/ \(guessed\)$/, ''));   // (a name guessed from an id, before the game data is in)
+  const known = [...new Set((purchasePanels || []).flatMap(v => (v.costs || []).map(c => c.currency)).concat(guess.map(x => x.currency), ['credits', 'Platinum', 'standing']).filter(Boolean).map(shown))].sort();
+  const names = el('datalist', { id: 'bought-currencies' }, ...known.map(c => el('option', { value: c })));
+  const line = x => lines.append(el('div', { class: 'row-actions' }, el('input', { class: 'field', type: 'number', min: '1', step: '1', 'aria-label': 'Amount', placeholder: 'Amount', value: x ? String(x.cost) : '' }),
+    el('input', { class: 'field', type: 'text', list: 'bought-currencies', maxlength: '60', 'aria-label': 'Currency', placeholder: 'Currency', value: x ? shown(x.currency) : '' })));
+  if (guess.length && guess.every(x => typeof x.cost === 'number')) guess.forEach(line); else line(null);
+  const send = async data => {
+    try { const a = await postJson('/api/vendors/correct', Object.assign({ at: r.at, item: r.item || r.name }, data)); purchaseFixes = a.corrections || []; close(); seshatRedraw(); }
+    catch (e) { status.textContent = 'That could not be saved. Try again in a moment.'; }
+  };
+  const save = () => {
+    const costs = [...lines.children].map(d => ({ amount: Number(d.children[0].value), currency: d.children[1].value.trim() })).filter(c => c.amount || c.currency), n = Number(many.value);
+    if (!Number.isInteger(n) || n < 1 || n > 9999) { status.textContent = 'How many: a whole number, 1 or more.'; return; }
+    if (!costs.length || costs.some(c => !Number.isInteger(c.amount) || c.amount < 1 || !c.currency)) { status.textContent = 'Each price needs a whole number and its currency.'; return; }
+    send({ count: n, costs });
+  };
+  dlg.append(el('div', { class: 'share-box' }, el('h2', {}, r.name), el('p', {}, 'Bought ' + when + '. What did you pay in all?'),
+    el('label', { class: 'share-name' }, el('span', {}, 'How many'), many), names, lines,
+    el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { if (lines.children.length < 6) line(null); } }, 'Add a currency')), status,
+    el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-main', type: 'button', onclick: save }, 'Save'), m.by.includes('you') ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => send({ clear: true }) }, 'Take back my correction') : '',
+      el('button', { class: 'btn btn-secondary', type: 'button', onclick: close }, 'Cancel'))));
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  document.body.append(dlg);
+  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
 }

@@ -12,6 +12,7 @@
 
 Set-StrictMode -Version 2.0
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
+Import-Module (Join-Path $PSScriptRoot '..\helper\Pantheon.PictureData.psm1') -DisableNameChecking
 $script:StatusNames = @('Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Radiation', 'Gas', 'Magnetic', 'Viral', 'Corrosive')
 # Statuses that deal damage over time (wiki: Status Effect - Slash bleed, Heat burn, Toxin poison, Gas cloud,
 # Electricity shock).
@@ -2225,21 +2226,25 @@ function Export-PantheonRecording {
     if (-not (Test-Path -LiteralPath $rd)) { [void](New-Item -ItemType Directory -Path $rd -Force) }
     # Logs and small files, as they are now.
     foreach ($f in 'session.json', 'log.jsonl', 'glyphs.jsonl', 'numbers.jsonl', 'numbers-info.json', 'screens.jsonl', 'purged.jsonl', 'shrunk.jsonl', 'deleted.json') {
-        $src = Join-Path $Dir $f; if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $rd $f) -Force }
+        $src = Join-Path $Dir $f; $dst = Join-Path $rd $f
+        # (2026-12-26) A recording's list of numbers can be shorter now than when it was exported: the fuller copy stays.
+        if ($f -eq 'numbers.jsonl' -and (Test-Path -LiteralPath $src) -and (Test-Path -LiteralPath $dst) -and (Get-Item -LiteralPath $dst).Length -gt (Get-Item -LiteralPath $src).Length) { continue }
+        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $rd $f) -Force }
     }
-    # Icons: every caught crop, with the owner's answer when there is one.
+    # Icons: every caught crop, with the owner's answer when there is one. (2026-12-26) The picture itself stays in the
+    # recording's own folder, which no clean-up deletes; the dataset had a second copy of each (56 MB), which nothing read.
+    # The line names it as before. The same for the screens below.
     $reviews = Get-PantheonGlyphReviews -Root $Root
     $iconDir = Join-Path $ds ('items\icons\' + $rec)
     $icons = New-Object System.Text.StringBuilder; $nIcons = 0; $nIconsAnswered = 0
     $gl = Join-Path $Dir 'glyphs.jsonl'
     if (Test-Path -LiteralPath $gl) {
-        if (-not (Test-Path -LiteralPath $iconDir)) { [void](New-Item -ItemType Directory -Path $iconDir -Force) }
         foreach ($l in [System.IO.File]::ReadLines($gl)) {
             if (-not $l) { continue }
             try { $g = ConvertFrom-Json $l } catch { continue }
             $src = Join-Path $Dir $g.file
             $name = Split-Path ([string]$g.file) -Leaf
-            if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $iconDir $name) -Force }
+            if (Test-Path -LiteralPath $src) { Remove-PantheonSecondCopy -Copy (Join-Path $iconDir $name) -Own $src }
             $rv = $reviews[[string]$g.id]
             $line = [ordered]@{ id = [string]$g.id; rec = $rec; t = [long]$g.t; file = ('icons/' + $rec + '/' + $name); bits = [string]$g.bits
                 reader = [ordered]@{ guess = [string]$g.guess; distance = [int]$g.distance }
@@ -2248,9 +2253,13 @@ function Export-PantheonRecording {
         }
     }
     [System.IO.File]::WriteAllText((Join-Path $ds ('items\icons-' + $rec + '.jsonl')), $icons.ToString(), $script:Utf8)
-    # Damage numbers: each box as a crop with margin from its sample picture, the reading and the owner's answer.
+    # Damage numbers: each box with its reading and the owner's answer, and for an answered one its crop with margin from the
+    # sample picture. (2026-12-26) One without an answer gets no crop, and one made earlier goes: nothing learns from it, and
+    # the recording's own number picture, which is there, holds it, so an answer given later gets its crop at the next export.
+    # Those of an earlier export whose picture is gone since stay listed as they were, with their crops: the only copy.
     $numDir = Join-Path $ds ('items\numbers\' + $rec)
     $nums = New-Object System.Text.StringBuilder; $nNums = 0; $nNumsAnswered = 0
+    $numList = Join-Path $ds ('items\numbers-' + $rec + '.jsonl'); $numSeen = New-Object 'System.Collections.Generic.HashSet[string]'
     $samples = @(Get-PantheonNumberSamples -Dir $Dir -Reviews (Get-PantheonNumberReviews -Root $Root))
     foreach ($smp in $samples) {
         if (-not (Test-Path -LiteralPath $smp.Image)) { continue }
@@ -2264,21 +2273,28 @@ function Export-PantheonRecording {
                 $r.Intersect((New-Object System.Drawing.Rectangle(0, 0, $b.Width, $b.Height)))
                 if ($r.Width -le 0 -or $r.Height -le 0) { continue }
                 $name = '{0}-{1}.png' -f $smp.T, $it.I
-                [Pantheon.Vision]::SaveCrop($b, $r, (Join-Path $numDir $name))
                 $rv = $it.Review
-                $line = [ordered]@{ id = $it.Id; rec = $rec; t = $smp.T; file = ('numbers/' + $rec + '/' + $name); box = [ordered]@{ x = $it.X - $r.X; y = $it.Y - $r.Y; w = $it.W; h = $it.H }
+                if ($rv) { [Pantheon.Vision]::SaveCrop($b, $r, (Join-Path $numDir $name)) } else { try { [System.IO.File]::Delete((Join-Path $numDir $name)) } catch { } }
+                $line = [ordered]@{ id = $it.Id; rec = $rec; t = $smp.T; file = $(if ($rv) { 'numbers/' + $rec + '/' + $name } else { '' }); box = [ordered]@{ x = $it.X - $r.X; y = $it.Y - $r.Y; w = $it.W; h = $it.H }
                     origin = $it.Origin; reader = [ordered]@{ colour = $it.Colour; glyphs = $it.Glyphs; icon = $it.Icon; bangs = $it.Bangs; text = $it.Text; value = $it.Value; ocr = $it.Ocr; via = $it.Via; why = $it.Why }
                     answer = $(if ($rv) { [ordered]@{ area = [string]$rv.area; value = [double]$rv.value; shown = [string](Get-PantheonValue $rv 'shown' ''); kind = [string]$rv.kind; status = [bool]$rv.status; at = [long](Get-PantheonValue $rv 'at' 0) } } else { $null }) }
+                [void]$numSeen.Add([string]$it.Id)
                 [void]$nums.AppendLine((ConvertTo-Json $line -Depth 4 -Compress)); $nNums++; if ($rv) { $nNumsAnswered++ }
             }
         } finally { $b.Dispose() }
     }
-    [System.IO.File]::WriteAllText((Join-Path $ds ('items\numbers-' + $rec + '.jsonl')), $nums.ToString(), $script:Utf8)
+    if (Test-Path -LiteralPath $numList) {
+        foreach ($l in [System.IO.File]::ReadAllLines($numList)) {
+            $im = [regex]::Match($l, '^\{"id":"([^"]+)"'); if (-not $im.Success -or -not $numSeen.Add($im.Groups[1].Value)) { continue }
+            [void]$nums.AppendLine($l); $nNums++; if ($l -match '"answer":\{') { $nNumsAnswered++ }
+        }
+    }
+    [System.IO.File]::WriteAllText($numList, $nums.ToString(), $script:Utf8)
     # Screens (context watcher samples) with the owner's labels.
     $scrDir = Join-Path $ds ('items\screens\' + $rec)
     $scr = New-Object System.Text.StringBuilder; $nScr = 0
     foreach ($x in @(Get-PantheonScreenSamples -Root $Root | Where-Object { $_.Rec -eq $rec })) {
-        if (Test-Path -LiteralPath $x.Image) { if (-not (Test-Path -LiteralPath $scrDir)) { [void](New-Item -ItemType Directory -Path $scrDir -Force) }; Copy-Item -LiteralPath $x.Image -Destination (Join-Path $scrDir (Split-Path $x.Image -Leaf)) -Force }
+        if (Test-Path -LiteralPath $x.Image) { Remove-PantheonSecondCopy -Copy (Join-Path $scrDir (Split-Path $x.Image -Leaf)) -Own $x.Image }
         [void]$scr.AppendLine((ConvertTo-Json ([ordered]@{ id = $x.Id; rec = $rec; t = $x.T; file = ('screens/' + $rec + '/' + (Split-Path $x.Image -Leaf)); sig = $x.Sig; reader = [ordered]@{ guess = $x.Guess; distance = $x.Distance; hint = $x.Hint }; answer = $(if ($x.Reviewed) { [ordered]@{ label = $x.Label } } else { $null }) }) -Depth 4 -Compress)); $nScr++
     }
     if ($nScr) { [System.IO.File]::WriteAllText((Join-Path $ds ('items\screens-' + $rec + '.jsonl')), $scr.ToString(), $script:Utf8) }
@@ -2323,6 +2339,33 @@ function Update-PantheonDatasetManifest {
     return [pscustomobject]$m
 }
 
+function Test-PantheonRecordingExport {
+    # Reads an export back from the disk before the frames it came from are deleted (2026-12-25): '' when every icon,
+    # number and screen it counted is listed and its small picture is there (an icon's or a screen's in the recording's own
+    # folder or, from older exports, in the dataset), else what is missing.
+    param([string]$Root, [string]$Rec)
+    $ds = Join-Path $Root 'dataset'
+    try { $e = [System.IO.File]::ReadAllText((Join-Path $ds ('recordings\' + $Rec + '\export.json'))) | ConvertFrom-Json } catch { return 'its export.json does not read' }
+    foreach ($kind in 'icons', 'numbers', 'screens') {
+        $want = [int](Get-PantheonValue $e $kind 0); if (-not $want) { continue }
+        $list = Join-Path $ds ('items\' + $kind + '-' + $Rec + '.jsonl'); $n = 0
+        if (-not (Test-Path -LiteralPath $list)) { return ('no list of ' + $kind) }
+        foreach ($l in [System.IO.File]::ReadLines($list)) {
+            if (-not $l) { continue }
+            try { $j = ConvertFrom-Json $l } catch { return ('a line of ' + $kind + ' does not read') }
+            if ($kind -eq 'numbers' -and -not $j.answer) { $n++; continue }   # no answer: a line without a crop, or one let go of since
+            $f = Get-Item -LiteralPath (Join-Path $ds ('items\' + ([string]$j.file).Replace('/', '\'))) -ErrorAction SilentlyContinue
+            # (One neither has was never caught.)
+            $own = Join-Path $Root ($Rec + '\' + $(if ($kind -eq 'icons') { 'glyphs' } else { 'screens' }) + '\' + (Split-Path ([string]$j.file) -Leaf))
+            if ($kind -ne 'numbers' -and (Test-Path -LiteralPath $own)) { $f = Get-Item -LiteralPath $own }
+            if (($f -and -not $f.Length) -or (-not $f -and $kind -eq 'numbers')) { return ('a picture of ' + $kind + ' is missing') }
+            $n++
+        }
+        if ($n -ne $want) { return ('{0} of {1} {2} are listed' -f $n, $want, $kind) }
+    }
+    return ''
+}
+
 function Remove-PantheonRecordingFrames {
     # Deletes a recording's frames once it has been exported (refused otherwise). The names and sizes of the deleted frames
     # are kept (deleted.json, also in the dataset). Returns the bytes freed.
@@ -2330,6 +2373,8 @@ function Remove-PantheonRecordingFrames {
     $rec = Split-Path $Dir -Leaf
     $ds = Get-PantheonDatasetFolder -Root $Root
     if (-not (Test-Path -LiteralPath (Join-Path $ds ('recordings\' + $rec + '\export.json')))) { throw ('Recording ' + $rec + ' is not exported yet; export it before deleting its frames.') }
+    $missing = Test-PantheonRecordingExport -Root $Root -Rec $rec
+    if ($missing) { throw ('Recording ' + $rec + ' is not whole in the dataset (' + $missing + '); its frames stay.') }
     $fd = Join-Path $Dir 'frames'
     if (-not (Test-Path -LiteralPath $fd)) { return 0L }
     $files = @(Get-ChildItem -LiteralPath $fd -File)
@@ -2343,14 +2388,60 @@ function Remove-PantheonRecordingFrames {
     return $bytes
 }
 
+# (2026-12-25) Pictures and recordings from before this moment are held: nothing deletes them by itself, and they count
+# towards no limit, until every screen reader has given the same results on them before and after. Letting go of them is a
+# later step of its own: this date then goes. What the owner deletes with a button that asks is not touched by this.
+$script:PictureHoldBefore = New-Object DateTime 2026, 12, 27, 0, 0, 0, ([DateTimeKind]::Utc)
+
+function Get-PantheonPictureHold { return $script:PictureHoldBefore }
+
+function Test-PantheonPictureHeld {
+    # $true for a file or folder made or last written before -Before (one of the two is enough: a copy keeps only one of
+    # them), and for one whose dates cannot be read.
+    param([string]$Path, [DateTime]$Before = $script:PictureHoldBefore)
+    try {
+        $i = if ([IO.Directory]::Exists($Path)) { New-Object IO.DirectoryInfo $Path } else { New-Object IO.FileInfo $Path }
+        return (-not $i.Exists) -or $i.CreationTimeUtc -lt $Before -or $i.LastWriteTimeUtc -lt $Before
+    } catch { return $true }
+}
+
+function Get-PantheonRecordingDoubt {
+    # Why a recording's frames must not go for being old ('' when they may): something it read (an icon, a number, a
+    # screen) has no answer from the owner, or cannot be looked at, or it read nothing at all. An answer is the only thing
+    # that says a reading is right, so one without counts as doubtful however sure the reader was.
+    param([string]$Root, [string]$Dir)
+    $rec = Split-Path $Dir -Leaf; $read = 0; $open = 0
+    foreach ($kind in @(@('glyphs.jsonl', (Get-PantheonGlyphReviews -Root $Root)), @('screens.jsonl', (Get-PantheonScreenReviews -Root $Root)))) {
+        $p = Join-Path $Dir $kind[0]; if (-not (Test-Path -LiteralPath $p)) { continue }
+        foreach ($l in [System.IO.File]::ReadLines($p)) {
+            if (-not $l) { continue }
+            $read++
+            if ($l -notmatch '"id":"([^"]+)"') { $open++; continue }
+            $a = $kind[1][$Matches[1]]; if (-not $a -or [string]$a.label -eq 'Unsure') { $open++ }
+        }
+    }
+    $p = Join-Path $Dir 'numbers.jsonl'
+    if (Test-Path -LiteralPath $p) {
+        $lines = @([System.IO.File]::ReadLines($p) | Where-Object { $_ }).Count
+        $samples = @(Get-PantheonNumberSamples -Dir $Dir)
+        $read += $lines; $open += $lines - $samples.Count
+        foreach ($s in $samples) { foreach ($i in @($s.Items)) { if (-not $i.Review -or [double](Get-PantheonValue $i.Review 'value' -1) -lt 0) { $open++ } } }
+    }
+    if (-not $read) { return 'nothing was read in it' }
+    if ($open) { return ('{0} readings have no sure answer' -f $open) }
+    return ''
+}
+
 function Get-PantheonRecordingStates {
     # Every recording with its frames on disk, answers, export state and when it expires (ExpireDays after it started;
-    # sooner, oldest first, while frames on disk pass ExpireGB).
-    param([string]$Root, [int]$ExpireDays = 14, [double]$ExpireGB = 3)
+    # sooner, oldest first, while frames on disk pass ExpireGB). One from before -HoldBefore is Held: it never expires and
+    # does not count towards ExpireGB. (2026-12-25) One whose readers are not all in -Proven, or that has a doubtful or
+    # missing reading, never expires for its days: Stays says why, and only ExpireGB takes it.
+    param([string]$Root, [int]$ExpireDays = 14, [double]$ExpireGB = 3, [DateTime]$HoldBefore = $script:PictureHoldBefore, [string[]]$Proven = (Get-PantheonProvenReaders))
     if (-not (Test-Path -LiteralPath $Root)) { return @() }
     $reviews = Get-PantheonGlyphReviews -Root $Root
     $ds = Join-Path $Root 'dataset'
-    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $proved = Test-PantheonPictureProven -Kind 'recording' -Proven $Proven
     $list = @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object { $_.Name -match '^\d{8}-\d{6}$' } | Sort-Object Name | ForEach-Object {
         $d = $_.FullName; $fd = Join-Path $d 'frames'
         $files = @(); if (Test-Path -LiteralPath $fd) { $files = @(Get-ChildItem -LiteralPath $fd -File) }
@@ -2365,25 +2456,30 @@ function Get-PantheonRecordingStates {
         if (Test-Path -LiteralPath $gl) { foreach ($l in [System.IO.File]::ReadLines($gl)) { if ($l -match '"id":"([^"]+)"') { $caught++; if ($reviews.ContainsKey($Matches[1])) { $answered++ } } } }
         [pscustomobject]@{ Name = $_.Name; Dir = $d; Started = $started; Frames = $files.Count; Bytes = [long](Get-PantheonTotal $files 'Length')
             Icons = $caught; IconsAnswered = $answered; Exported = $e; FramesDeleted = (Test-Path -LiteralPath (Join-Path $d 'deleted.json')) -and -not $files.Count
-            ExpiresAt = $started.AddDays($ExpireDays); Expired = $false; Why = '' }
+            ExpiresAt = $started.AddDays($ExpireDays); Expired = $false; Why = ''
+            Stays = $(if (-not $files.Count) { '' } elseif (-not $proved) { 'its readers are not all proven yet' } else { Get-PantheonRecordingDoubt -Root $Root -Dir $d })
+            Held = $started.ToUniversalTime() -lt $HoldBefore -or (Test-PantheonPictureHeld -Path $d -Before $HoldBefore) }
     })
-    foreach ($r in $list) { if ($r.Frames -and (Get-Date) -ge $r.ExpiresAt) { $r.Expired = $true; $r.Why = 'older than ' + $ExpireDays + ' days' } }
-    $total = [long](Get-PantheonTotal @($list | Where-Object { -not $_.Expired }) 'Bytes')
+    foreach ($r in $list) { if ($r.Frames -and -not $r.Held -and -not $r.Stays -and (Get-Date) -ge $r.ExpiresAt) { $r.Expired = $true; $r.Why = 'older than ' + $ExpireDays + ' days' } }
+    $total = [long](Get-PantheonTotal @($list | Where-Object { -not $_.Expired -and -not $_.Held }) 'Bytes')
     foreach ($r in $list) {
         if ($total -le $ExpireGB * 1GB) { break }
-        if ($r.Expired -or -not $r.Frames) { continue }
+        if ($r.Expired -or $r.Held -or -not $r.Frames) { continue }
         $r.Expired = $true; $r.Why = 'frames on disk past ' + $ExpireGB + ' GB (oldest first)'; $total -= $r.Bytes
     }
     return $list
 }
 
 function Invoke-PantheonExpiry {
-    # Exports, then deletes the frames of, every expired recording (never the one being recorded). Returns what was done.
-    param([string]$Root, [int]$ExpireDays = 14, [double]$ExpireGB = 3, [string]$Skip = '', [scriptblock]$Progress = $null)
+    # Exports, then deletes the frames of, every expired recording (never the one being recorded, never a held one).
+    # Returns what was done.
+    param([string]$Root, [int]$ExpireDays = 14, [double]$ExpireGB = 3, [string]$Skip = '', [scriptblock]$Progress = $null, [DateTime]$HoldBefore = $script:PictureHoldBefore, [string[]]$Proven = (Get-PantheonProvenReaders))
     $done = @()
-    foreach ($r in @(Get-PantheonRecordingStates -Root $Root -ExpireDays $ExpireDays -ExpireGB $ExpireGB | Where-Object { $_.Expired -and $_.Name -ne $Skip })) {
-        $x = Export-PantheonRecording -Root $Root -Dir $r.Dir -Progress $Progress
-        $freed = Remove-PantheonRecordingFrames -Root $Root -Dir $r.Dir
+    foreach ($r in @(Get-PantheonRecordingStates -Root $Root -ExpireDays $ExpireDays -ExpireGB $ExpireGB -HoldBefore $HoldBefore -Proven $Proven | Where-Object { $_.Expired -and $_.Name -ne $Skip })) {
+        # (2026-12-25) One that cannot be exported whole (a full disk, a picture that does not read) keeps its frames and
+        # is tried again at the next opening; the others go on.
+        try { $x = Export-PantheonRecording -Root $Root -Dir $r.Dir -Progress $Progress; $freed = Remove-PantheonRecordingFrames -Root $Root -Dir $r.Dir }
+        catch { $done += [pscustomobject]@{ Name = $r.Name; Why = 'kept: ' + $_.Exception.Message; Freed = 0L; Export = $null }; continue }
         $done += [pscustomobject]@{ Name = $r.Name; Why = $r.Why; Freed = $freed; Export = $x }
     }
     return $done
@@ -3444,11 +3540,13 @@ function Invoke-PantheonScenario {
 function New-PantheonNumberExport {
     # For recordings made before the DPS audit: finds and reads the damage numbers in the saved frames (a few at a time,
     # Step-PantheonNumberExport), as the recorder does, with the weapon and fire rate from the HUD. Earlier results for
-    # that recording (numbers.jsonl, numbers\) are replaced.
+    # that recording (numbers.jsonl, numbers\) are replaced. (2026-12-26, review) With no frame left to read (they were
+    # exported and deleted) it throws: the earlier results could not be made again.
     param([string]$Dir)
-    Import-PantheonVision
     $fd = Join-Path $Dir 'frames'
     $files = if (Test-Path -LiteralPath $fd) { @(Get-ChildItem -LiteralPath $fd -Filter *.png | Where-Object { $_.BaseName -match '^\d{13}$' } | Sort-Object Name) } else { @() }
+    if (-not @($files).Count) { throw 'This recording has no frames left to read; its numbers stay as they are.' }
+    Import-PantheonVision
     foreach ($old in 'numbers.jsonl', 'numbers-info.json') { $p = Join-Path $Dir $old; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }
     $nd = Join-Path $Dir 'numbers'; if (Test-Path -LiteralPath $nd) { Remove-Item -LiteralPath $nd -Recurse -Force }
     $queue = New-Object System.Collections.Generic.Queue[object]
@@ -4857,7 +4955,7 @@ function Get-PantheonSnapshotNeeds {
         foreach ($l in $m.layouts) {
             $mine = @($all | Where-Object { $_.Screen -eq $m.screen -and $_.Layout -eq $l.name })
             $doneAll = @($mine | Where-Object { $_.Done })
-            $done = @($doneAll | Where-Object { -not $_.Preview })
+            $done = $doneAll   # (2026-12-25) one whose picture went once it was labelled counts too
             $r = 0; $n = 0; foreach ($s in $doneAll) { $q = Measure-PantheonSnapshot $s; $r += $q.Right; $n += $q.Fields }
             $wait = @($mine | Where-Object { -not $_.Done }) | Select-Object -First 1
             [pscustomobject]@{ Rank = [int]$m.rank; Screen = [string]$m.screen; Layout = [string]$l.name; How = [string]$l.how; Have = $mine.Count; Done = $done.Count; Wanted = $want
@@ -5650,6 +5748,10 @@ function Convert-PantheonSnapshotToCheck {
     if (-not (Test-Path -LiteralPath $small) -or (Get-Item -LiteralPath $small).Length -lt 100) { return 0L }
     $s.Kind = 'check'
     Write-PantheonSnapshot -Root $Root -Record (ConvertTo-PantheonSnapshotRecord $s)
+    # (2026-12-25) The labels are read back from the disk before the picture goes: every field, as it was.
+    $back = Get-PantheonSnapshot -Root $Root -Id $Id
+    $said = { param($x) (@($x.Fields) | ForEach-Object { [string]$_.Kind + '|' + $_.Name + '|' + $_.Says }) -join "`n" }
+    if (-not $back -or -not $back.Done -or (& $said $back) -cne (& $said $s)) { [System.IO.File]::Delete($small); return 0L }
     [System.IO.File]::Delete($s.Image)
     # (At least 1 when the picture was dropped: a tiny flat picture can be smaller than its preview.)
     return [long][Math]::Max(1, $before - (Get-Item -LiteralPath $small).Length)
@@ -5676,6 +5778,6 @@ Export-ModuleMember -Function Import-PantheonVision, Get-PantheonTrainerFolder, 
     Get-PantheonTimedScore, Save-PantheonTimedRun, Get-PantheonBestTimedRun,
     Get-PantheonNumberChoices, Get-PantheonAnswerFile, Get-PantheonCategoryUse, Get-PantheonOwnCategories, Rename-PantheonCategory, Remove-PantheonCategory, Get-PantheonCustomCategories, Add-PantheonCustomCategory, Get-PantheonFieldChoices, Get-PantheonChoiceGroups, Get-PantheonNumberKind, Save-PantheonNumberSample, Get-PantheonNumberReviews, Save-PantheonNumberReview, ConvertTo-PantheonNumberValue, Get-PantheonBoxConfidence, Get-PantheonKindColour, Get-PantheonNumberSamples, Get-PantheonAuditedDps, New-PantheonNumberExport, Step-PantheonNumberExport,
     Select-PantheonNumberReading, Read-PantheonNumberByShapes, ConvertTo-PantheonDamageNumber, Get-PantheonSampleGlyphs, Read-PantheonNumberGlyphs, Update-PantheonNumberGlyphs, Get-PantheonNumberTemplates, Measure-PantheonNumberScore, Measure-PantheonIconScore,
-    Get-PantheonTotal, Get-PantheonDatasetFolder, Get-PantheonWholeFrames, Select-PantheonReserveFrames, Export-PantheonRecording, Update-PantheonDatasetManifest, Remove-PantheonRecordingFrames, Get-PantheonRecordingStates, Invoke-PantheonExpiry, Read-PantheonDatasetIconReviews,
+    Get-PantheonTotal, Get-PantheonDatasetFolder, Get-PantheonWholeFrames, Select-PantheonReserveFrames, Export-PantheonRecording, Update-PantheonDatasetManifest, Test-PantheonRecordingExport, Remove-PantheonRecordingFrames, Get-PantheonRecordingStates, Get-PantheonRecordingDoubt, Invoke-PantheonExpiry, Get-PantheonPictureHold, Test-PantheonPictureHeld, Read-PantheonDatasetIconReviews,
     Get-PantheonCalibration, Get-PantheonConfidence, Get-PantheonKindThreshold, Get-PantheonGoldShown, Get-PantheonShotTime, Get-PantheonInvigorationWeek, Get-PantheonReadersLast, Add-PantheonScreenModelSample, Get-PantheonInvigorationPools, Get-PantheonWarframeNames, Test-PantheonWordLike, Find-PantheonInvigorationBuff, Find-PantheonFrameName, Read-PantheonInvigorationLines, Read-PantheonInvigoration, Get-PantheonReaderGoldFolder, Add-PantheonReaderGold, Get-PantheonReaderLabels, Save-PantheonReaderLabels, Set-PantheonInvigorationGold, Measure-PantheonInvigorationReader, Get-PantheonScreenWordMap, ConvertTo-PantheonScreenWords, Get-PantheonScreenFramePath, Get-PantheonScreenWordCache, Update-PantheonScreenWords, New-PantheonScreenModel, Find-PantheonScreenCombined, Get-PantheonScreenVisits, Get-PantheonGameVocabulary, Get-PantheonCharErrorRate, Invoke-PantheonVocabSnap, Measure-PantheonOcrQuality, Format-PantheonOcrQuality, Get-PantheonValueType, Get-PantheonRoleFromKind, ConvertTo-PantheonBoxAnswer, ConvertFrom-PantheonBoxAnswer, Get-PantheonDroppedSamples, Set-PantheonDroppedSample, Get-PantheonBoxKeys, Find-PantheonRepeatBoxes, Update-PantheonGlyphGuesses, Update-PantheonScreenGuesses, ConvertTo-PantheonTextKey, Get-PantheonTextLearned, Get-PantheonTextSuggestion, Get-PantheonScreenFromText, Read-PantheonNumberByShapes, Select-PantheonNumberReading, ConvertTo-PantheonDamageNumber, Get-PantheonNumberTemplates, Read-PantheonOcrLines, Get-PantheonTextFrames, New-PantheonTextScan, Step-PantheonTextScan, Read-PantheonBitmapCopy, Save-PantheonJpeg, Get-PantheonTextReviews, Save-PantheonTextReview, Get-PantheonSampleScreens, Save-PantheonSampleScreen, Test-PantheonTextSame, Get-PantheonTextSamples, Get-PantheonOcrSamples, Get-PantheonSampleDoubt, Get-PantheonAnswerDoubt, Measure-PantheonTextScore, Get-PantheonScoreBounds, Get-PantheonAnswersNeeded, Get-PantheonFieldTarget, Test-PantheonNeedsReview, Get-PantheonIconPredictions, Test-PantheonIconRight, New-PantheonFieldResult, Measure-PantheonReaders, Get-PantheonReadersCached, Get-PantheonScoreHistory, ConvertFrom-PantheonJsonFast, Get-PantheonKey, Get-PantheonReviewQueue,
     Get-PantheonScreenKinds, Get-PantheonScreenGroup, Add-PantheonScreenKind, Get-PantheonEeScreens, Update-PantheonEeLearned, Get-PantheonCombatTimes, Get-PantheonScreenGuess, Get-PantheonScreenRuns, Get-PantheonScenarioHits, Test-PantheonScenarioHit, Invoke-PantheonScenario, New-PantheonEeTail, Read-PantheonEeTail, Get-PantheonEeHint, Get-PantheonScreenReviews, Save-PantheonScreenReview, Get-PantheonScreenSamples, Get-PantheonScreenExamples, Find-PantheonScreen, Test-PantheonCombatScreen, Test-PantheonInMission, Get-PantheonScreenTimeline, Get-PantheonContextAt, Step-PantheonWatcher, Add-PantheonReserveScreens, Get-PantheonScreenPredictions

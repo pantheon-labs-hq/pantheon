@@ -13,8 +13,8 @@
 
   T('social scopes: plan 50\'s picks and stats are the scopes, with the first ticks as defaults; no public audience', () => {
     const l = S.labels(), c = S.clean({});
-    return l.length === 16 && c.scopes['squads'].audience === 'nobody' && c.scopes['goals'].audience === 'nobody' && c.scopes['wishlist'].audience === 'nobody' && c.scopes['tradeables'].audience === 'nobody' && l.slice(11).every(x => x.help === true) && c.scopes['presence'].audience === 'nobody' && l[10].live === true && c.scopes['relics'].audience === 'nobody' && l[11].help === true && c.scopes['acct.pictures'].audience === 'nobody' && c.scopes['acct.arsenal'].audience === 'all' && c.scopes['acct.credits'].audience === 'nobody' && c.scopes['acct.looks'].audience === 'nobody' && c.scopes['acct.stats'].audience === 'all'
-      && S.clean({ scopes: { 'acct.mods': { audience: 'public' } } }).scopes['acct.mods'].audience === 'all' && !S.AUDIENCES.includes('public') && S.isLabel('acct.quests') && !S.isLabel('posts');
+    return l.length === 18 && c.scopes['profile'].audience === 'all' && c.scopes['posts'].audience === 'nobody' && c.scopes['squads'].audience === 'nobody' && c.scopes['goals'].audience === 'nobody' && c.scopes['wishlist'].audience === 'nobody' && c.scopes['tradeables'].audience === 'nobody' && l[11].label === 'profile' && l[11].live === true && l.slice(12).every(x => x.help === true) && c.scopes['presence'].audience === 'nobody' && l[10].live === true && c.scopes['relics'].audience === 'nobody' && l[12].help === true && c.scopes['acct.pictures'].audience === 'nobody' && c.scopes['acct.arsenal'].audience === 'all' && c.scopes['acct.credits'].audience === 'nobody' && c.scopes['acct.looks'].audience === 'nobody' && c.scopes['acct.stats'].audience === 'all'
+      && S.clean({ scopes: { 'acct.mods': { audience: 'public' } } }).scopes['acct.mods'].audience === 'all' && !S.AUDIENCES.includes('public') && S.isLabel('acct.quests') && !S.isLabel('nothing');
   });
 
   T('social scopes: readers are friends only: all, chosen, or nobody; blocked and pending contacts never read', () => {
@@ -24,7 +24,7 @@
   });
 
   T('social scopes: a new friend under "All friends" just gets the key; taking one off rotates that scope only, with the key for everyone who stays', () => {
-    const st = {}, given = { 'acct.arsenal': ['a'], 'acct.mods': ['a', 'b'], 'acct.quests': ['a', 'b'], 'acct.standing': ['a', 'b'], 'acct.stats': ['a', 'b'] };
+    const st = {}, given = { 'acct.arsenal': ['a'], 'acct.mods': ['a', 'b'], 'acct.quests': ['a', 'b'], 'acct.standing': ['a', 'b'], 'acct.stats': ['a', 'b'], profile: ['a', 'b'] };
     const ch = S.changes(st, friends(['a', 'b']), given), ars = ch.find(c => c.label === 'acct.arsenal');
     const st2 = { scopes: { 'acct.mods': { audience: 'chosen', chosen: ['a'] } } };
     const ch2 = S.changes(st2, friends(['a', 'b']), Object.assign({}, given, { 'acct.arsenal': ['a', 'b'] })), mods = ch2.find(c => c.label === 'acct.mods');

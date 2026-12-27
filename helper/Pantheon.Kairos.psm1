@@ -11,6 +11,7 @@
 #    alerts were already sent (so each goes out once). The sending itself is in Pantheon.Helper.psm1.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:MaxCustomTasks = 60
@@ -404,8 +405,7 @@ function Save-PantheonKairos {
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; done = $State.done; custom = @($State.custom); hidden = @($State.hidden); phone = $State.phone; sent = $State.sent }) -Depth 4
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
 }
 
 function Set-PantheonKairosTick {

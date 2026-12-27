@@ -295,10 +295,8 @@ function renderEbisu() {
   // New syndicate items since you last looked (plan 24 step 3).
   // (Plan 56) The standing on screen, for the assistant's card of this page.
   if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('ebisu', { onTab: 'standing', numbers: rep.factions.filter(r => r.group !== 'New').slice(0, 10).map(r => ({ what: r.name, value: 'rank ' + r.rank + ', ' + ebisuNumber(r.standing) + ' standing' + (r.hasDailyLimit && !r.noDailyLimit ? ', ' + ebisuNumber(r.leftToday) + ' left today' : '') })) });
-  const notice = ebisuNewItems(rep);
-  if (notice) parts.push(notice);
   const tabs = [
-    { id: 'standing', label: 'Standing', count: rep.factions.filter(r => r.group !== 'New').length, draw: () => ebisuStandingTab(rep) },
+    { id: 'standing', label: 'Standing', count: rep.factions.filter(r => r.group !== 'New').length, draw: () => [ebisuNewItems(rep), ...ebisuStandingTab(rep)] },
     { id: 'shops', label: 'Shops', draw: () => ebisuShopsTab(rep) }
   ];
   const metaNow = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
@@ -312,7 +310,7 @@ function renderEbisu() {
   return parts;
 }
 
-// ---------- New syndicate items (the notice above the tabs) ----------
+// ---------- New syndicate items (a folded line at the top of the Standing tab) ----------
 function ebisuNewItems(rep) {
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (!meta || !meta.key) return null;
@@ -340,13 +338,12 @@ function ebisuNewItems(rep) {
     return el('details', { class: 'notice-pick' }, el('summary', { class: 'need-chip', 'aria-description': shops.length + ' shops take it: pick one' }, ...inner),
       el('div', { class: 'shop-drop-body' }, el('p', { class: 'dim' }, 'Taken by:'), el('ul', { class: 'plain' }, ...shops.map(r => el('li', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => ebisuShopOpen(r.tag, '') }, 'Open ' + r.name + ' →'))))));
   };
-  return el('section', { class: 'card ebisu-notice', role: 'status' },
-    el('div', { class: 'row-actions' }, el('strong', {}, cmp.gains.length + (cmp.gains.length === 1 ? ' new syndicate item' : ' new syndicate items') + ' since you last looked'),
-      el('button', { class: 'btn btn-secondary', type: 'button', onclick: markAll }, 'Mark as seen')),
+  return el('section', { class: 'ebisu-notice', role: 'status' }, el('button', { class: 'btn btn-quiet', type: 'button', onclick: markAll }, 'Mark as seen'),
+    plainDetails('ebisu.new', cmp.gains.length + (cmp.gains.length === 1 ? ' new syndicate item' : ' new syndicate items') + ' since you last looked',
     ...[...byFaction.entries()].map(([faction, list]) => el('p', { class: 'chip-row' }, el('span', { class: 'dim' }, faction + ': '),
       ...list.slice(0, 12).map(chip),
       list.length > 12 ? el('span', { class: 'dim' }, 'and ' + (list.length - 12) + ' more') : null)),
-    el('p', { class: 'dim' }, 'Click an item to open the shop that takes it.'));
+    el('p', { class: 'dim' }, 'Click an item to open the shop that takes it.')));
 }
 
 // ---------- Operations (event shops, shown only while one runs or is announced) ----------
@@ -392,7 +389,7 @@ function ebisuShopsState(redraw) {
   if (ebisuShops || t.loading || !t.problem) return el('p', { class: 'dim', role: 'status' }, 'Reading the shop table\u2026');
   return el('div', { class: 'lo-message', role: 'status', 'data-shops-failed': '1' },
     el('p', { class: 'bad' }, t.problem + (t.tries < EBISU_SHOPS_TRIES ? ' Pantheon tries again in a minute.' : '')),
-    el('button', { type: 'button', onclick: () => { t.tries = 0; ebisuShops = null; const p = ebisuLoadShops(); if (typeof redraw === 'function') p.then(redraw); } }, 'Try again'));
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { t.tries = 0; ebisuShops = null; const p = ebisuLoadShops(); if (typeof redraw === 'function') p.then(redraw); } }, 'Try again'));
 }
 async function ebisuLoadShops() {
   ebisuShops = false;
@@ -493,7 +490,7 @@ function ebisuContext(rep) {
   }
   // (plan 33 step 5) The Coda and Tenet weapons' element bonus this turn, from the wiki's player-reported tables.
   const valence = PantheonShops.valence(ebisuStock ? ebisuStock.valence : null, now);
-  return { owned: PantheonOwned.index(accountInventory, ebisuConfig), traits: ebisuTraits, config: ebisuConfig, table: ebisuShops, report: rep, rot, now, valence };
+  return { owned: PantheonOwned.index((typeof accountInventoryNow !== 'undefined' && accountInventoryNow) || accountInventory, ebisuConfig), traits: ebisuTraits, config: ebisuConfig, table: ebisuShops, report: rep, rot, now, valence, read: ebisuReadIndex() };
 }
 function ebisuShopName(tag) { return ebisuShops && ebisuShops.shops[tag] ? ebisuShops.shops[tag].name : PantheonLabels.name(String(tag || '').replace(/Manifest$/, '')); }
 
@@ -612,6 +609,9 @@ function ebisuCalloutOpen(tileNode, t, tag) {
     el('div', { class: 'row-actions' },
       url ? el('a', { class: 'btn btn-quiet', href: url, target: '_blank', rel: 'noopener noreferrer', onclick: () => ebisuCalloutClose() }, ebisuGlyph('wiki', '', 'Wiki'), ' Wiki') : null,
       el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { ebisuCalloutClose(); ebisuToggleList(tag, w); } }, listed ? '\u2713 On your shopping list: take it off' : '+ Add to shopping list'),
+      // (2026-12-25) Tell me when it is sold: for a ware of a shop's rotation (app/js/alerts.js; kept for Kairos's Alerts tab).
+      typeof alertsToggleItem === 'function' && alertsState && ['baro', 'steelpath', 'weekloop', 'acrithis', 'event'].indexOf(w.rotation) >= 0
+        ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { ebisuCalloutClose(); alertsToggleItem(String(w.name), ebisuRedraw); } }, alertsHasItem(w.name) ? '\u2713 You hear when it is sold: stop that' : 'Tell me when it is sold') : null,
       // (Plan 56) Ask the local AI about this ware (no button while the AI is off).
       typeof askAboutButton === 'function' ? askAboutButton({ kind: 'ware', name: String(w.name), facts: [{ what: 'Shop', value: ebisuShopName(tag) }, { what: 'Price', value: t.prices.options.length ? PantheonShops.priceText(t.prices) : String(w.extra || '') },
         { what: 'Rank needed', value: w.rank != null ? String(w.rank) + (w.rankTitle ? ' (' + w.rankTitle + ')' : '') : '' }, { what: 'You can pay now', value: t.afford === true ? 'yes' : t.afford === false ? 'no' : '' },
@@ -650,13 +650,14 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
   // text keeps its breaks.
   const w = t.ware, S = PantheonShops, tip = String(w.name).length > 48 ? [String(w.name)] : [];
   const fmt = ebisuNumber;
-  if (t.prices.options.length) tip.push('Price: ' + S.priceText(t.prices));
+  if (t.prices.options.length) tip.push('Price: ' + S.priceText(t.prices) + (t.read && !t.read.differs ? ' (read from your screen ' + formatLocal(t.read.at) + ')' : ''));
   else if (w.extra) tip.push(String(w.extra));
   if (w.rank != null) tip.push('Needs rank ' + w.rank + (w.rankTitle ? ': ' + w.rankTitle : ''));
   if (where) tip.push(where); else if (w.vendor) tip.push('Sold by ' + w.vendor);
   if (t.owned) tip.push('You own it' + (t.count > 1 ? ' (' + fmt(t.count) + ')' : '') + '.');
   else if (t.count > 0) tip.push('You have ' + fmt(t.count) + (t.stack ? ' (it is used up, so you can always buy more).' : '.'));
   else if (!t.linked && !t.ids.length) tip.push('Not matched to a game item, so Pantheon cannot tell whether you have it.');
+  if (typeof sinceTip === 'function') for (const id of t.ids) { const since = sinceTip(id); if (since) tip.push(since); }
   if (t.trade) tip.push('Tradeable with other players.');
   if (t.reusable) tip.push('A reusable blueprint: it stays after you build, so you only buy it once.');
   else if (t.isBlueprint) tip.push(t.productOwned ? (t.usedIn ? 'Built: it is part of a modular item of yours.' : 'Built: you have what this makes.') : t.built ? 'Built before (you do not have one now).' : 'Not built yet.');
@@ -677,7 +678,8 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
     const line = [];
     t.prices.options.forEach((option, i) => { if (i) line.push(el('span', { class: 'dim ware-join' }, 'or')); option.forEach((p, j) => { if (j) line.push(el('span', { class: 'dim ware-join' }, '+')); line.push(ebisuCost(p.cost, p.currency, tag, ctx)); }); });
     price = el('div', { class: 'ware-price' + (t.afford === true && !t.owned && !t.locked ? ' ware-can' : '') }, ...line);
-    if (t.afford === true && !t.owned) tip.push('You can pay for it now.');
+    if (t.read && t.read.differs) tip.push('The shop showed ' + S.priceText({ options: [t.read.parts] }) + ' on your screen (' + formatLocal(t.read.at) + '), another price than this list has, so Pantheon does not say whether you can pay.');
+    else if (t.afford === true && !t.owned) tip.push('You can pay for it now.');
     else if (t.afford === null) tip.push('Pantheon cannot count one of its currencies, so it does not say whether you can pay.');
   } else if (t.random && t.random.parts.length) {
     price = el('div', { class: 'ware-price dim' }, t.random.pick + ' of', ...t.random.parts.map((p, i) => ebisuCurrencyMark(p.name, tag, ctx, i ? ', ' : ' ')));
@@ -796,7 +798,13 @@ PantheonActive.every(30000, () => {
 // (s57) One open at a time: opening one, or a click anywhere else, closes the others.
 document.addEventListener('click', e => { for (const d of document.querySelectorAll('details.shop-drop[open], details.notice-pick[open]')) if (!d.contains(e.target)) d.open = false; });
 function ebisuDrop(cls, summary, title, ...body) {
-  return el('details', { class: 'shop-drop ' + (cls || '') }, el('summary', { 'aria-description': title || '' }, ...summary), el('div', { class: 'shop-drop-body' }, ...body));
+  const drop = el('details', { class: 'shop-drop ' + (cls || '') }, el('summary', { 'aria-description': title || '' }, ...summary), el('div', { class: 'shop-drop-body' }, ...body));
+  // Opened near the window's right edge, the box hangs from the button's right end instead of running out of sight.
+  drop.addEventListener('toggle', () => {
+    const box = drop.lastElementChild; box.style.left = box.style.right = '';
+    if (drop.open && box.getBoundingClientRect().right > document.documentElement.clientWidth - 8) { box.style.left = 'auto'; box.style.right = '0'; }
+  });
+  return drop;
 }
 // The currencies the wares in view cost, with what you hold of each: the main one on the button, the rest under it.
 function ebisuCurrencyButton(tag, row, list, ctx) {
@@ -1118,15 +1126,44 @@ function ebisuLoadVendorPrices() {
   if (Date.now() - ebisuVendorPricesAsked < 30000) return;
   ebisuVendorPricesAsked = Date.now();
   const was = ebisuVendorPricesKey(ebisuVendorPrices);
-  const use = d => { ebisuVendorPrices = d; if (ebisuVendorPricesKey(d) !== was) ebisuRedraw(); };
+  const use = d => { ebisuVendorPrices = d; if (ebisuVendorPricesKey(d) !== was) { ebisuRedraw(); if (typeof ganeshaRedraw === 'function') ganeshaRedraw(); } };
   api('/api/vendors/prices').then(d => use(d || { rows: [] }),
     () => use({ rows: (ebisuVendorPrices && ebisuVendorPrices.rows) || [], on: !!(ebisuVendorPrices && ebisuVendorPrices.on), failed: true }));
 }
+// (2026-12-25) The sure prices of this week for every place that draws a shop's ware (PantheonShops.tile, and Ganesha's
+// costs): asked for here, so they are there also when the section below is not on the page.
+function ebisuReadIndex() { ebisuLoadVendorPrices(); return PantheonShops.readIndex(ebisuVendorPrices, Date.now()); }
 // A reading's costs in words: "64 Universal Amniotika + 38,706 Chips"; a currency not recognised is "a currency not read".
 function ebisuCostText(costs) {
   // Credits shown by a place's name (H\u00f6llars, Bits) keep that name, with Credits beside it.
   // (Review 0.1.92, #10) The amounts follow the Numbers and dates setting, as the Read column beside them does.
   return (costs || []).map(c => PantheonFormat.num(Math.round(Number(c.amount) || 0), 0) + ' ' + (c.shown ? c.shown + ' (Credits)' : (c.currency || 'of a currency not read'))).join(' + ');
+}
+// (2026-12-25; the owner: "Instant results") The price just read, shown while its panel is still up: with the switch on and
+// this section on the page, the helper is asked each second at a vendor (every 4 s elsewhere) for the newest reading only
+// (?live=1: no file read), and only this line is drawn again. The tables are asked for again when a row was kept.
+let ebisuVendorLive = null, ebisuVendorLiveTimer = null, ebisuVendorLiveNext = 0, ebisuVendorLiveBusy = false;
+function ebisuVendorLiveLine(d) {
+  const v = d && d.live;
+  if (!v || !(v.costs || []).length || Date.now() - v.at > 10 * 60000) return [el('span', { class: 'dim' }, d && d.looking ? (d.fast ? 'At a vendor: a price shows here as soon as its panel is read.' : 'Watching for a vendor.') : 'Not watching now (the game is closed, or a mission is being played).')];
+  return [el('strong', {}, (v.qty > 1 ? v.qty + ' x ' : '') + (v.item || 'A ware not recognised')), ' ' + ebisuCostText(v.costs) + (v.vendor ? ', at ' + v.vendor : '') + ' ',
+    el('span', { class: 'dim', title: v.uncertain && v.done && (v.why || []).length ? 'Not sure: ' + v.why.join('; ') : null }, !v.done ? '(checking)' : v.uncertain ? '(?)' : '(checked)')];
+}
+function ebisuVendorLiveDraw() { const at = document.getElementById('ebisu-vendor-live'); if (at) at.replaceChildren(...ebisuVendorLiveLine(ebisuVendorLive || ebisuVendorPrices)); }
+async function ebisuVendorLiveTick() {
+  if (ebisuVendorLiveBusy || Date.now() < ebisuVendorLiveNext || !document.getElementById('ebisu-vendor-live')) return;
+  ebisuVendorLiveBusy = true;
+  try {
+    const was = ebisuVendorLive || ebisuVendorPrices, d = await api('/api/vendors/prices?live=1');
+    ebisuVendorLive = d;
+    ebisuVendorLiveNext = Date.now() + (d && d.fast ? 900 : 3900);
+    ebisuVendorLiveDraw();
+    if (d && was && d.keptAt !== was.keptAt) { ebisuVendorPricesAsked = 0; ebisuLoadVendorPrices(); }
+  } catch (e) { ebisuVendorLiveNext = Date.now() + 10000; } finally { ebisuVendorLiveBusy = false; }
+}
+function ebisuVendorLiveStart() {
+  if (ebisuVendorLiveTimer || typeof PantheonActive === 'undefined') return;
+  ebisuVendorLiveTimer = PantheonActive.every(1000, () => { ebisuVendorLiveTick(); }, { whenAway: 'run', whenHidden: 'pause' });
 }
 function ebisuReadPricesSection() {
   ebisuLoadVendorPrices();
@@ -1135,6 +1172,7 @@ function ebisuReadPricesSection() {
   if (!rows.length && !d.on && !d.failed) return null;
   const byVendor = {};
   rows.forEach(r => { (byVendor[r.vendor] = byVendor[r.vendor] || []).push(r); });
+  if (d.on) ebisuVendorLiveStart();
   const when = ms => formatLocal(ms);
   const tables = Object.keys(byVendor).sort().map(v => el('div', { class: 'table-wrap' }, el('h3', {}, v),
     el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Ware'), el('th', {}, 'Cost'), el('th', {}, 'Read')),
@@ -1145,6 +1183,7 @@ function ebisuReadPricesSection() {
         el('td', { class: 'dim' }, when(r.lastAt)))))));
   return el('section', { class: 'section' }, el('h2', {}, 'Prices read from the screen this week'),
     d.failed ? el('p', { class: 'dim' }, 'Couldn\'t read the prices from the helper.' + (rows.length ? ' These are from the last time it answered.' : '')) : null,
+    d.on ? el('p', { id: 'ebisu-vendor-live', role: 'status' }, ...ebisuVendorLiveLine(ebisuVendorLive || d)) : null,
     rows.length || d.failed ? null : el('p', { class: 'dim' }, 'None yet this week. A price is read only when a ware\'s confirm panel is on screen as you buy; Pantheon never asks you to open one.'),
     ...tables,
     el('p', { class: 'dim' }, 'Read by Pantheon from the confirm panel while you browse a vendor (the game window\'s own picture, also when it is behind other windows); the picture is read and thrown away at once. ' +
@@ -1170,7 +1209,7 @@ function ebisuShopsTab(rep) {
   outBox.checked = !!ebisuState.searchAll;
   outBox.addEventListener('change', () => { ebisuState.searchAll = outBox.checked; run(); });
   const searching = () => ebisuState.query.trim().length >= 2 || (ebisuState.searchCat && ebisuState.searchCat !== 'all');
-  const run = () => { results.replaceChildren(...(searching() ? ebisuSearch(rep, ctx, ebisuState.query) : ebisuShopList(rep, ctx))); clearSpot.refresh(); };
+  const run = () => { results.replaceChildren(...pageNodes(searching() ? ebisuSearch(rep, ctx, ebisuState.query) : ebisuShopList(rep, ctx))); clearSpot.refresh(); };
   // The type-ahead list.
   let items = [], active = -1;
   const hide = () => { suggest.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
@@ -1339,14 +1378,6 @@ function ebisuNightwaveTab(rep) {
   }
   parts.push(plainDetails('ebisu.nightwave.how', 'How we worked it out', el('p', { class: 'dim' }, 'Each rank takes 10,000 standing; a season has 30 ranks (the first Intermission had 15), and every rank past the last is a prestige rank worth 15 creds. Your rank, standing and creds come from your inventory; the rewards of each rank from the WARFRAME Wiki\'s season pages.')));
   return parts;
-}
-
-// For Home: the day's standing at a glance.
-function ebisuHomeCard() {
-  const rep = ebisuReport();
-  if (!rep) return null;
-  const worth = rep.factions.reduce((s, r) => s + r.stashValue, 0) + rep.flexible.reduce((s, x) => s + x.value, 0);
-  return { value: ebisuNumber(rep.relayLeftToday) + ' standing left today', note: 'for the relay syndicates \u00b7 trade-ins worth ' + ebisuNumber(worth) + ' standing' + (rep.tips.length ? ' \u00b7 ' + rep.tips.length + (rep.tips.length === 1 ? ' tip' : ' tips') : '') };
 }
 
 // ---------- Rotation alerts (plan 33 step 4, s57; S&V's "Baro Ki'Teer: 12 new in stock, 9 you don't own") ----------

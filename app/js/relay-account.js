@@ -37,7 +37,7 @@ function reportWindow(o) {
     } catch (e) { w.status.textContent = socialErr(e); send.disabled = false; }
   };
   w.box.append(
-    el('p', {}, 'The relay\'s moderator gets the reason, your note and ' + (o.what === 'squad' ? 'the squad post\'s words' : o.what === 'request' ? 'the request\'s note' : 'their friend code') + '. What friends share is sealed: the moderator cannot read it.'),
+    el('p', {}, 'The relay\'s moderator gets the reason, your note and ' + (o.what === 'squad' ? 'the squad post\'s words' : o.what === 'post' ? 'the start of the post (200 characters)' : o.what === 'comment' ? 'the comment (200 characters)' : o.what === 'request' ? 'the request\'s note' : 'their friend code') + '. What friends share is sealed: the moderator cannot read it.'),
     pick, note, el('label', { class: 'share-pick' }, block, el('span', {}, 'Also block them (their requests and mail are refused from now on)')),
     el('div', { class: 'row-actions' }, send, el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => w.close() }, 'Cancel')), w.status);
 }

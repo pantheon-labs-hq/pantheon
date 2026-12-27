@@ -108,6 +108,11 @@
     const no = P.price({ at: 43, item: pack, via: null, outcome: 'done' }, table, null, game);
     return te.fromGame && P.priceText(te) === '135 Steel Essence' && rv.fromGame && P.priceText(rv) === '120,000 Red Veil standing' && !no.fromGame && no.cost === null;
   });
+  T('purchases (2026-12-27): a ware bought from Natahgasa names Natahgasa, and another shop\'s price for the same ware is not taken for theirs', () => {
+    const via = '/Lotus/Language/Iceblade/PraghasaVendor', at = item => P.price({ at: 44, item, via, vendor: null, outcome: 'done' }, table, names, game);
+    const arena = at('/Lotus/StoreItems/Types/Items/Test/TestArena'), glyph = at('/Lotus/StoreItems/Types/Items/Test/TestGlyph');
+    return [arena, glyph].every(r => r.seller === 'Natahgasa' && r.shopName === 'Natahgasa' && r.shop === null && r.cost === null && !r.sure && !r.choices.length) && glyph.name === 'Test Glyph';
+  });
   T('purchases (2026-12-12): Loid\'s arcane packs from the game data (two currencies, times the packs); a commission shows the list its price is picked from', () => {
     const a = P.priceAll([
       { at: 44, item: '/Lotus/StoreItems/Types/BoosterPacks/EntratiLabsArcanePackDuviri', via: '/Lotus/Language/Entrati/EntratiLabArcaneDistillationShop', outcome: 'done', count: 10 },
@@ -189,5 +194,127 @@
       P.priceText(scanner) === '5,000 Credits' && P.priceText(honoria) === '100,000 Credits' && credits.length === 1 && credits[0].currency === 'credits' && credits[0].cost === 105700 &&
       P.currencyName('Credits') === 'credits' && P.currencyName('Standing') === 'standing' && P.currencyName('Vosfor') === 'Vosfor' &&
       window.PantheonGoals.currencyName('Credits') === P.currencyName('Credits');
+  });
+})(window.PantheonTest);
+(function (T) {
+  // (2026-12-25, the owner: "another data source to check purchases against to properly assign expenditures to items")
+  // Every source laid beside each purchase (assign). Made-up shops, wares, prices and times.
+  const P = window.PantheonPurchases, M = 60000, S = '/Lotus/StoreItems/Types/Test/', I = '/Lotus/Types/Test/', C = 'MiscItems|/Lotus/Types/Test/Cur/';
+  const table = { shops: {
+    One: { name: 'Shop One', wares: [{ name: 'Lamp', cost: 150, currency: 'Red Token', types: [I + 'Lamp'] }, { name: 'Two Prices', cost: 10, currency: 'Red Token', types: [I + 'Two'] }] },
+    Other: { name: 'Shop Other', wares: [{ name: 'Two Prices', cost: 25, currency: 'Blue Token', types: [I + 'Two'] }] },
+    RedVeilSyndicate: { name: 'Red Veil', wares: [{ name: 'Badge', cost: 500, currency: 'standing', types: [I + 'Badge'] }] },
+    SteelMeridianSyndicate: { name: 'Steel Meridian', wares: [{ name: 'Badge', cost: 500, currency: 'standing', types: [I + 'Badge'] }] } } };
+  const game = { items: {
+    [I + 'Pair']: [{ at: 'PairManifest', credits: 1000, items: [{ type: '/Lotus/Types/Test/Cur/BlueToken', count: 20 }] }],
+    [I + 'Once']: [{ at: 'OnceManifest', limit: 1, items: [{ type: '/Lotus/Types/Test/Cur/BlueToken', count: 9 }] }],
+    [I + 'Rolled']: [{ at: 'RollManifest', random: { pick: 2, from: [{ type: '/Lotus/Types/Test/Cur/RedToken', min: 10, max: 20 }, { type: '/Lotus/Types/Test/Cur/BlueToken', min: 100, max: 200 }, { type: '/Lotus/Types/Test/Cur/GreenToken', min: 1, max: 5 }] }, hours: 8 }] } };
+  const names = id => ({ '/Lotus/Types/Test/Cur/RedToken': 'Red Token', '/Lotus/Types/Test/Cur/BlueToken': 'Blue Token', '/Lotus/Types/Test/Cur/GreenToken': 'Green Token' })[id] || null;
+  const bought = (item, at, more) => Object.assign({ at, item: S + item, outcome: 'done', count: 1 }, more || {});
+  // A kept row with one purchase's panel: cost as [[amount, currency], ...].
+  const panel = (item, at, costs, more) => ({ vendor: 'A Vendor', item, costs: [], uncertain: true, times: [], buys: [Object.assign({ at, item: S + item, read: true, clear: true, qty: 1, costs: costs.map(c => ({ amount: c[0], currency: c[1] })) }, more || {})] });
+  const run = (list, vendorRows, history, missions) => P.assign(P.priceAll(list, table, names, game), { vendorRows, history: history || [], missions: missions || [], nameOf: names, table });
+  const copies = changes => [{ sourceTime: 1, changes: {} }, { sourceTime: 60 * M, changes }];
+  const state = r => r.match.state + ':' + r.match.by.join('+') + (r.match.why ? '(' + r.match.why + ')' : '') + ' ' + P.priceText(r);
+  const is = (r, want) => { const got = state(r); if (got !== want && typeof console !== 'undefined') console.log('   got ' + got + ' for ' + want); return got === want; };
+
+  T('purchases (2026-12-25): a price read on the panel, or something the inventory lost, makes no spending without a purchase in the log', () => {
+    const none = run([], [panel('Lamp', 5 * M, [[150, 'Red Token']])], copies({ [C + 'RedToken']: [500, 350] }));
+    const open = run([bought('Lamp', 5 * M, { outcome: 'unconfirmed' })], [panel('Lamp', 5 * M, [[150, 'Red Token']])]);
+    return none.rows.length === 0 && none.totals.length === 0 && open.totals.length === 0 && open.unmatched === 0 && open.rows[0].match.state === 'unconfirmed';
+  });
+  T('purchases (2026-12-25): the panel and the price list agree: matched by both; a ware no list has is priced by its panel, only when read surely', () => {
+    const a = run([bought('Lamp', 5 * M), bought('New', 6 * M), bought('Odd', 7 * M)], [panel('Lamp', 5 * M + 200, [[150, 'Red Token']]), panel('New', 6 * M, [[7, 'Green Token'], [5000, 'Credits']]), panel('Odd', 7 * M, [[9, 'Green Token']], { clear: false })]);
+    const [odd, fresh, lamp] = a.rows;
+    return is(lamp, 'matched:table+screen 150 Red Token') && is(fresh, 'matched:screen 7 Green Token + 5,000 Credits') && is(odd, 'unmatched:(unsure) null') && a.unmatched === 1 &&
+      a.totals.length === 3 && /not surely/.test(P.matchText(odd)) && a.totals.find(t => t.currency === 'Green Token').cost === 7;
+  });
+  T('purchases (2026-12-25): the panel and the price list disagree: not matched, in no sum, both prices said; the inventory decides when it bears one out', () => {
+    const list = [bought('Lamp', 5 * M)], rows = [panel('Lamp', 5 * M, [[120, 'Red Token']])];
+    const a = run(list, rows), b = run(list, rows, copies({ [C + 'RedToken']: [500, 380] })), c = run(list, rows, copies({ [C + 'RedToken']: [500, 400] }));
+    return is(a.rows[0], 'unmatched:(differ) null') && a.totals.length === 0 && P.matchText(a.rows[0]) === 'Not matched: the shop\'s panel showed 120 Red Token, the price list says 150 Red Token' &&
+      is(b.rows[0], 'matched:screen+inventory 120 Red Token') && is(c.rows[0], 'unmatched:(differ) null');
+  });
+  T('purchases (2026-12-25): several wares bought seconds apart each keep their own panel; the same ware twice uses two panels', () => {
+    const a = run([bought('A', 5 * M), bought('B', 5 * M + 3000), bought('A', 5 * M + 6000)], [panel('B', 5 * M + 3100, [[2, 'Blue Token']]), panel('A', 5 * M + 100, [[1, 'Red Token']]), panel('A', 5 * M + 6100, [[3, 'Red Token']])]);
+    return is(a.rows[2], 'matched:screen 1 Red Token') && is(a.rows[1], 'matched:screen 2 Blue Token') && is(a.rows[0], 'matched:screen 3 Red Token');
+  });
+  T('purchases (2026-12-25): a quantity: the list says whether the panel\'s price is for one or for all; with no list it stays open until the inventory tells', () => {
+    const all = run([bought('Lamp', 5 * M)], [panel('Lamp', 5 * M, [[450, 'Red Token']], { qty: 3 })]).rows[0], each = run([bought('Lamp', 5 * M)], [panel('Lamp', 5 * M, [[150, 'Red Token']], { qty: 3 })]).rows[0];
+    const unread = run([bought('Lamp', 5 * M)], [panel('Lamp', 5 * M, [[450, 'Red Token']], { qty: 0 })]).rows[0];
+    const open = [bought('New', 5 * M)], rows = [panel('New', 5 * M, [[4, 'Blue Token']], { qty: 5 })];
+    return is(all, 'matched:table+screen 450 Red Token') && all.count === 3 && all.each === 150 && is(each, 'matched:table+screen 450 Red Token') && unread.count === 3 && is(unread, 'matched:table+screen 450 Red Token') &&
+      is(run(open, rows).rows[0], 'unmatched:(quantity) null') && is(run(open, rows, copies({ [C + 'BlueToken']: [50, 30] })).rows[0], 'matched:screen+inventory 20 Blue Token');
+  });
+  T('purchases (2026-12-25): packs counted by their cards: the panel\'s price for all of them, or for one, both fit', () => {
+    const list = [bought('Pair', 5 * M, { count: 10 })];
+    const all = run(list, [panel('Pair', 5 * M, [[200, 'Blue Token'], [10000, 'Credits']])]).rows[0], one = run(list, [panel('Pair', 5 * M, [[1000, 'Credits'], [20, 'Blue Token']])]).rows[0];
+    return is(all, 'matched:game+screen 200 Blue Token + 10,000 Credits') && is(one, 'matched:game+screen 200 Blue Token + 10,000 Credits') && all.count === 10;
+  });
+  T('purchases (2026-12-25): several currencies must all agree: one missing on the panel is no match', () => {
+    const r = run([bought('Pair', 5 * M)], [panel('Pair', 5 * M, [[20, 'Blue Token']])]).rows[0];
+    const soft = run([bought('Pair', 5 * M)], [panel('Pair', 5 * M, [[20, 'Blue Token']], { clear: false })]).rows[0];
+    return is(r, 'unmatched:(differ) null') && is(soft, 'unmatched:(unsure) null');
+  });
+  T('purchases (2026-12-25): a price the vendor picks from a list is taken from the panel only when it can be one: the right number of currencies, each in its range', () => {
+    const at = costs => run([bought('Rolled', 5 * M)], [panel('Rolled', 5 * M, costs)]).rows[0];
+    return is(at([[12, 'Red Token'], [150, 'Blue Token']]), 'matched:game+screen 12 Red Token + 150 Blue Token') && is(at([[12, 'Red Token']]), 'unmatched:(differ) null') && is(at([[12, 'Red Token'], [15, 'Blue Token']]), 'unmatched:(differ) null') &&
+      is(run([bought('Rolled', 5 * M)], []).rows[0], 'unmatched:(none) null');
+  });
+  T('purchases (2026-12-25): one of several prices is settled by the panel, even an unsure one that fits just one of them, or by the inventory; standing is told apart by its syndicate', () => {
+    const list = [bought('Two', 5 * M)], badge = [bought('Badge', 5 * M)];
+    return is(run(list, []).rows[0], 'unmatched:(several) null') && is(run(list, [panel('Two', 5 * M, [[25, 'Blue Token']], { clear: false })]).rows[0], 'matched:table+screen 25 Blue Token') && run(list, [panel('Two', 5 * M, [[25, 'Blue Token']])]).rows[0].shopName === 'Shop Other' &&
+      is(run(list, [], copies({ [C + 'RedToken']: [40, 30] })).rows[0], 'matched:table+inventory 10 Red Token') &&
+      is(run(badge, [panel('Badge', 5 * M, [[500, 'Standing']])]).rows[0], 'unmatched:(several) null') && is(run(badge, [], copies({ 'standing|RedVeilSyndicate': [900, 400] })).rows[0], 'matched:table+inventory 500 Red Veil standing');
+  });
+  T('purchases (2026-12-25): what the inventory lost is shared out only when one way of doing it fits, with no mission in between', () => {
+    const list = [bought('Two', 5 * M), bought('Lamp', 6 * M)], rows = [panel('Lamp', 6 * M, [[120, 'Red Token']])], lost = copies({ [C + 'RedToken']: [500, 370] });
+    const one = run(list, rows, lost), mission = run(list, rows, lost, [{ startedAt: 10 * M, endedAt: 20 * M }]);
+    const same = run([bought('Two', 5 * M), bought('Two', 6 * M)], [], copies({ [C + 'RedToken']: [500, 490], [C + 'BlueToken']: [50, 25] }));
+    return is(one.rows[1], 'matched:table+inventory 10 Red Token') && is(one.rows[0], 'matched:screen+inventory 120 Red Token') && mission.unmatched === 2 && same.unmatched === 2;
+  });
+  T('purchases (2026-12-25): a listed price alone is never counted: the number is not known, or nothing bears it out; what the inventory lost settles both', () => {
+    const list = [bought('Lamp', 5 * M)], red = (was, now, more) => copies(Object.assign({ [C + 'RedToken']: [was, now] }, more || {})), at = h => run(list, [], h);
+    const three = at(red(900, 450, { ['MiscItems|' + I + 'Lamp']: [1, 4] })).rows[0], alone = at([]), pack = run([bought('Pair', 5 * M, { count: 10 })], []).rows[0], once = run([bought('Once', 5 * M)], []).rows[0];
+    return is(alone.rows[0], 'unmatched:(count) null') && alone.totals.length === 0 && alone.unmatched === 1 && P.matchText(alone.rows[0]) === 'Quantity not known: 150 Red Token for one' &&
+      is(pack, 'unmatched:(list) null') && is(once, 'unmatched:(list) null') && is(at(red(900, 750)).rows[0], 'matched:table+inventory 150 Red Token') &&
+      is(three, 'matched:table+inventory 450 Red Token') && three.count === 3 && is(at(red(900, 450)).rows[0], 'unmatched:(count) null') && is(at(red(900, 733)).rows[0], 'unmatched:(count) null');
+  });
+  T('purchases (2026-12-25): a quantity panel whose number was not read, a ware in no list: open, until what came in says how many', () => {
+    const list = [bought('New', 5 * M)], rows = [panel('New', 5 * M, [[60, 'Blue Token']], { qty: 0 })], three = run(list, rows, copies({ [C + 'BlueToken']: [90, 30], ['MiscItems|' + I + 'New']: [0, 3] })).rows[0];
+    return is(run(list, rows).rows[0], 'unmatched:(count) null') && is(run(list, rows, copies({ [C + 'BlueToken']: [90, 30] })).rows[0], 'unmatched:(count) null') && is(three, 'matched:screen+inventory 60 Blue Token') && three.count === 3;
+  });
+  T('purchases (2026-12-25): what the player says was paid counts, over every other source, for that purchase alone', () => {
+    const list = [bought('Lamp', 5 * M), bought('Lamp', 9 * M)], fix = [{ at: 5 * M, item: S + 'Lamp', count: 2, costs: [{ currency: 'Red Token', amount: 300 }, { currency: 'Credits', amount: 50 }] }];
+    const a = P.assign(P.priceAll(list, table, names, game), { corrections: fix, nameOf: names, table });
+    return is(a.rows[1], 'matched:you 300 Red Token + 50 Credits') && a.rows[1].count === 2 && P.matchText(a.rows[1]) === 'Set by you' && is(a.rows[0], 'unmatched:(count) null') && a.totals.length === 2 && P.idOf(list[0]) === 5 * M + '|' + S + 'Lamp';
+  });
+  T('purchases (2026-12-25): a panel not read takes the price read for that ware in the same visit, once the inventory says how many, not one from days before or one that changed; rows kept before this version count the same way', () => {
+    const row = (times, more) => Object.assign({ vendor: 'A Vendor', item: 'New', uncertain: false, changed: false, costs: [{ amount: 7, currency: 'Green Token' }], times, buys: [{ at: 60 * M, item: S + 'New', read: false, clear: false, qty: 1, costs: [] }] }, more || {});
+    const at = r => run([bought('New', 60 * M)], [r]).rows[0], old = row([58 * M], { boughtAt: [60 * M + 900] }); delete old.buys;
+    return is(at(row([50 * M])), 'unmatched:(count) null') && is(run([bought('New', 60 * M)], [row([50 * M])], [{ sourceTime: 1, changes: {} }, { sourceTime: 70 * M, changes: { [C + 'GreenToken']: [9, 2] } }]).rows[0], 'matched:screen+inventory 7 Green Token') && is(at(row([-3 * 24 * 60 * M])), 'unmatched:(none) null') && is(at(row([50 * M], { changed: true })), 'unmatched:(none) null') && is(at(old), 'unmatched:(count) null');
+  });
+  // (2026-12-26, a real evening, amounts made up) A panel's price beside an icon only: the amount without its currency.
+  T('purchases (2026-12-26): an amount read beside an icon takes its currency from the one list that has it; in no list it is what the inventory lost, when only one currency lost just that; else it is not matched', () => {
+    const via = { via: '/Lotus/Syndicates/RedVeilManifest' }, icon = (item, n, more) => [panel(item, 5 * M, [[n, null]], Object.assign({ clear: false }, more || {}))];
+    const badge = run([bought('Badge', 5 * M, via)], icon('Badge', 500)).rows[0], other = run([bought('Badge', 5 * M, via)], icon('Badge', 650)).rows[0], lamp = run([bought('Lamp', 5 * M)], icon('Lamp', 150)).rows[0];
+    const at = h => run([bought('Bundle', 5 * M)], icon('Bundle', 120), h).rows[0], open = at([]);
+    return is(badge, 'matched:table+screen 500 Red Veil standing') && other.match.state === 'unmatched' && lamp.match.state === 'unmatched' &&
+      is(open, 'unmatched:(icon) null') && P.matchText(open) === 'Not matched: the shop\'s panel showed 120, in a currency Pantheon could not tell' &&
+      is(at(copies({ 'cur:PremiumCredits': [900, 780] })), 'matched:screen+inventory 120 Platinum') && is(at(copies({ 'cur:RegularCredits': [900, 780] })), 'matched:screen+inventory 120 Credits') &&
+      is(at(copies({ 'cur:PremiumCredits': [900, 780], 'cur:RegularCredits': [900, 780] })), 'unmatched:(icon) null') && is(at(copies({ 'cur:PremiumCredits': [900, 700] })), 'unmatched:(icon) null');
+  });
+  T('purchases (2026-12-26): with missions between the copies, Platinum gone settles the one purchase that can have cost it, and only then', () => {
+    const icon = panel('Bundle', 5 * M, [[120, null]], { clear: false }), mission = [{ startedAt: 10 * M, endedAt: 20 * M }], one = bought('Bundle', 5 * M);
+    const at = (lost, list, m) => run(list || [one], [icon], copies(Object.assign({ 'cur:RegularCredits': [900, 5000] }, lost)), m || mission).rows.find(r => /Bundle/.test(r.item));
+    const plat = { 'cur:PremiumCredits': [900, 780] };
+    const noCount = panel('Bundle', 5 * M, [[120, null]], { clear: false, qty: 0 });
+    return is(run([one], [noCount], copies({ 'cur:PremiumCredits': [900, 780] }), mission).rows[0], 'matched:screen+inventory 120 Platinum') &&
+      is(at(plat), 'matched:screen+inventory 120 Platinum') && is(at({ 'cur:PremiumCredits': [900, 700] }), 'unmatched:(icon) null') && is(at({}), 'unmatched:(icon) null') &&
+      is(at({ 'cur:RegularCredits': [900, 780] }), 'unmatched:(icon) null') && is(at(plat, [one, bought('Mystery', 6 * M)]), 'unmatched:(icon) null');
+  });
+  T('purchases (2026-12-25): the price in the game\'s own question outweighs a panel', () => {
+    const r = run([{ at: 5 * M, item: null, name: 'Lamp', priceAmount: 12, priceCurrency: 'Blue Token', outcome: 'done', count: 1 }], [{ vendor: 'A', item: 'Lamp', costs: [{ amount: 99, currency: 'Red Token' }], times: [5 * M], boughtAt: [5 * M] }]).rows[0];
+    return is(r, 'matched:log 12 Blue Token');
   });
 })(window.PantheonTest);

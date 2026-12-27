@@ -11,6 +11,11 @@ Set-StrictMode -Version Latest
 # Learning is offline: it waits while Warframe runs (unless -Force, the tests), on a thread at the lowest priority.
 # The atlas is knowledge about the game's levels, not about an account: one folder for this PC.
 
+# (2026-12-25) All of that is at rest: nothing calls the learning, the pairing or the limits any more, so the kept maps and
+# the atlas stay as they are until the owner decides about them. The page shows the tile library instead
+# (<DataRoot>\tiles\library\tiles.bin, PantheonTileLib.cs), which learns from the whole map after each mission:
+# Get-PantheonTileLibrary, Get-PantheonTilePictures. Invoke-PantheonTilesFeed reads the kept maps into it, once.
+
 $script:TilesTypeReady = $false
 $script:TilesKeep = 300          # levels kept in maps\ (the oldest go first)
 $script:TilesMaxBytes = 100MB    # and at most this much of them
@@ -56,6 +61,8 @@ function Get-PantheonTilesFolder {
 }
 
 function Test-PantheonGameRunning {
+    # A check says itself whether the game runs, so that it gives the same result beside a real one (2026-12-26).
+    if ($env:PANTHEON_TEST_GAME_RUNNING) { return ($env:PANTHEON_TEST_GAME_RUNNING -eq '1') }
     return [bool](Get-Process -Name 'Warframe.x64', 'Warframe' -ErrorAction SilentlyContinue)
 }
 
@@ -177,11 +184,35 @@ function Limit-PantheonTileInputs {
     return $gone
 }
 
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Move-PantheonTilesOneStep)
+function Move-PantheonTilesOneStep {
+    # (2026-12-23, one-step writers) -From put in -To's place in one step: Windows' replacing move (MoveFileEx with
+    # replace-existing, through Microsoft.VisualBasic's FileSystem.MoveFile), also when there is no file yet. File.Replace
+    # is two steps for anyone looking (the old file renamed away, then the new one in), and left no file for a moment at
+    # nearly every write (see Move-PantheonFileIntoPlace, Pantheon.Account.psm1). With -Prev, the file it replaces is
+    # copied there first. A copy or move refused while someone has the file open (5, 32) is tried again, 10 times
+    # about 50 ms apart, unevenly (2026-12-27): five even waits were at times all met by whatever looks at the file.
+    param([string]$From, [string]$To, [string]$Prev = '')
+    for ($i = 1; ; $i++) {
+        try {
+            if ($Prev -and [System.IO.File]::Exists($To)) { [System.IO.File]::Copy($To, $Prev, $true) }
+            [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($From, $To, $true); return
+        }
+        catch {
+            # (one catch clause, the kind asked inside: see the code rule in Test-Pantheon.ps1)
+            $ex = $_.Exception.GetBaseException()
+            if ($i -ge 10 -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
+            Start-Sleep -Milliseconds (Get-Random -Minimum 10 -Maximum 91)
+        }
+    }
+}
 function Move-PantheonTileFile {
-    # (2026-12-23, Forseti's second look at review 0.1.92) A finished .tmp put in a file's place in one step: File.Replace
-    # when the file is there (Move-Item -Force deletes it first, so a stop or a read in between found no atlas), else a move.
+    # (2026-12-23, Forseti's second look at review 0.1.92) A finished .tmp put in a file's place in one step (Move-Item
+    # -Force deletes it first, so a stop or a read in between found no atlas). (2026-12-23, one-step writers) File.Replace
+    # was not one step either: no file for a moment at every write (1,000 of 1,000 on a made-up file); Windows' replacing
+    # move is.
     param([string]$From, [string]$To)
-    if ([System.IO.File]::Exists($To)) { [System.IO.File]::Replace($From, $To, [NullString]::Value) } else { [System.IO.File]::Move($From, $To) }
+    Move-PantheonTilesOneStep -From $From -To $To
 }
 
 function Update-PantheonTileAtlas {
@@ -333,7 +364,7 @@ function Get-PantheonEeLevelRun {
     $kit = $script:TilesKit; $kitSet = $script:TilesKitSet
     $levels = New-Object System.Collections.ArrayList; $cur = $null; $last = 0.0
     foreach ($line in ($Text -split "`r?`n")) {
-        $tm = [regex]::Match($line, '^(\d+\.\d+) '); if ($tm.Success) { $last = [double]::Parse($tm.Groups[1].Value, $inv) }
+        $tm = [regex]::Match($line, '^!?(\d+\.\d+) '); if ($tm.Success) { $last = [double]::Parse($tm.Groups[1].Value, $inv) }
         if ($line.IndexOf('/Lotus/Levels/', [StringComparison]::Ordinal) -lt 0) { continue }
         $m = [regex]::Match($line, '^([\d.]+) .*?RegionMgrImpl::SetLevel (/Lotus/Levels/\S+)')
         if ($m.Success) {
@@ -484,5 +515,116 @@ function Get-PantheonTilesCacheCounts {
     return [ordered]@{ atlasKept = [bool]$script:TilesAtlasCache }
 }
 
+# ---- (2026-12-25) the tile library, for the tiles page -------------------------------------------------------------------
+$script:TilesLibraryCache = $null   # @{ Path; Stamp; Text }
+function Get-PantheonTileStamp {
+    # The library file's time of writing as text, '0' while there is none: another one means there is something new to show.
+    param($Settings)
+    $path = Join-Path (Get-PantheonTilesFolder -Settings $Settings) 'library\tiles.bin'
+    if (Test-Path -LiteralPath $path) { return [string](Get-Item -LiteralPath $path).LastWriteTimeUtc.Ticks }
+    return '0'
+}
+function Get-PantheonTileLibrary {
+    # Every tile of the library as JSON text, a list of { ref, tileset, name, maybe, sharp, full, missions, w, h, doors }; '[]'
+    # when there is none yet, $null when it cannot be read. Read again only when the file changes. (The caller has
+    # PantheonTileLib.cs compiled: Import-PantheonTrail.)
+    param($Settings)
+    $path = Join-Path (Get-PantheonTilesFolder -Settings $Settings) 'library\tiles.bin'
+    if (-not (Test-Path -LiteralPath $path)) { return '[]' }
+    $stamp = (Get-Item -LiteralPath $path).LastWriteTimeUtc.Ticks; $c = $script:TilesLibraryCache
+    if ($c -and $c.Path -eq $path -and $c.Stamp -eq $stamp) { return $c.Text }
+    $text = $null; try { $text = [Pantheon.TileLib]::Page($path) } catch { }
+    if ($text) { $script:TilesLibraryCache = @{ Path = $path; Stamp = $stamp; Text = $text } }
+    return $text
+}
+function Get-PantheonTilePictures {
+    # The drawings of the tiles seen in one place ("Lua"), '' for those whose place is not known: { ref = a data: address }.
+    param($Settings, [string]$Place)
+    $out = [ordered]@{}; $path = Join-Path (Get-PantheonTilesFolder -Settings $Settings) 'library\tiles.bin'
+    if (Test-Path -LiteralPath $path) { foreach ($p in [Pantheon.TileLib]::Pictures($path, $Place).GetEnumerator()) { $out[$p.Key] = 'data:image/png;base64,' + [Convert]::ToBase64String($p.Value) } }
+    return $out
+}
+# Which folder and place a level's rooms are of, by how its own name begins (the longer beginning first): only those that one
+# place of the star chart has. An Icebind run borrows them ("KP" + the name).
+$script:TileLevelPlaces = @(
+    @('OrokinMoon', 'Orokin', 'Lua'), @('OrokinTowerDerelict', 'Orokin', 'Deimos'), @('OrokinTower', 'Orokin', 'Void'), @('CorpusGas', 'Corpus', 'Jupiter'),
+    @('GrineerSettlement', 'Grineer', 'Mars'), @('GrineerForest', 'Grineer', 'Earth'), @('GrineerShipyard', 'Grineer', 'Ceres'), @('GrineerFortress', 'Grineer', 'Kuva Fortress'))
+$script:TileFolderPlaces = @{ TauFornax = 'Fornax'; TauHighMoon = 'Perita'; EntratiLab = 'Deimos' }
+function Get-PantheonTileLevelPlace {
+    # What a level's path ("/Lotus/Levels/Proc/KuvaPath/KPOrokinMoonSurvival/<seed>.lp") says of its rooms: { set = "Orokin";
+    # place = "Lua" }, the folder they are kept under and their place, each '' when it doesn't say. An Icebind run in the
+    # infested Corpus ship counts as Eris: nearly all of the star chart's missions in that ship are there.
+    param([string]$Level)
+    if ($Level -notmatch '^/Lotus/Levels/Proc/(\w+)/(\w+)') { return @{ set = ''; place = '' } }
+    $folder = $Matches[1]; $name = $Matches[2]; $icebind = $folder -ceq 'KuvaPath'
+    if ($icebind) { $name = $name -creplace '^KP', ''; if ($name.StartsWith('InfestedCorpusShip', [StringComparison]::Ordinal)) { return @{ set = 'Infestation'; place = 'Eris' } } }
+    $name = $name -creplace '^Narmer(?=Grineer)', ''
+    foreach ($t in $script:TileLevelPlaces) { if ($name.StartsWith($t[0], [StringComparison]::Ordinal)) { return @{ set = $(if ($icebind) { $t[1] } else { $folder }); place = $t[2] } } }
+    return @{ set = $folder; place = [string]$script:TileFolderPlaces[$folder] }
+}
+function Get-PantheonTilePlace {
+    # Where on the star chart a mission is ("Lua"), which its tiles are kept under: its node's place in the game's data
+    # (-Nodes: { SolNode1 = "Name (Place)" }). A mission whose node isn't known (an old map has only the mission's name): the
+    # place that name says ("Plato (Lua) - ..."), if the star chart has one so called. '' when neither says.
+    # -Level: the level's own path. It decides for an Icebind run, which has no node on the star chart and borrows the rooms
+    # of a place, and for any other mission whose node and name say nothing (2026-12-26, the owner: "The EE.log says what
+    # mission the player is in").
+    param([string]$Node, [string]$Name, [hashtable]$Nodes, [string]$Level)
+    $own = (Get-PantheonTileLevelPlace -Level $Level).place
+    if ($own -and $Level -like '*/KuvaPath/*') { return $own }
+    if (-not $Nodes) { return $own }
+    foreach ($n in $Node, $Name) { if ($n -match '^[A-Za-z]+\d+' -and $Nodes.ContainsKey($Matches[0]) -and [string]$Nodes[$Matches[0]] -match '\(([^()]+)\)$') { return $Matches[1] } }
+    if ($Name -match '\(([^()]+)\)') { $at = $Matches[1]; foreach ($v in $Nodes.Values) { if (([string]$v).EndsWith("($at)", [StringComparison]::Ordinal)) { return $at } } }
+    return $own
+}
+function Test-PantheonTilesFeedDue {
+    # Whether the kept maps are still to be read: never read, or read before the library kept places ("places" in the mark);
+    # or the library is still to be looked through for Icebind tiles without a place ("icebind" in the mark).
+    param($Settings)
+    $mark = Join-Path (Get-PantheonTilesFolder -Settings $Settings) 'library\maps-read.json'
+    return (-not (Test-Path -LiteralPath $mark) -or [System.IO.File]::ReadAllText($mark) -notmatch '"places":true.*"icebind":true')
+}
+function Invoke-PantheonTilesFeed {
+    # Reads the kept level maps into the tile library, once (library\maps-read.json says it is done). The maps are only read.
+    # A PC that did this before the library kept places reads them once more, for the places of the tiles they show alone. The maps are only read.
+    # Which: those of whole levels, paired with a generated level, drawn before the library began (it learned later missions
+    # itself); older ones than 2026-12-24 have no "whole" and were too blurred to find a room in. Stops when Warframe
+    # starts or -Box says so, with nothing written, and is tried again. -Rows: the game's height in pixels, which the maps
+    # don't say (the screen's, as the game fills it): the reader's whole pixel steps make its maps smaller or larger with it.
+    param($Settings, $Box = $null, [scriptblock]$GameOn = $null, [int]$Rows = 0, [hashtable]$Nodes = $null)
+    if (-not $GameOn) { $GameOn = { Test-PantheonGameRunning } }
+    $folder = Get-PantheonTilesFolder -Settings $Settings; $lib = Join-Path $folder 'library\tiles.bin'
+    $mark = Join-Path (Split-Path $lib) 'maps-read.json'; $said = $(if (Test-Path -LiteralPath $mark) { [System.IO.File]::ReadAllText($mark) } else { '' })
+    if ($said -match '"places":true') {
+        # The maps were read; only the Icebind tiles are left (TileLib.Repair).
+        if (($Box -and $Box['stop']) -or (& $GameOn)) { return [ordered]@{ done = $false; maps = 0; tiles = 0 } }
+        $moved = [Pantheon.TrailWide]::RepairLib($lib)
+        if ($said -notmatch '"icebind":true') { [System.IO.File]::WriteAllText($mark, ($said.TrimEnd() -replace '\}$', ',"icebind":true}'), (New-Object System.Text.UTF8Encoding($false))) }
+        return [ordered]@{ done = $true; maps = 0; tiles = $moved }
+    }
+    $before = $(if (Test-Path -LiteralPath $lib) { ([DateTimeOffset](Get-Item -LiteralPath $lib).CreationTimeUtc).ToUnixTimeMilliseconds() } else { [long]::MaxValue })
+    $pngs = New-Object 'System.Collections.Generic.List[string]'; $sets = New-Object 'System.Collections.Generic.List[string]'; $places = New-Object 'System.Collections.Generic.List[string]'
+    $again = Test-Path -LiteralPath (Join-Path (Split-Path $lib) 'maps-read.json')
+    foreach ($f in (Get-PantheonTileInputFiles -Folder $folder)) {
+        try { $j = [System.IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
+        $p = $j.PSObject.Properties; $png = [System.IO.Path]::ChangeExtension($f.FullName, '.png')
+        if (-not $p['whole'] -or $j.whole -ne $true -or -not (Test-PantheonTileMapUsable -Doc $j) -or -not [string]$j.tileset -or [long]$j.startedAt -ge $before -or -not (Test-Path -LiteralPath $png)) { continue }
+        $pngs.Add($png); $sets.Add([string]$j.tileset); $places.Add([string](Get-PantheonTilePlace -Name ([string]$j.mission) -Nodes $Nodes))
+    }
+    $tiles = 0
+    if ($pngs.Count) {
+        $thread = [System.Threading.Thread]::CurrentThread; $was = $thread.Priority; $thread.Priority = [System.Threading.ThreadPriority]::Lowest
+        $stop = [Func[bool]] { [bool](($Box -and $Box['stop']) -or (& $GameOn)) }.GetNewClosure()
+        if ($Rows -le 0) { try { Add-Type -AssemblyName System.Windows.Forms; $Rows = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height } catch { $Rows = 1080 } }
+        $unit = [math]::Max(1, [int][math]::Round(2.0 * $Rows / 1080)) / (2.0 * $Rows / 1080)   # as Pantheon.Trail.psm1's step
+        try { $tiles = [Pantheon.TrailWide]::Feed($lib, $pngs.ToArray(), $sets.ToArray(), $places.ToArray(), $unit, $again, $stop) } finally { $thread.Priority = $was }
+        if ($tiles -lt 0) { return [ordered]@{ done = $false; maps = $pngs.Count; tiles = 0 } }
+    }
+    [void](New-Item -ItemType Directory -Path (Split-Path $lib) -Force)
+    [System.IO.File]::WriteAllText((Join-Path (Split-Path $lib) 'maps-read.json'), ('{"maps":' + $pngs.Count + ',"tiles":' + $tiles + ',"places":true,"icebind":true}'), (New-Object System.Text.UTF8Encoding($false)))
+    return [ordered]@{ done = $true; maps = $pngs.Count; tiles = $tiles }
+}
+
+Export-ModuleMember -Function Get-PantheonTileLibrary, Get-PantheonTileStamp, Get-PantheonTilePlace, Get-PantheonTileLevelPlace, Test-PantheonTilesFeedDue, Get-PantheonTilePictures, Invoke-PantheonTilesFeed
 Export-ModuleMember -Function Get-PantheonTilesCacheCounts, Import-PantheonTilesType, Get-PantheonTilesFolder, Test-PantheonGameRunning, ConvertFrom-PantheonTileMapPicture, Save-PantheonTileMapPicture
 Export-ModuleMember -Function Get-PantheonEeLevelRun, Test-PantheonTileMapUsable, Set-PantheonTileLevelLists, Read-PantheonTilesLogText, Test-PantheonTilesDue, Read-PantheonTileInputs, Get-PantheonTileInputFiles, Read-PantheonTileInput, Limit-PantheonTileInputs, Update-PantheonTileAtlas, Get-PantheonTileAtlas, Get-PantheonTileSummary, Get-PantheonTileLevel, Get-PantheonEeTileLists

@@ -51,7 +51,7 @@
     const x = new XMLHttpRequest(); x.open('GET', '../../app/js/main.js', false); x.send();
     const src = x.responseText, from = src.indexOf('const byRec = '), block = from < 0 ? '' : src.slice(from, src.indexOf('accountLoadedFor = stamp', from));
     const set = block.match(/\baccountInventory = (\w+);/);
-    return from > 0 && !!set && set[1] === 'checked' && /checked = byRec\.inv;/.test(block) && /buildAccount\(byRec\.inv,/.test(block) &&
+    return from > 0 && !!set && set[1] === 'checked' && /checked = byRec\.inv;/.test(block) && /buildAccount\(accountInventoryNow = now\(byRec\.inv\),/.test(block) &&
       /checked = typeof deCheckRun === 'function' \? await deCheckRun\(meta, inv\) : inv;/.test(block) && /withEeLog\(checked, ee\)/.test(block);
   });
 })(window.PantheonTest);

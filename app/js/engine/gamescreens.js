@@ -146,17 +146,22 @@
   }
   // The first of those names found among the game data's rows: an exact name first, then a name that starts with it
   // (longer than six letters). rows: iterable of [id, { name }]. Returns the id or null.
+  // The rows' names in lower case, and the first id of each. Made once for a drawing, which asks for 30 ranks and more, and let
+  // go after it: reading all 15,000 names again for each rank took half a second on a real account.
+  let rowNamesKept = null;
+  function rowNames(rows) {
+    if (rowNamesKept && rowNamesKept.of === rows && rowNamesKept.size === (rows.size || rows.length)) return rowNamesKept.names;
+    const names = new Map();
+    for (const [id, r] of rows) { const n = String((r && r.name) || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (n && !names.has(n)) names.set(n, id); }
+    if (typeof setTimeout === 'function') { if (!rowNamesKept) setTimeout(() => { rowNamesKept = null; }, 0); rowNamesKept = { of: rows, size: rows.size || rows.length, names }; }
+    return names;
+  }
   function nightwaveRewardId(t, season, rows) {
     const wants = nightwaveRewardNames(t, season);
     if (!wants.length || !rows) return null;
-    const exact = new Map(), prefix = new Map();
-    for (const [id, r] of rows) {
-      const n = String((r && r.name) || '').replace(/\s+/g, ' ').trim().toLowerCase();
-      if (!n) continue;
-      for (const w of wants) { if (n === w && !exact.has(w)) exact.set(w, id); else if (w.length > 6 && !prefix.has(w) && n.indexOf(w) === 0) prefix.set(w, id); }
-    }
-    for (const w of wants) if (exact.has(w)) return exact.get(w);
-    for (const w of wants) if (prefix.has(w)) return prefix.get(w);
+    const names = rowNames(rows);
+    for (const w of wants) if (names.has(w)) return names.get(w);
+    for (const w of wants) if (w.length > 6) for (const [n, id] of names) if (n.startsWith(w)) return id;
     return null;
   }
 

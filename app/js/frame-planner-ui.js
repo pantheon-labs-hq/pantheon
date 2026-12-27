@@ -158,7 +158,8 @@ function framePlannerImpetus(f) {
         if (arc && arc.name === 'Secondary Encumber') { o.encumber = true; continue; }
         if (arc && arc.name === 'Melee Afflictions') o.afflictions = true;
         const mods = (st.mods || []).concat([st.exilus]).map(s => { const m = s && idx.modById.get(s.id); return m ? { mod: m, rank: s.rank } : null; });
-        const r = PantheonWeapon.computeWeapon({ weapon: w, mods, modSets: idx.modSets, conditions: {} });
+        // (2026-12-26: Arcane Thermodynamic beside Arcane Impetus gives an exalted weapon Heat and Cold status.)
+        const r = PantheonWeapon.computeWeapon({ weapon: w, mods, frameArcanes: frameForgeWeaponArcanes(idx, w, true), modSets: idx.modSets, conditions: {} });
         for (const [type, v] of Object.entries((r && r.perType) || {})) if (v > 0) extra.push(type);
       }
       o.fitted = (frameForge.mods || []).concat([frameForge.exilus]).map(s => { const m = s && idx.modById.get(s.id); return m ? m.name : ''; }).filter(Boolean);
@@ -212,7 +213,8 @@ function framePlannerDamageBuffs(f) {
     typeof PantheonLoadout === 'undefined' || !PantheonLoadout.ABILITY_DAMAGE_REACH || !Object.values(frameForge.buffsOn || {}).some(Boolean)) return null;
   framePlannerDmgBusy = true;
   try {
-    const list = frameForgeAbilityBuffs(buildForgeIndex(), f).filter(b => b.on && PantheonLoadout.ABILITY_DAMAGE_REACH[b.ability]);
+    // (2026-12-26) With the bench's Arcane Thermodynamic while ticked as active.
+    const idx = buildForgeIndex(), list = frameForgeAbilityBuffs(idx, f).concat(frameForgeArcaneDamageBuffs(idx)).filter(b => b.on && PantheonLoadout.ABILITY_DAMAGE_REACH[b.ability]);
     return list.length ? list : null;
   } catch (e) { return null; } finally { framePlannerDmgBusy = false; }
 }

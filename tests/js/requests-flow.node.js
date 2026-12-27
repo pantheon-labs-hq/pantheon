@@ -24,7 +24,9 @@ async function deliver(fromPeer, items) {
     const fp = await fromPeer.ctx.relayFp(fromPeer.ctx.social.vault.dl.id);
     if ((relay.refused[to.name] || []).includes(fp)) { results.push({ id: env.id, ok: true }); continue; }   // dropped, the sender not told
     if (it.req === true && relay.policy[to.name] === 'none') { results.push({ id: env.id, ok: true }); continue; }   // (piece 8) no requests
-    to.store.push({ id: env.id, sender: await to.ctx.socialSenderFolder(env.from), json: env });
+    // The mark as the helper keeps it from the relay's inbox. limited: a key the made-up moderators limited.
+    const mark = it.req !== true ? 'mail' : (relay.limited || []).includes(fromPeer.name) ? 'filtered' : 'req';
+    to.store.push({ id: env.id, sender: await to.ctx.socialSenderFolder(env.from), json: env, mark });
     results.push({ id: env.id, ok: true });
   }
   return results;
@@ -59,7 +61,7 @@ async function makePeer(name) {
     relayFp: async id => S.hex(await S.fingerprint(id)),
     relayOn: () => true, relayOpenSession: async () => { }, relayError: r => 'the relay answered ' + r.status,
     api: async p => {
-      if (p === '/api/social/store') return { envelopes: peer.store.map(m => ({ id: m.id, sender: m.sender })) };
+      if (p === '/api/social/store') return { envelopes: peer.store.map(m => ({ id: m.id, sender: m.sender, mark: m.mark || '' })) };
       const m = peer.store.find(x => '/api/social/envelope?id=' + x.id === p);
       if (!m) throw new Error('HTTP 404');
       return JSON.parse(JSON.stringify(m.json));
@@ -308,6 +310,35 @@ T('a cancelled request leaves Kai\'s list at his next check', async () => {
   const q = await kai.check();
   return had === 1 && q.cancelled === 1 && kai.lists().in.length === 0 && eve.lists().out.length === 0;
 });
+// (2026-12-25, found with a private copy of the relay) The helper lists the store newest first, as here.
+T('withdrawn and asked again before Kai looks: the new request is there; only withdrawn: nothing is, and nothing is announced', async () => {
+  const wait = () => new Promise(r => setTimeout(r, 5)), id = kai.ctx.social.vault.dl.id;
+  await eve.ctx.requestsSend(kai.card(), 'first'); await wait();
+  await eve.ctx.requestsCancel(id); await eve.check(); await wait();
+  await eve.ctx.requestsSend(kai.card(), 'second');
+  kai.store.reverse();
+  const q = await kai.check(), again = kai.lists().in.map(x => x.note).join();
+  await kai.ctx.requestsDecline(idOf(eve));
+  await eve.ctx.requestsCancel(id); await eve.check(); await kai.check(); await wait();
+  await eve.ctx.requestsSend(kai.card(), 'third'); await wait();
+  await eve.ctx.requestsCancel(id); await eve.check();
+  kai.store.reverse();
+  const n = await kai.check();
+  kai.store.length = 0;   // the withdrawal of a request he had declined stays unopened
+  return q.asked.length === 1 && again === 'second' && n.asked.length === 0 && kai.lists().in.length === 0 && eve.lists().out.length === 0;
+});
+T('a withdrawal that comes late does not take a newer request away', async () => {
+  const id = kai.ctx.social.vault.dl.id;
+  await eve.ctx.requestsSend(kai.card(), 'first');
+  await eve.ctx.requestsCancel(id);   // still waiting to go out
+  await new Promise(r => setTimeout(r, 5));
+  await eve.ctx.requestsSend(kai.card(), 'second');
+  await kai.check();
+  await eve.check(); await kai.check();
+  const kept = kai.lists().in.map(x => x.note).join();
+  await eve.ctx.requestsCancel(id); await eve.check(); await kai.check();
+  return kept === 'second' && kai.lists().in.length === 0;
+});
 T('blocking a request refuses the key at the relay too: its next request is dropped there, unseen', async () => {
   cass.agree();
   await cass.ctx.requestsSend(kai.card(), 'hey');
@@ -335,6 +366,20 @@ T('a request carrying another player\'s card, and a stranger\'s other mail, stay
   await deliver(eve, [{ env: forged, req: true }, { env: other }]);
   const q = await kai.check();
   return q.asked.length === 0 && kai.lists().in.length === 0 && kai.store.length === 2;
+});
+// (Security review, 2026-12-25)
+T('a request sent without the relay\'s request flag is not taken; one from a share file (no mark) is; one from a limited key is listed apart and not announced', async () => {
+  const gus = await makePeer('Gus'), hal = await makePeer('Hal'), ian = await makePeer('Ian'), jo = await makePeer('Jo');
+  const ask = async from => { const S = from.ctx.PantheonSocialCrypto, p = await S.packContent('req', from.ctx.PantheonRequests.reqData(from.card(), 'hi'));
+    return S.seal({ padded: p.padded, z: p.z, from: idOf(from), myBox: from.ctx.social.ring.boxes[0], toBox: jo.card().box, t: Date.now() }); };
+  await deliver(gus, [{ env: await ask(gus) }]);
+  const q1 = await jo.check(), none = q1.asked.length === 0 && jo.lists().in.length === 0 && jo.store.length === 1;
+  const file = await ask(hal);
+  jo.store.push({ id: file.id, sender: await jo.ctx.socialSenderFolder(file.from), json: JSON.parse(JSON.stringify(file)) });
+  const q2 = await jo.check();
+  relay.limited = ['Ian']; await deliver(ian, [{ env: await ask(ian), req: true }]); relay.limited = [];
+  const q3 = await jo.check(), kept = jo.lists().in;
+  return none && q2.asked.join() === 'Hal' && q3.asked.length === 0 && kept.length === 2 && kept.find(x => x.name === 'Ian').filtered === true && !kept.find(x => x.name === 'Hal').filtered;
 });
 T('a friend added by link while connected gets a request too (not kept in "Sent by you")', async () => {
   const before = relay.sent.length;

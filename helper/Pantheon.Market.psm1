@@ -14,6 +14,7 @@
 # Tests: PANTHEON_MARKET points at a folder of made-up <item>.json files; 'off' never asks.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 # (normalise, 2026-12-19) The adapter's standard form. Each answer becomes, besides the shape Seshat reads today (price):
 #   form = { id (DE's game id, or ''), slug, variant { rank (0-based mod/arcane rank, or null), set, refinement },
@@ -44,6 +45,28 @@ $script:MarketLastAt = 0L
 $script:MarketTimeoutSec = 10
 $script:MarketName = "^[A-Za-z0-9][A-Za-z0-9 '&.\-]{1,79}$"
 
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Move-PantheonMarketOneStep)
+function Move-PantheonMarketOneStep {
+    # (2026-12-23, one-step writers) -From put in -To's place in one step: Windows' replacing move (MoveFileEx with
+    # replace-existing, through Microsoft.VisualBasic's FileSystem.MoveFile), also when there is no file yet. File.Replace
+    # is two steps for anyone looking (the old file renamed away, then the new one in), and left no file for a moment at
+    # nearly every write (see Move-PantheonFileIntoPlace, Pantheon.Account.psm1). With -Prev, the file it replaces is
+    # copied there first. A copy or move refused while someone has the file open (5, 32) is tried again, 10 times
+    # about 50 ms apart, unevenly (2026-12-27): five even waits were at times all met by whatever looks at the file.
+    param([string]$From, [string]$To, [string]$Prev = '')
+    for ($i = 1; ; $i++) {
+        try {
+            if ($Prev -and [System.IO.File]::Exists($To)) { [System.IO.File]::Copy($To, $Prev, $true) }
+            [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($From, $To, $true); return
+        }
+        catch {
+            # (one catch clause, the kind asked inside: see the code rule in Test-Pantheon.ps1)
+            $ex = $_.Exception.GetBaseException()
+            if ($i -ge 10 -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
+            Start-Sleep -Milliseconds (Get-Random -Minimum 10 -Maximum 91)
+        }
+    }
+}
 function Get-PantheonMarketSource {
     $base = $env:PANTHEON_MARKET
     if (-not $base) { $base = 'https://api.warframe.market/v1/items' }
@@ -327,8 +350,7 @@ function Get-PantheonPrimeList {
     $root = Split-Path $path
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
     [System.IO.File]::WriteAllText($path + '.part', ([ordered]@{ fetchedAt = $NowMs; source = $source; rows = $keepRows } | ConvertTo-Json -Depth 4 -Compress), $script:MarketUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    Move-PantheonFileOver -From ($path + '.part') -To $path
     $script:PrimeList = @{ fetchedAt = $NowMs; source = $source; map = $map }
     return $map
 }
@@ -411,8 +433,7 @@ function Get-PantheonMarketPrice {
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
     # Atomically, the copy it replaces kept as .prev (normalise).
     [System.IO.File]::WriteAllText($path + '.part', ($made | ConvertTo-Json -Depth 6 -Compress), $script:MarketUtf8)
-    if (Test-Path -LiteralPath $path) { if (Test-Path -LiteralPath ($path + '.prev')) { Remove-Item -LiteralPath ($path + '.prev') -Force }; [System.IO.File]::Replace($path + '.part', $path, $path + '.prev') }
-    else { Move-Item -LiteralPath ($path + '.part') -Destination $path }
+    Move-PantheonMarketOneStep -From ($path + '.part') -To $path -Prev ($path + '.prev')   # (2026-12-23) in one step
     & $fill ([System.IO.File]::ReadAllText($path, $script:MarketUtf8) | ConvertFrom-Json)
     return $out
 }

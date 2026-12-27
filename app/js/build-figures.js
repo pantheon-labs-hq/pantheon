@@ -22,11 +22,12 @@ function countChips(includes) {
 
 // The triggered effects a figure counted, by name (the owner: each figure must say what it counts, conditionals
 // included): "Counted: Galvanized Chamber (On Kill, 5 of 5)...", and the ones left out until a setting is ticked.
+// One that gives two bonuses (Arcane Thermodynamic: Heat and Cold) is in the list once for each, and is named once.
 function triggeredLine(figure, f) {
   const list = f.triggered || [], left = f.waiting || [];
   const one = x => x.name + ' (' + String(x.trigger || 'triggered').replace(/^On /, 'on ') + (x.of > 1 ? ', ' + (x.stacks >= x.of ? 'all ' + x.of + ' stacks' : x.stacks + ' of ' + x.of + ' stacks') : '') + ')';
   const words = figure === 'arsenal' ? 'No triggered effects: the Arsenal counts none.'
-    : list.length ? 'Triggered effects counted: ' + list.map(one).join(', ') + '.' : 'No triggered effects counted.';
+    : list.length ? 'Triggered effects counted: ' + [...new Set(list.map(one))].join(', ') + '.' : 'No triggered effects counted.';
   return el('p', { class: 'hero-sub hero-triggered' }, words + (left.length ? ' Left out until ticked under Target and conditions: ' + left.map(x => x.mod).join(', ') + '.' : ''));
 }
 

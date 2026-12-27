@@ -114,6 +114,7 @@
     const r = { kind: 'disruption', conduitsStarted: 9, conduitsHeld: 8, demolysts: 8, rounds: 2, score: 657 };
     const s = { kind: 'spy', vaults: 3, cracked: 2, failed: 1 };
     return P.objectiveText({ kind: 'defense', waves: 3 }) === 'Wave 3' && P.objectiveText(d) === 'Wave 15 · rotation C' &&
+      P.objectiveText(Object.assign({}, d, { enemies: 618, enemiesAnnounced: true }), true, 'succeeded').startsWith('Wave 15 (618 enemies announced)') &&
       P.objectiveText(d, true, 'succeeded') === 'Wave 15 (1 enemy sent in) · rotation A (rewards: 3 A, 1 B, 1 C)' &&
       P.objectiveText(r) === '8 of 9 conduits held, 2 rounds · rotation A' && P.objectiveText(r, true) === '8 of 9 conduits held, 2 rounds, 8 Demolysts killed, score 657 · rotation A (rewards: 2 A)' &&
       P.objectiveText(s) === '2 of 3 vaults cracked, 1 failed' && P.objectiveText({ kind: 'spy', vaults: 1, cracked: 1, failed: 0 }) === '1 of 1 vault cracked' &&
@@ -186,4 +187,28 @@
     const g = P.objectivesBySquad([rec({ squadMax: 3, missionType: 'MT_EXCAVATE', endless: { rewards: 1, rotations: ['A'] } })]);
     return o.endless.MT_SURVIVAL.runs === 2 && o.endless.MT_SURVIVAL.rewards === 6 && o.endless.MT_SURVIVAL.bestRewards === 4 &&
       o.cascade.runs === 2 && o.cascade.bestPillars === 22 && o.endless.MT_VOID_CASCADE.rewards === 5 && g.length === 1 && g[0].label === 'Squad of 3' && g[0].obj.endless.MT_EXCAVATE.runs === 1;
-  });})(window.PantheonTest);
+  });  T('play: prisoners freed are told with the objective, or alone (2026-12-25)', () => PantheonPlay.objectiveText({ kind: 'defense', waves: 3 }, false, '', { prisoners: 1 }) === 'Wave 3, 1 prisoner freed' &&
+    PantheonPlay.objectiveText(null, true, '', { prisoners: 2 }) === '2 prisoners freed' && PantheonPlay.objectiveText(null, true, '', { prisoners: 0 }) === '');
+  T('play: hub stays, roads between hubs and records without a place are told apart from missions; a hub\'s type gives way to the place\'s own', () => {
+    const P = window.PantheonPlay, r = (id, o) => Object.assign({ id, kind: 'mission', used: [], outcome: null }, o), xp = [{ slot: 'SUIT_SLOT', itemId: 'x', xp: 5 }];
+    const list = [r('blank', { durationMs: 9e6 }), r('relay', { name: 'Made Relay', node: 'MadeHUB', missionType: 'MT_PVP', outcome: 'succeeded', standingXp: 0 }), r('home', { name: 'Dormizone', node: 'SolNode234', missionType: 'MT_LANDSCAPE' }),
+      r('road', { name: 'A to B', node: 'TauNode1', missionType: 'MT_HIGHWAY', enemies: { X: 30 } }), r('road2', { name: 'A to B', node: 'TauNode1', missionType: 'MT_PVP', enemies: { X: 30 } }),
+      r('spy', { name: 'SPY', node: 'TauNode2', missionType: 'MT_PVP', outcome: 'succeeded', used: xp }), r('spy2', { name: 'SPY', node: 'TauNode2', missionType: 'MT_INTEL', outcome: 'succeeded' }),
+      r('left', { name: 'Silica', node: 'TauNode3', missionType: null }), r('night', { kind: 'nightwalk', name: 'A to B', node: 'TauNode4', missionType: 'MT_NIGHT_WALK' }),
+      r('half', { used: xp, checks: [{ rule: 'orphan', action: 'replaced', text: 'x' }] }), r('lost', { used: xp, checks: [{ rule: 'orphan', action: 'doubt', text: 'x' }] }), r('pvp', { name: 'Conclave', node: 'PvpNode1', missionType: 'MT_PVP' }), r('ice', { node: 'IceHUB', missionType: 'MT_PVP', used: xp }), r('fought', { enemies: { X: 1 } })];
+    const a = P.apart(list), t = P.tidy(a.missions);
+    return a.stays.map(s => s.mission.id + ':' + s.why).join() === 'blank:unknown,relay:hub,home:hub,road:walk,road2:walk,half:replaced' && a.missions.map(m => m.id).join() === 'spy,spy2,left,night,lost,pvp,ice,fought' &&
+      t[0].missionType === 'MT_INTEL' && t[5].missionType === 'MT_PVP' && t[6].missionType === null && list[5].missionType === 'MT_PVP' && P.apart(null).missions.length === 0;
+  });
+  T('play: kills kept under a replaced half go to the one mission that has its time, and stay where several have it', () => {
+    const m = (id, from, to, squadMax) => ({ id, sessionStartedAt: 1, startedAt: from, endedAt: to, squadMax }), k = kills => ({ kills, exact: true, own: false, at: 9 });
+    const read = { missions: [m('whole', 10, 50, 4), m('a', 60, 70, 1), m('b', 72, 90, 1), m('c', 95, 99, 1)], stays: [{ mission: m('half', 20, 50, 1), why: 'replaced' }, { mission: m('long', 60, 90, 1), why: 'replaced' }, { mission: m('hub', 95, 99, 1), why: 'hub' }] };
+    const games = { whole: k(5), half: k(364), long: k(7), hub: k(3) }, g = P.keptKills(read, games);
+    return g.whole.kills === 369 && g.whole.exact === true && g.whole.own === true && g.whole.at === 50 && !g.half && g.long.kills === 7 && !g.a && g.hub.kills === 3 && !g.c && games.whole.kills === 5 && games.half.kills === 364 && Object.keys(P.keptKills(read)).length === 0;
+  });
+  T('play: the ledger as the pages read it: a hub\'s MT_PVP is no mission type, but a Conclave match keeps it; a planet written in capitals is the same planet; every other record is left as it is', () => {
+    const list = [{ id: 1, node: 'TauNode1', planet: 'FORNAX', missionType: 'MT_PVP' }, { id: 2, node: 'PvpNode3', planet: 'Earth', missionType: 'MT_PVP' }, { id: 3, node: 'SolNode1', planet: 'Fornax', missionType: 'MT_CAPTURE' }, { id: 4 }, null];
+    const out = window.PantheonPlay.tidy(list);
+    return out[0].planet === 'Fornax' && out[0].missionType === null && list[0].planet === 'FORNAX' && out[1] === list[1] && out[2] === list[2] && out[3] === list[3] && out[4] === null && window.PantheonPlay.tidy(null).length === 0;
+  });
+})(window.PantheonTest);

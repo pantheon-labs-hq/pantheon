@@ -153,4 +153,10 @@
     return full.steps.length === 1 && full.steps[0].kind === 'slot' && full.steps[0].label === 'Warframes' && full.steps[0].state === 'here' && full.here === 0 &&
       free.steps.length === 0 && G.path(g, {}).steps.length === 0;
   });
+  // (2026-12-25) A price in two currencies, as one read from a shop's panel can be.
+  T('goals: an offer in two currencies counts in both totals and says both', () => {
+    const o = { shop: 'Made Shop', cost: 10, currency: 'Tokens', also: [{ cost: 500, currency: 'credits' }] };
+    const b = PantheonGoals.purchases({ missing: [{ id: '/Lotus/Test/Two', count: 3 }] }, () => [o], null), tot = n => b.totals.find(t => t.currency === n);
+    return b.lines.length === 1 && tot('Tokens').amount === 30 && tot('credits').amount === 1500 && / for 10 Tokens \+ 500 credits/.test(PantheonGoals.offerText(o));
+  });
 })(window.PantheonTest);

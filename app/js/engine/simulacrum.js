@@ -56,7 +56,15 @@
     return out;
   }
 
-  const api = { LOAD, enemyLoads, enemyIndex, spawned, named };
+  // The enemies loaded, from the helper's answer to /api/live ({ setting, live: { activity, previous } }): the Simulacrum's
+  // of now, else of just before; [] when neither is one.
+  function loadsOf(answer) {
+    const live = answer && answer.live;
+    const sim = live ? [live.activity, live.previous].find(a => a && a.kind === 'hub' && a.name === 'Simulacrum' && Array.isArray(a.simEnemies) && a.simEnemies.length) : null;
+    return sim ? sim.simEnemies : [];
+  }
+
+  const api = { LOAD, enemyLoads, enemyIndex, spawned, named, loadsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonSimulacrum = api;
 })(typeof window !== 'undefined' ? window : globalThis);

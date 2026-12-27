@@ -1,7 +1,7 @@
 # Pantheon.Timeline.psm1 - (data convergence, step 5) The account's timeline: everything that happened to the account,
 # newest first, from its event log (helper/Pantheon.Events.psm1): inventory copies, DE's readings and daily numbers, the
-# DE checks, missions, trades, Descendia checkpoints, purchases, the Helminth's feedings and infusions, boosters and
-# invigorations. Each entry is { at, kind, source, summary, refs }: at (unix ms, when it happened: the event's
+# DE checks, missions, trades, Descendia checkpoints, purchases, the Helminth's feedings and infusions, boosters,
+# invigorations and mods ranked up. Each entry is { at, kind, source, summary, refs }: at (unix ms, when it happened: the event's
 # sourceTime, else when it was seen), kind (the event's), source (aleca, json, de-profile, eelog ...), summary (plain
 # words, never a game path: a thing's path is in refs for the page to name), refs { name -> game path or tag }.
 # Paged: -Before (unix ms, entries before it), -Limit (1-200, 50), -Kinds. The summaries of an account are made once
@@ -122,6 +122,11 @@ function ConvertTo-PantheonTimelineEntry {
             $frame = [string](Get-PantheonEventField $d 'frame'); if ($frame -match '^/Lotus/[A-Za-z0-9_/]{1,200}$') { $refs.frame = $frame }
             $summary = 'A Warframe was invigorated'
         }
+        'mod-rank' {
+            $item = [string](Get-PantheonEventField $d 'item'); if ($item -match '^/Lotus/[A-Za-z0-9_/]{1,200}$') { $refs.mod = $item }
+            $a = ConvertTo-PantheonEventLong (Get-PantheonEventField $d 'from'); $b = ConvertTo-PantheonEventLong (Get-PantheonEventField $d 'to'); if (-not $b) { return $null }
+            $summary = 'A mod was ranked up' + $(if ((Get-PantheonEventField $d 'early') -eq $true) { ' for the first time (later seen at rank ' + $b + ')' } else { ' from ' + [long]$a + ' to ' + $b })
+        }
         default { return $null }
     }
     return [ordered]@{ at = [long]$when; kind = $kind; source = $src; summary = $summary; refs = $refs }
@@ -164,6 +169,7 @@ function Get-PantheonTimelineEntries {
     # Every event as an entry, newest first (DE's daily numbers as the change since the reading before).
     param($Events, [ref]$Notes)
     $list = New-Object System.Collections.ArrayList; $bad = 0; $prevStats = $null
+    $Events = @(Select-PantheonCurrentMissions -Events $Events)   # (2026-12-26) each mission once, by its newest event
     $sorted = @(@($Events) | Where-Object { $_ -is [Collections.IDictionary] } | Sort-Object @{ Expression = { $t = ConvertTo-PantheonEventLong $_['sourceTime']; if ($t -and $t -gt 0) { $t } else { [long](ConvertTo-PantheonEventLong $_['at']) } } })
     foreach ($e in $sorted) {
         $x = $null

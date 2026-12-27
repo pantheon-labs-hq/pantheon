@@ -33,6 +33,12 @@
       && h.mrGain === 2 && h.maxed === 1 && h.newItems === 1 && h.steelPath === 3 && h.kills === 60000 && r.lastYear && r.lastYear.hoursMissions === 0.5 && r.lastYear.mrGain === 1 && r.lastYear.hoursGame === null;
   });
 
+  T('Year in review: when DE\'s first daily copy came after Pantheon\'s own records began, the missions are the records\' count, and the page is told from when DE\'s hours and kills count', () => {
+    const s = source(), late = [{ at: at(11, 18), stats: { TimePlayedSec: 3600, MissionsCompleted: 500, KillsTotal: 10 } }, { at: at(11, 19), stats: { TimePlayedSec: 7200, MissionsCompleted: 501, KillsTotal: 30 } }];
+    const h = Y.yearReview(Object.assign({}, s, { profile: late }), 2026, now).headline, full = Y.yearReview(s, 2026, now).headline;
+    return h.missionsFrom === 'ledger' && h.missions > 1 && h.missions >= h.steelPath && h.hoursGameSince === at(11, 18) && h.killsSince === at(11, 18) && full.missionsFrom === 'de' && full.hoursGameSince === null;
+  });
+
   T('Year in review (plan 53): the top Warframe has its share of mission time, its streak, the month it was picked back up and its rank change; weapons count every mission', () => {
     const r = Y.yearReview(source(), 2026, now), a = r.top[0], b = r.top[1], total = 5 + 3 + 40 / 60;
     return a.name === 'Frame A' && Math.abs(a.share - 8 / total) < 1e-9 && a.missions === 13 && a.streak.days === 10 && a.backUp === 4 && a.rankFrom === 10 && a.rankTo === 30 && a.maxed

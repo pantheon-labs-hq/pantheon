@@ -145,10 +145,25 @@
   // parts: weapon results (one per attack: computeWeapon or computeMode's attacks). target: scaled enemy
   // { faction, health, shield, armor }. typeMultiplier(damageTypes, type, class). Options: { bane, strip (armour %),
   // seconds (cap), reload: true }.
+  // (2026-12-26, the owner: the bench shows what Tau on the enemy gives.) A status chance against an enemy with `stacks` Tau
+  // stacks: 10% of the modded chance more for each, at most 10 (WARFRAME Wiki, Damage/Tau_Damage and Status Effect,
+  // read 2026-12-26: 210% becomes 315% at 5 stacks and 420% at 10; 108% becomes 151.2% at 4). Forced statuses gain nothing.
+  const tauStatusChance = (chance, stacks) => (Number(chance) || 0) * (1 + TAU_STEP * Math.max(0, Math.min(RULES.Tau.cap, Number(stacks) || 0)));
+  // The bench's extra line under a Status chance row. row: { key, value, full } (percent); attacks: the attacks listed
+  // ({ types: [{ type, value, full }] }); set: the Tau stacks the player says something else keeps on the enemy. The
+  // stacks are the player's, else the most (10) when an attack deals Tau itself, else there is no line (null).
+  function tauRow(row, attacks, set) {
+    if (!row || row.key !== 'statusChance') return null;
+    const own = (attacks || []).some(a => (a.types || []).some(t => t.type === 'Tau' && (t.value > 0 || t.full > 0)));
+    const stacks = Math.max(0, Math.min(RULES.Tau.cap, Math.round(Number(set) || 0))) || (own ? RULES.Tau.cap : 0);
+    if (!stacks) return null;
+    return { stacks, label: 'Against Tau \u00d7' + stacks, value: tauStatusChance(row.value, stacks), full: row.full == null ? null : tauStatusChance(row.full, stacks) };
+  }
+  // opts.tauStacks: Tau stacks something else keeps on the target for the whole fight; the parts' own count when more.
   function simulate(parts, target, damageTypes, typeMultiplier, opts) {
     opts = opts || {};
     const first = parts[0];
-    const bane = opts.bane || 1;
+    const bane = opts.bane || 1, tauHeld = Number(opts.tauStacks) || 0;
     const maxT = opts.seconds || 60;
     const durationScale = Math.max(0, 1 + (first.statusDuration || 0)); // [I] status duration lengthens every status
     let health = target.health, shield = target.shield || 0, shieldBroke = false;
@@ -287,7 +302,7 @@
       if (r.armorPerHit) flatStrip = Math.min(baseArmor, flatStrip + r.armorPerHit * projectiles);
       // Procs: status chance per projectile, by damage share.
       // (s57) Tau stacks on the target raise the hit's status chance by 10% of it each (Damage/Tau_Damage).
-      const procs = projectiles * (r.statusChance || 0) * (1 + TAU_STEP * Math.min(10, count(ID_TAU)));
+      const procs = projectiles * (r.statusChance || 0) * (1 + TAU_STEP * Math.min(10, Math.max(tauHeld, count(ID_TAU))));   // (tauStatusChance)
       // (s57) A status applied by a weak point hit ticks with that body part's multiplier and the hit's critical
       // multiplier, the two multiplied (WARFRAME Wiki, Status Effect "DoT Damage Scaling", Damage/Slash_Damage and
       // Damage/Heat_Damage, read 2026-12-02: "multipliers on Enemy Body Parts ... stack multiplicatively"). So the
@@ -415,7 +430,7 @@
   // (normalise, 2026-12-19) Both from engine/damage.js, the one list.
   const COMBINED_OF = PantheonDamage.COMBINED_FROM;
   const RANDOM_TYPES = PantheonDamage.BASIC;
-  const api = { simulate, dotTick, blastBurst, RULES, viralMult, magneticMult, corrosiveStrip, coldCrit, punctureCrit, STEP };
+  const api = { simulate, tauStatusChance, tauRow, dotTick, blastBurst, RULES, viralMult, magneticMult, corrosiveStrip, coldCrit, punctureCrit, STEP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonStatus = api;
 })(typeof window !== 'undefined' ? window : globalThis);

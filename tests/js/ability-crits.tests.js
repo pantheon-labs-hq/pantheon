@@ -16,7 +16,7 @@
     const dh = row("Deadman's Hand").crit, en = row('Enthrall').crit, bs = row('Breach Surge').crit, ml = row('Minelayer').crit;
     return bad.length ? 'rows: ' + bad.map(r => r.ability).join(', ') :
       dh.chance === 0 && dh.multiplier === 1 && dh.flatCrit === true && en.chance === 0.03 && en.multiplier === 1.5 && bs.chance === 1 && bs.flatCrit === false &&
-      row('Fireball').crit.canCrit === false && row('Final Stand').crit.canCrit === false && ml.parts.length === 2 && ml.chance === null && rows.length === 26;
+      row('Fireball').crit.canCrit === false && row('Final Stand').crit.canCrit === false && ml.parts.length === 2 && ml.chance === null && rows.length === 27;
   });
 
   const cov = (amount, on) => ({ id: 'Covenant|critChance', ability: 'Covenant', kind: 'critChance', how: 'critFlat', amount, on: on !== false });

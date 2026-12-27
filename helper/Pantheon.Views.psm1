@@ -6,6 +6,7 @@
 # Sends nothing anywhere.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 $script:ViewsUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:MaxViews = 50
@@ -13,7 +14,7 @@ $script:ViewFields = @('type', 'node', 'planet', 'faction', 'mode', 'squad', 'pr
 $script:ViewNumbers = @('minutes', 'squadSize')
 $script:ViewOps = @('is', 'isnot', 'atleast', 'atmost')
 $script:ViewPeriods = @('all', '1', '7', '30', '90')
-$script:ViewMeasures = @('count', 'share', 'timeMs', 'avgMs', 'bestMs', 'worstMs', 'successRate', 'credits', 'creditsPerHour', 'rewardTotal', 'rewardPerHour', 'xp', 'ownXp', 'key')
+$script:ViewMeasures = @('count', 'share', 'timeMs', 'avgMs', 'bestMs', 'worstMs', 'successRate', 'credits', 'creditsPerHour', 'rewardTotal', 'rewardPerHour', 'kills', 'killsPerHour', 'downs', 'xp', 'ownXp', 'key')
 $script:LastViewProblem = ''
 
 function Get-PantheonViewsPath { param($Settings) return (Join-Path $Settings.ConfigRoot 'views.json') }
@@ -81,8 +82,7 @@ function Save-PantheonViewList {
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; views = @($Views) }) -Depth 8
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:ViewsUtf8)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
 }
 
 function Save-PantheonView {
@@ -160,8 +160,7 @@ function Set-PantheonRewardCall {
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; calls = $calls }) -Depth 4
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:ViewsUtf8)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
     return [ordered]@{ ok = $true; calls = $calls }
 }
 
@@ -217,8 +216,7 @@ function Set-PantheonMissionCheckOk {
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; ok = $marks }) -Depth 4
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:ViewsUtf8)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
     return [ordered]@{ ok = $true; marks = $marks }
 }
 

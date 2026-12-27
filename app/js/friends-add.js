@@ -129,7 +129,7 @@ function socialFriendRows() {
   const linked = new Set(contacts.map(c => c.linked).filter(Boolean));
   const rows = contacts.map(c => {
     const file = c.linked ? files.find(f => f.id === c.linked) : null, note = PantheonContacts.noteOf(c, now);
-    return el('li', { class: 'friend-row' },
+    return el('li', { class: 'friend-row' }, playerFace(c.id, c.name),
       file ? el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: () => friendsOpen(file.id) }, 'Open') : null,
       el('b', { class: 'no-names' }, c.name || 'A friend'), socialMark(c.conflict ? 'conflict' : 'signed'), note ? socialMark(note.kind) : null,
       c.muted ? el('span', { class: 'social-mark social-mark-dim' }, 'muted') : null,   // (step 2, piece 2) requests.js

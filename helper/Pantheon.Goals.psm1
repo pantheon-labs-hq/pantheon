@@ -9,6 +9,7 @@
 # that is stored here.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -91,8 +92,7 @@ function Save-PantheonGoalList {
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; goals = @($Goals) }) -Depth 4
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
 }
 
 function Save-PantheonGoal {

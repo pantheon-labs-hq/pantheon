@@ -17,6 +17,10 @@ const MYTH = {
     theme: 'Paths: your goals, what stands between you and them, and the way through.' },
   'Kairos': { from: 'Greek', origin: 'The spirit of the right moment: opportunity that must be seized as it passes, as opposed to Chronos, time that simply runs.',
     theme: 'Timing: resets, cycles, and what in the world is worth doing right now.' },
+  'Heimdall': { from: 'Norse', origin: 'The watchman of the gods, who sits at the end of the rainbow bridge, needs less sleep than a bird, and sees and hears everything that comes.',
+    theme: 'The watch: what the game is doing at this moment.' },
+  'Iris': { from: 'Greek', origin: 'Goddess of the rainbow, who carries the gods\' messages between heaven and earth.',
+    theme: 'The way out: the Warframe websites on your list, in a browser of their own.' },
   'Lachesis': { from: 'Greek', origin: 'One of the three Fates (the Moirai). Clotho spins the thread of a life, Lachesis measures it out and allots each person their share, Atropos cuts it.',
     theme: 'Fortune: drops, chances and luck: what your runs gave you against what they should have.' },
   'Muninn': { from: 'Norse', origin: 'One of Odin\'s two ravens; the name means "memory". The ravens fly over the world each day and return to tell him what they saw.',
@@ -80,6 +84,9 @@ function decorateMythTitle(redo) {
   h1.dataset.mythName = name;
   for (const old of main.querySelectorAll('.info-dot, .info-note')) old.remove();
   const [button, note] = mythParts(name);
+  // (2026-12-26) What the page is for leads, as in the sidebar; the god's name stands beside it, smaller.
+  const page = typeof PantheonPages !== 'undefined' ? PantheonPages.all().find(p => p.name === name && p.menu && p.menu !== name) : null;
+  if (page) h1.replaceChildren(page.menu, ' ', el('span', { class: 'page-myth' }, name));
   h1.append(' ', button);
   if (note) h1.after(note);
 }

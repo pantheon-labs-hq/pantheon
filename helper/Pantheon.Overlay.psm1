@@ -10,6 +10,10 @@
 # (s59) The one other thing it draws: while the player is at a Portau table, the advice for the turn (Box.Panel, a
 # few lines the helper refreshes; Box.PanelAt when it last did) in a box at the top middle, above the other side's
 # cards. It goes when the helper stops refreshing it.
+# (2026-12-25, the owner: "indicators on the cards in your hand if they're being called to be played or shuffled, and
+# indicators on the opponent's hand") At a Portau table on the player's turn, a frame and a round sign on those cards
+# (Box.Cards, from Get-PantheonPortauCardMarks; Box.CardsAt). They go the moment the helper sends none.
+# (2026-12-25, asked) At the ship's 1999 computer, over the calendar's two prizes, how many of each the player has (Box.Prizes).
 # (2026-12-11, the owner's ask) And in a mission with bosses, a small gauge at the left edge: the chance of a boss in the
 # next 10 seconds (Box.Gauge: @{ pct; at; curve }, Box.GaugeAt): since 2026-12-12 a ring with the percentage inside (the
 # owner's ask; the bar and the strip of how the chance rises are gone, the curve is still sent). It goes when the helper stops refreshing it.
@@ -50,6 +54,15 @@ $script:OverlayParts = {
             $out[[string]$ck['field']] = ([string]$ck['text']).Replace('{t}', ('{0}:{1:00}' -f [int][Math]::Floor($secs / 60), [int]($secs % 60)))
         }
         return $out
+    }
+    # (2026-12-26, seen cut off in pictures of play: "chance in the next minute") How wide a ring's box is, in pixels: the
+    # usual 236, more when a line beside the ring needs it. -Texts: the measured widths of those lines. -Scale: the font's
+    # size over 14. The ring and its gap take 76.
+    function Get-PantheonOverlayRingWidth {
+        param([double[]]$Texts, [double]$Scale, [double]$Usual = 236)
+        $w = $Usual * $Scale
+        foreach ($t in $Texts) { $w = [Math]::Max($w, $t + 80 * $Scale) }
+        return [int][Math]::Ceiling($w)
     }
     # A ring's repaint key: the ring is drawn anew only when this changes, so everything that changes the picture is
     # in it. BoxHeight: for the ring under the boss's, the height of the box above it (it moves down under a long
@@ -169,6 +182,161 @@ $script:OverlayParts = {
         $fit = [Math]::Min(0.5, $room / (76.0 * $fitRows + 8))
         return @{ fit = $fit; rows = $fitRows; cut = $true; height = (76.0 * $fitRows + 8) * $fit }
     }
+    # (2026-12-25, asked) The Hex Overrides' list, in the booster column's band (Top to Bottom of 1080): a heading, a row
+    # each, and the note when there is one. 23 rows of the screen a line, less when more are wanted, to no less than
+    # 16; past that the last override line says "+N more". Returns @{ row (a line's height); lines = @(@{ text; kind
+    # ('head', 'boost', 'factor', 'note'); icon }) }.
+    function Get-PantheonOverlayHexLines {
+        param($Rows, [string]$Note, [double]$Top, [double]$Bottom = 790)
+        $rowsIn = @($Rows | Where-Object { $_ })
+        $extra = $(if ($Note) { 1 } else { 0 }) + $(if ($rowsIn.Count) { 1 } else { 0 })
+        $room = [Math]::Max(1.0, $Bottom - $Top)
+        $fits = [Math]::Max(2, [int][Math]::Floor($room / 16.0) - $extra)
+        $more = 0
+        if ($rowsIn.Count -gt $fits) { $more = $rowsIn.Count - ($fits - 1); $rowsIn = @($rowsIn | Select-Object -First ($fits - 1)) }
+        $out = @()
+        if ($rowsIn.Count) { $out += @{ text = 'Hex Overrides'; kind = 'head'; icon = '' } }
+        foreach ($r in $rowsIn) { $out += @{ text = [string]$r.text; kind = [string]$r.kind; icon = [string]$r.icon } }
+        if ($more) { $out += @{ text = "+$more more"; kind = 'note'; icon = '' } }
+        if ($Note) { $out += @{ text = $Note; kind = 'note'; icon = '' } }
+        return @{ row = [Math]::Min(23.0, $room / [Math]::Max(1, $out.Count)); lines = $out }
+    }
+    # Draws those lines right-aligned, each on a dark plate no wider than its words, so little of the game is covered.
+    # Row: a line's height in pixels. Images: file -> picture (none: no picture). A boost (always on) is white, a factor
+    # (it needs a trigger) amber.
+    function Write-PantheonOverlayHexLines {
+        param($Graphics, $Bag, $Lines, [double]$Width, [double]$Row, $Font, $Images)
+        $g = $Graphics
+        $plate = New-PantheonOverlayBrush -Bag $Bag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))
+        $inks = @{ boost = @(236, 236, 240); factor = @(240, 200, 90); head = @(120, 200, 215); note = @(176, 178, 186) }
+        $y = 0.0
+        foreach ($d in @($Lines)) {
+            $c = $inks[[string]$d.kind]; if (-not $c) { $c = $inks.boost }
+            $img = $(if ($d.icon -and $Images.ContainsKey([string]$d.icon)) { $Images[[string]$d.icon] } else { $null })
+            $sz = $g.MeasureString([string]$d.text, $Font)
+            $pic = $(if ($img) { $Row - 3 } else { 0 })
+            $w = [Math]::Min($Width, $sz.Width + $pic + 6)
+            $x = $Width - $w
+            $g.FillRectangle($plate, [single]$x, [single]$y, [single]$w, [single]($Row - 1))
+            if ($img) { $g.DrawImage($img, [single]($x + 1), [single]($y + 1), [single]$pic, [single]$pic) }
+            $g.DrawString([string]$d.text, $Font, (New-PantheonOverlayBrush -Bag $Bag -Color ([System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2]))), [single]($x + $pic + 3), [single]($y + ($Row - 1 - $sz.Height) / 2))
+            $y += $Row
+        }
+    }
+    # (2026-12-25, asked: "say in an overlay right above that, I have X amount of arcane adapters already") The labels over
+    # the 1999 calendar's prizes set out for drawing. Data: Box.Prizes; Area: the game's picture on the screen. Returns
+    # @{ x; y; w; h (the window, on the screen); key; labels = @(@{ x; y; w; h (in the window); k; main; sub; note }) }.
+    # In the calendar's own pixels a label is 196 wide (the prizes stand 204 apart) and ends 8 above its prize; the text over
+    # the prizes ends about 110 above them, so a label is 84 high at most.
+    function Get-PantheonOverlayPrizeRow {
+        param($Data, $Area)
+        $list = @($Data['list'] | Where-Object { $_ })
+        if (-not $list.Count) { return $null }
+        $k = [double]$list[0]['k']
+        $left = [int][Math]::Floor(($list | ForEach-Object { [double]$_['x'] } | Measure-Object -Minimum).Minimum - 98 * $k)
+        $right = [int][Math]::Ceiling(($list | ForEach-Object { [double]$_['x'] } | Measure-Object -Maximum).Maximum + 98 * $k)
+        $h = [int][Math]::Round(84 * $k); $top = [int][Math]::Round([double]$list[0]['y'] - 8 * $k) - $h
+        $labels = @($list | ForEach-Object {
+            $lh = [int][Math]::Round($(if ($_['note']) { 84 } else { 62 }) * $k)
+            @{ x = [int][Math]::Round([double]$_['x'] - 98 * $k) - $left; y = $h - $lh; w = [int][Math]::Round(196 * $k); h = $lh; k = $k; main = [string]$_['main']; sub = [string]$_['sub']; note = [string]$_['note'] } })
+        return @{ x = [int]$Area.X + $left; y = [int]$Area.Y + $top; w = $right - $left; h = $h; labels = $labels
+            key = ("$($Area.X),$($Area.Y),$left,$top,$k|" + (@($labels | ForEach-Object { "$($_.main)/$($_.sub)/$($_.note)" }) -join '|')) }
+    }
+    # Draws them: a dark plate with a blue edge, the count large, the prize's name and the note under it. A line too long
+    # for its plate is drawn smaller.
+    function Write-PantheonOverlayPrizeRow {
+        param($Graphics, $Bag, $Row)
+        $g = $Graphics
+        $plate = New-PantheonOverlayBrush -Bag $Bag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))
+        $edge = New-PantheonOverlayBrush -Bag $Bag -Color ([System.Drawing.Color]::FromArgb(255, 109, 140, 255))
+        foreach ($l in @($Row.labels)) {
+            $k = [double]$l.k; $b = [int][Math]::Max(1, [Math]::Round(2 * $k))
+            $g.FillRectangle($edge, [int]$l.x, [int]$l.y, [int]$l.w, [int]$l.h)
+            $g.FillRectangle($plate, [int]($l.x + $b), [int]($l.y + $b), [int]($l.w - 2 * $b), [int]($l.h - 2 * $b))
+            $y = $l.y + 5 * $k
+            foreach ($t in @(@($l.main, 23, 30, 'Bold', @(255, 255, 255)), @($l.sub, 15, 22, 'Regular', @(210, 214, 226)), @($l.note, 14, 20, 'Regular', @(240, 200, 90)))) {
+                if (-not $t[0]) { continue }
+                $px = [double]$t[1] * $k; $room = $l.w - 10 * $k
+                for ($try = 0; $try -lt 2; $try++) {
+                    $font = New-Object System.Drawing.Font('Segoe UI', [single][Math]::Max(7, $px), [System.Drawing.FontStyle]$t[3], [System.Drawing.GraphicsUnit]::Pixel); [void]$Bag.Add($font)
+                    $sz = $g.MeasureString([string]$t[0], $font)
+                    if ($sz.Width -le $room) { break }
+                    $px = $px * $room / $sz.Width * 0.98
+                }
+                $ink = New-PantheonOverlayBrush -Bag $Bag -Color ([System.Drawing.Color]::FromArgb(255, $t[4][0], $t[4][1], $t[4][2]))
+                $g.DrawString([string]$t[0], $font, $ink, [single]($l.x + ($l.w - $sz.Width) / 2), [single]($y + ([double]$t[2] * $k - $sz.Height) / 2))
+                $y += [double]$t[2] * $k
+            }
+        }
+    }
+    # (2026-12-25) The signs of the Portau marks, corners on a 24 by 24 square: the page's own (app/js/portau-table.js
+    # PORTAU_ICONS; tools\Test-PortauGames.ps1 holds the two together), and the colour of each.
+    function Get-PantheonOverlayPortauSign {
+        param([string]$Name)
+        $shapes = @{
+            offensive = 'M12 1L15 5L15 14L19 14L19 17L13.5 17L13.5 23L10.5 23L10.5 17L5 17L5 14L9 14L9 5Z'
+            defensive = 'M12 2L21 5L21 12L18.5 17L12 22L5.5 17L3 12L3 5Z'
+            blocking = 'M8 2L16 2L22 8L22 16L16 22L8 22L2 16L2 8ZM5.5 10L5.5 14L18.5 14L18.5 10Z'
+            setup = 'M2 22L2 16L8.5 16L8.5 11L15 11L15 6L22 6L22 22Z'
+            play = 'M12 2L21 12L15.5 12L15.5 22L8.5 22L8.5 12L3 12Z'
+            trade = 'M2 5L15 5L15 1.5L22 6.5L15 11.5L15 8L2 8ZM22 16L9 16L9 12.5L2 17.5L9 22.5L9 19L22 19Z'
+        }
+        $inks = @{ offensive = @(255, 132, 104); defensive = @(109, 183, 255); blocking = @(215, 155, 255); setup = @(127, 224, 160); play = @(255, 215, 106); trade = @(255, 215, 106) }
+        if (-not $shapes.ContainsKey($Name)) { return $null }
+        return @{ shape = $shapes[$Name]; ink = $inks[$Name] }
+    }
+    # The marks of one hand set out for drawing. Data: Box.Cards; Who: 'me' or 'them'; Area: the game's picture on the
+    # screen. Returns $null with no mark, else @{ x; y; w; h (the window, on the screen); size (a sign's); line (a frame's
+    # width); key; cards = @(@{ x; y; w; h (in the window); sign; sx; sy (the sign's top left corner) }) }.
+    # A sign stands at the middle of its card's top edge, mostly above it: a card's number is in its top left corner and in
+    # its middle, and the next card begins where this one ends.
+    function Get-PantheonOverlayPortauRow {
+        param($Data, [string]$Who, $Area)
+        $list = @($Data['list'] | Where-Object { $_ -and $_['who'] -eq $Who })
+        if (-not $list.Count -or [double]$Data['w'] -le 0 -or [double]$Data['h'] -le 0) { return $null }
+        $kx = $Area.Width / [double]$Data['w']; $ky = $Area.Height / [double]$Data['h']
+        $size = [int][Math]::Max(24, [Math]::Round(0.42 * $kx * ($list | ForEach-Object { [double]$_['w'] } | Measure-Object -Minimum).Minimum))
+        $up = [int][Math]::Ceiling(0.64 * $size)   # how much of a sign is above its card
+        $left = [int][Math]::Floor($kx * ($list | ForEach-Object { [double]$_['x'] } | Measure-Object -Minimum).Minimum) - 6
+        $top = [int][Math]::Floor($ky * ($list | ForEach-Object { [double]$_['y'] } | Measure-Object -Minimum).Minimum) - $up - 4
+        $right = [int][Math]::Ceiling($kx * ($list | ForEach-Object { [double]$_['x'] + [double]$_['w'] } | Measure-Object -Maximum).Maximum) + 6
+        $foot = [int][Math]::Ceiling($ky * ($list | ForEach-Object { [double]$_['y'] + [double]$_['h'] } | Measure-Object -Maximum).Maximum) + 6
+        $cards = @($list | ForEach-Object { @{ x = [int]($kx * $_['x']) - $left; y = [int]($ky * $_['y']) - $top; w = [int]($kx * $_['w']); h = [int]($ky * $_['h']); sign = [string]$_['sign'] } })
+        foreach ($c in $cards) { $c.sx = $c.x + [int](($c.w - $size) / 2); $c.sy = $c.y - $up }
+        return @{ x = [int]$Area.X + $left; y = [int]$Area.Y + $top; w = $right - $left; h = $foot - $top; size = $size; line = [int][Math]::Max(3, [Math]::Round($size / 11)); cards = $cards
+            key = ("$($Area.X),$($Area.Y),$left,$top|" + (@($cards | ForEach-Object { "$($_.x),$($_.y),$($_.w),$($_.h),$($_.sign)" }) -join '|')) }
+    }
+    # What is drawn for a hand's marks, in order: every frame first, then every sign, so that no frame runs through a sign.
+    function Get-PantheonOverlayPortauSteps {
+        param($Row)
+        $known = @($Row.cards | Where-Object { $null -ne (Get-PantheonOverlayPortauSign -Name $_.sign) })
+        foreach ($what in 'frame', 'sign') { foreach ($c in $known) { @{ what = $what; card = $c } } }
+    }
+    function Write-PantheonOverlayPortauRow {
+        # The edges that touch the see-through ground are not smoothed: a smoothed edge mixes with the ground's near-black
+        # and leaves a thin dark line round the mark. A sign is a disc in its colour with a smaller dark one on it.
+        param($Graphics, $Bag, $Row)
+        $inv = [System.Globalization.CultureInfo]::InvariantCulture; $size = [single]$Row.size; $wide = [single]$Row.line
+        $hard = [System.Drawing.Drawing2D.SmoothingMode]::None; $soft = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        foreach ($step in @(Get-PantheonOverlayPortauSteps -Row $Row)) {
+            $c = $step.card
+            $sign = Get-PantheonOverlayPortauSign -Name $c.sign
+            $ink = [System.Drawing.Color]::FromArgb(255, $sign.ink[0], $sign.ink[1], $sign.ink[2])
+            $Graphics.SmoothingMode = $hard
+            if ($step.what -eq 'frame') { $Graphics.DrawRectangle((New-PantheonOverlayPen -Bag $Bag -Color $ink -Width $wide), [int]$c.x, [int]$c.y, [int]$c.w, [int]$c.h); continue }
+            $bx = [single]$c.sx; $by = [single]$c.sy
+            $Graphics.FillEllipse((New-PantheonOverlayBrush -Bag $Bag -Color $ink), $bx, $by, $size, $size)
+            $Graphics.SmoothingMode = $soft
+            $Graphics.FillEllipse((New-PantheonOverlayBrush -Bag $Bag -Color ([System.Drawing.Color]::FromArgb(255, 20, 24, 28))), [single]($bx + $wide), [single]($by + $wide), [single]($size - 2 * $wide), [single]($size - 2 * $wide))
+            $k = [single]($size * 0.58 / 24); $ox = [single]($bx + $size * 0.21); $oy = [single]($by + $size * 0.21)
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$Bag.Add($path); $path.FillMode = [System.Drawing.Drawing2D.FillMode]::Alternate
+            foreach ($ring in @($sign.shape -split 'Z' | Where-Object { $_ })) {
+                $points = @($ring.Substring(1) -split 'L' | ForEach-Object { $xy = $_ -split ' '; New-Object System.Drawing.PointF ([single]($ox + $k * [double]::Parse($xy[0], $inv))), ([single]($oy + $k * [double]::Parse($xy[1], $inv))) })
+                $path.AddPolygon([System.Drawing.PointF[]]$points)
+            }
+            $Graphics.FillPath((New-PantheonOverlayBrush -Bag $Bag -Color $ink), $path)
+        }
+    }
 }
 . $script:OverlayParts
 
@@ -231,6 +399,28 @@ namespace Pantheon {
         $panel.TransparencyKey = $panel.BackColor
         $panel.Size = New-Object System.Drawing.Size 10, 10
         $panelBox = @{ text = ''; lines = @(); h = @() }
+        # (2026-12-25) The marks on the Portau cards: one window over the own hand, one over the other side's.
+        $markBoxes = @(foreach ($markWho in 'me', 'them') {
+            $markF = New-Object Pantheon.ToastForm
+            $markF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+            $markF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+            $markF.ShowInTaskbar = $false
+            $markF.TopMost = $true
+            $markF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+            $markF.TransparencyKey = $markF.BackColor
+            $markF.Size = New-Object System.Drawing.Size 10, 10
+            $markB = @{ who = $markWho; form = $markF; row = $null; key = '' }
+            $markF.Tag = $markB
+            $markF.add_Paint({
+                param($s, $e)
+                $markBag = New-Object System.Collections.ArrayList
+                try { if ($s.Tag.row) { Write-PantheonOverlayPortauRow -Graphics $e.Graphics -Bag $markBag -Row $s.Tag.row } }
+                catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Portau card marks (drawing)' -Err $_ }
+                finally { Clear-PantheonOverlayBag -Bag $markBag }
+            })
+            $markB
+        })
+        $markForms = @($markBoxes | ForEach-Object { $_.form })
         # (2026-12-18) The relic reward screen's reading (Box.Relic), beside the reward cards.
         $relicF = New-Object Pantheon.ToastForm
         $relicF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
@@ -306,6 +496,28 @@ namespace Pantheon {
         $boostF.Size = New-Object System.Drawing.Size 10, 10
         # k: pixels per 1080-high row; texts: each circle's time left as last drawn; imgs: the icons, read once.
         $boostBox = @{ key = ''; data = @(); texts = @(); k = 1.0; px = 0; font = $null; small = $null; imgs = @{}; more = 0; moreRow = 0 }
+        # (2026-12-25, asked) A 1999 mission's Hex Overrides, listed left of the booster column (Box.Hex: @{ rows =
+        # @(@{ text; kind; icon (a file) }); note }, Box.HexAt).
+        $hexF = New-Object Pantheon.ToastForm
+        $hexF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $hexF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $hexF.ShowInTaskbar = $false
+        $hexF.TopMost = $true
+        $hexF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $hexF.TransparencyKey = $hexF.BackColor
+        $hexF.Size = New-Object System.Drawing.Size 10, 10
+        $hexBox = @{ key = ''; lines = @(); row = 1.0; px = 0; font = $null; imgs = @{} }
+        # (2026-12-25, asked) How many you have of the 1999 calendar's two prizes, a label above each (Box.Prizes:
+        # Get-PantheonCalendarLabels; Box.PrizesAt).
+        $prizeF = New-Object Pantheon.ToastForm
+        $prizeF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $prizeF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $prizeF.ShowInTaskbar = $false
+        $prizeF.TopMost = $true
+        $prizeF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $prizeF.TransparencyKey = $prizeF.BackColor
+        $prizeF.Size = New-Object System.Drawing.Size 10, 10
+        $prizeBox = @{ key = ''; row = $null }
         # (2026-12-16, asked) The kills so far and their rate, at the right edge above the booster column (Box.Kills:
         # @{ text; exact }, Box.KillsAt).
         $killF = New-Object Pantheon.ToastForm
@@ -331,7 +543,7 @@ namespace Pantheon {
         $trailF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
         $trailF.TransparencyKey = $trailF.BackColor
         $trailF.Size = New-Object System.Drawing.Size 10, 10
-        $trailBox = @{ key = ''; points = @(); band = $null; colour = 'cyan'; seconds = 10; k = 1.0; ext = $null }
+        $trailBox = @{ at = $null; key = ''; points = @(); band = $null; colour = 'cyan'; seconds = 10; k = 1.0; ext = $null }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -363,9 +575,49 @@ namespace Pantheon {
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the slide-out (drawing)' -Err $_ }
             finally { Clear-PantheonOverlayBag -Bag $popBag }
         })
+        # (2026-12-25, "instant results") The trail's own step, apart from the 200 ms tick: the quick timer below runs it as
+        # soon as the reader has sent a new line (the tick alone showed it 0 to 200 ms late, 100 on average).
+        $trailTick = {
+            # (plan 55) The movement trail: shown while the reader keeps it fresh (1 s), centred on the map's arrow.
+            try {
+                $td = $Box['Trail']
+                $tFresh = $td -and $Box['TrailAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['TrailAt']).TotalSeconds -lt 1.0 -and @($td.points).Count -ge 2 -and $td.arrow
+                if (-not $tFresh) { if ($trailF.Visible) { $trailF.Hide() }; $trailBox.key = ''; $trailBox.ext = $null }
+                else {
+                    $ta = $Box.Area
+                    if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                    # (2026-12-18, in-game cost) Drawn again only when what it shows changed: the line's points (to the
+                    # pixel), the band, the place, the colour; and once a second for the line's fading while the player stands.
+                    $tkey = "$(@(foreach ($tp in @($td.points)) { "$([int]$tp[0]),$([int]$tp[1])" }) -join ';')|$(@($td['band']).Count)|$($td.arrow -join ',')|$($td['colour'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)|$([long]([DateTime]::UtcNow.Ticks / 10000000))"
+                    if ($tkey -ne $trailBox.key) {
+                        $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.colour = [string]$td['colour']; $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0 * $(if ($td['thin']) { [double]$td['thin'] } else { 1.0 })   # thinner on the corner minimap
+                        $tside = [int]($ta.Height * 0.6)
+                        $tb = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
+                        # (2026-12-19, in-game cost) Only the part the old line and the new one can cover is drawn again
+                        # (TrailDraw.Extent): outside it the window is the see-through colour before and after, so it
+                        # shows the very pixels a whole repaint would (checked frame by frame on the tuning set's trails,
+                        # band on and off, five window sizes); about a fifth of the window a look instead of all of it.
+                        # The whole window when it moved or was hidden, or after a fault.
+                        $tAll = $null -eq $trailBox['ext']
+                        if ($trailF.Bounds -ne $tb) { $trailF.Bounds = $tb; $tAll = $true }
+                        if (-not $trailF.Visible) { $trailF.Show(); $tAll = $true }
+                        $tOld = $trailBox['ext']; $tExt = [Pantheon.TrailDraw]::Extent($trailF.Width, [object[]]@($trailBox.points), $trailBox.band, [double]$trailBox.k); $trailBox.ext = $tExt
+                        if ($tAll) { $trailF.Invalidate() }
+                        elseif ($tOld.IsEmpty) { if (-not $tExt.IsEmpty) { $trailF.Invalidate($tExt) } }
+                        elseif ($tExt.IsEmpty) { $trailF.Invalidate($tOld) }
+                        else { $trailF.Invalidate([System.Drawing.Rectangle]::Union($tOld, $tExt)) }
+                    }
+                }
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail' -Err $_ -Hide $trailF; $trailBox.key = ''; $trailBox.ext = $null }
+        }
         $popTimer = New-Object System.Windows.Forms.Timer
         $popTimer.Interval = 16
         $popTimer.add_Tick({
+            $trAt = $Box['TrailAt']; if ($trAt -and $trAt -ne $trailBox.at) {
+                $trailBox.at = $trAt; & $trailTick
+                # From just before the look's picture was taken to the line put on the screen, ms (a running mean, for /api/perf).
+                $trTd = $Box['Trail']; if ($trTd -and $trTd['at']) { $trMs = [double]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$trTd['at']); $Box['TrailDelayMs'] = $(if ($null -eq $Box['TrailDelayMs']) { $trMs } else { [math]::Round(0.9 * [double]$Box['TrailDelayMs'] + 0.1 * $trMs, 1) }) }
+            }
             try {
                 $pb = $popBox; $now = [DateTime]::UtcNow
                 if ($pb.phase -eq 'idle') { if ($popQ.Count) { $pb.phase = 'wait' } else { return } }
@@ -506,6 +758,26 @@ namespace Pantheon {
                 $pts = @($trailBox.points); if ($pts.Count -lt 2) { return }
                 [Pantheon.TrailDraw]::Paint($e.Graphics, $trailF.Width, $trailF.BackColor, [object[]]$pts, $trailBox.band, [string]$trailBox.colour, [double]$trailBox.seconds, [double]$trailBox.k)
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail (drawing)' -Err $_ }
+        })
+        $hexF.add_Paint({
+            param($s, $e)
+            $hexBag = New-Object System.Collections.ArrayList
+            try {
+                if (-not $hexBox.font) { return }
+                $g = $e.Graphics; $g.TextRenderingHint = 'AntiAliasGridFit'; $g.InterpolationMode = 'HighQualityBicubic'
+                Write-PantheonOverlayHexLines -Graphics $g -Bag $hexBag -Lines $hexBox.lines -Width $hexF.Width -Row $hexBox.row -Font $hexBox.font -Images $hexBox.imgs
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Hex Overrides (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $hexBag }
+        })
+        $prizeF.add_Paint({
+            param($s, $e)
+            $prizeBag = New-Object System.Collections.ArrayList
+            try {
+                if (-not $prizeBox.row) { return }
+                $e.Graphics.TextRenderingHint = 'AntiAliasGridFit'
+                Write-PantheonOverlayPrizeRow -Graphics $e.Graphics -Bag $prizeBag -Row $prizeBox.row
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the 1999 calendar''s prizes (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $prizeBag }
         })
         $boostF.add_Paint({
             param($s, $e)
@@ -773,11 +1045,11 @@ namespace Pantheon {
         # (Box.Retired, Add-PantheonOverlayRetired) is freed here, on the overlay's own thread, once neither the Joker
         # box nor the helper's latest Box.Joker shows it.
         $freeHeld = {
-            foreach ($fb in @($fontBox, $gaugeBox, $rainBox, $ringBox, $lifeBox, $jokerBox, $boostBox, $killBox, $popBox)) {
+            foreach ($fb in @($fontBox, $gaugeBox, $rainBox, $ringBox, $lifeBox, $jokerBox, $boostBox, $hexBox, $killBox, $popBox)) {
                 foreach ($fk in 'font', 'small', 'big') { if ($fb -and $fb.Contains($fk) -and $fb[$fk]) { try { $fb[$fk].Dispose() } catch { }; $fb[$fk] = $null } }
             }
-            foreach ($im in @($boostBox.imgs.Values)) { if ($im) { try { $im.Dispose() } catch { } } }
-            $boostBox.imgs.Clear()
+            foreach ($im in @(@($boostBox.imgs.Values) + @($hexBox.imgs.Values))) { if ($im) { try { $im.Dispose() } catch { } } }
+            $boostBox.imgs.Clear(); $hexBox.imgs.Clear()
             foreach ($im in @($Box.Retired.ToArray())) { try { $im.Dispose() } catch { } }
             $Box.Retired.Clear()
         }
@@ -791,12 +1063,14 @@ namespace Pantheon {
         }
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
+        $meter = [bool][GC].GetMethod('GetAllocatedBytesForCurrentThread')   # what this thread has made, for a development build's memory line
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $relicF.Close(); $relicF.Dispose(); if ($relicBox.font) { $relicBox.font.Dispose(); $relicBox.small.Dispose() }; $form.Close(); $form.Dispose(); & $freeHeld; [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($meter) { $Box.Made = [GC]::GetAllocatedBytesForCurrentThread() }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); foreach ($mf in $markForms) { $mf.Close(); $mf.Dispose() }; $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $hexF.Close(); $hexF.Dispose(); $prizeF.Close(); $prizeF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $relicF.Close(); $relicF.Dispose(); if ($relicBox.font) { $relicBox.font.Dispose(); $relicBox.small.Dispose() }; $form.Close(); $form.Dispose(); & $freeHeld; [System.Windows.Forms.Application]::ExitThread(); return }
             if ($Box.Retired.Count) { try { & $freeRetired } catch { } }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
-            try { foreach ($of in @($form, $panel, $relicF, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF, $trailF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
+            try { foreach ($of in @($form, $panel, $relicF, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $hexF, $prizeF, $killF, $trailF) + $markForms) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
             catch { Add-PantheonOverlayFault -Box $Box -Piece 'putting a minimized window back' -Err $_ }
             # (2026-12-15) Box.Snap (a folder): a picture of each window that shows is saved there once, drawn by its own
             # paint (for the checks, which run the overlay off the screen where nothing is painted, and to look at a
@@ -804,7 +1078,7 @@ namespace Pantheon {
             if ($Box['Snap']) {
                 try {
                     $snapTo = [string]$Box['Snap']; $Box['Snap'] = $null
-                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('relic', $relicF), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('kills', $killF), @('trail', $trailF))) {
+                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('relic', $relicF), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('hex', $hexF), @('prizes', $prizeF), @('kills', $killF), @('trail', $trailF), @('marks-me', $markForms[0]), @('marks-them', $markForms[1]))) {
                         $sf = $sp[1]; if (-not $sf.Visible -or $sf.Width -lt 2 -or $sf.Height -lt 2) { continue }
                         $sb = New-Object System.Drawing.Bitmap $sf.Width, $sf.Height
                         try { $sf.DrawToBitmap($sb, (New-Object System.Drawing.Rectangle 0, 0, $sf.Width, $sf.Height)); $sb.Save((Join-Path $snapTo ($sp[0] + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $sb.Dispose() }
@@ -846,6 +1120,20 @@ namespace Pantheon {
                     }
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Portau panel' -Err $_ -Hide $panel }
+            foreach ($mb in $markBoxes) {
+                try {
+                    # (2026-12-25) The marks on the cards: never kept past 3 s, a busy helper's neither: the cards move on.
+                    $md = $Box['Cards']; $mrow = $null
+                    if ($md -and $Box.Area -and $Box['CardsAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['CardsAt']).TotalSeconds -lt 3) { $mrow = Get-PantheonOverlayPortauRow -Data $md -Who $mb.who -Area $Box.Area }
+                    if (-not $mrow) { if ($mb.form.Visible) { $mb.form.Hide() }; $mb.key = '' }
+                    elseif ($mrow.key -ne $mb.key) {
+                        $mb.key = $mrow.key; $mb.row = $mrow
+                        $mb.form.Bounds = New-Object System.Drawing.Rectangle $mrow.x, $mrow.y, $mrow.w, $mrow.h
+                        if (-not $mb.form.Visible) { $mb.form.Show() }
+                        $mb.form.Invalidate()
+                    }
+                } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Portau card marks' -Err $_ -Hide $mb.form; $mb.key = '' }
+            }
             try {
                 # (2026-12-18) The relic rewards: shown until the time the helper gave (the screen's pick time and a little),
                 # counted here, at the right of the game's picture beside the reward cards.
@@ -938,9 +1226,11 @@ namespace Pantheon {
                         $gleft = $(if ($gx0) { $ga.X + [double]$gx0 * $ga.Height / 1080.0 } else { $ga.X + $ga.Width * 0.012 })
                         # (2026-12-14) The note wrapped by its measured width (the ring and its gap take 76 of the box's width); more
                         # than two lines at the usual width: the box made wider (400), then as tall as its lines need.
-                        $gw = [int](236 * $gk); $gh = [int](66 * $gk); $nl = @(); $nt = [string]$gd['note']
+                        $gh = [int](66 * $gk); $nl = @(); $nt = [string]$gd['note']
+                        $mg = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+                        $gt = @(foreach ($line in $(if ($gd['title']) { [string]$gd['title'] } else { [string]$gbx.title }), $(if ($gd['sub']) { [string]$gd['sub'] } else { 'in the next minute' })) { [double]$mg.MeasureString($line, $gbx.small).Width })
+                        $gw = Get-PantheonOverlayRingWidth -Texts $gt -Scale $gk
                         if ($nt) {
-                            $mg = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
                             $wrapAt = { param([double]$maxW)
                                 $ls = New-Object System.Collections.ArrayList; $cur = ''
                                 foreach ($wd in ($nt -split ' ')) {
@@ -951,11 +1241,11 @@ namespace Pantheon {
                                 $ls.ToArray()
                             }
                             $nl = @(& $wrapAt ($gw - 76 * $gk))
-                            if ($nl.Count -gt 2) { $gw = [int](400 * $gk); $nl = @(& $wrapAt ($gw - 76 * $gk)) }
+                            if ($nl.Count -gt 2) { $gw = Get-PantheonOverlayRingWidth -Texts $gt -Scale $gk -Usual 400; $nl = @(& $wrapAt ($gw - 76 * $gk)) }
                             $glh = $mg.MeasureString('Ag', $gbx.small).Height - 2 * $gk
                             $gh = [int][Math]::Max($gh, (2 + $nl.Count) * $glh + 12 * $gk)
-                            $mg.Dispose()
                         }
+                        $mg.Dispose()
                         $gbx['noteLines'] = $nl; $gbx['h'] = $gh
                         $gbelow = $(if ($gbx.slot -and $gaugeBox['h']) { [Math]::Max(0, $gaugeBox['h'] - 66 * $gk) } else { 0 })
                         # (2026-12-22) Away from Discord's overlay: the place worked out above; else the usual place, as before.
@@ -1021,37 +1311,7 @@ namespace Pantheon {
                     }
                 } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate' -Err $_ -Hide $killF; $killBox.key = '' }
                 $Box.KillsShown = [bool]$killF.Visible
-                # (plan 55) The movement trail: shown while the reader keeps it fresh (1 s), centred on the map's arrow.
-                try {
-                    $td = $Box['Trail']
-                    $tFresh = $td -and $Box['TrailAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['TrailAt']).TotalSeconds -lt 1.0 -and @($td.points).Count -ge 2 -and $td.arrow
-                    if (-not $tFresh) { if ($trailF.Visible) { $trailF.Hide() }; $trailBox.key = ''; $trailBox.ext = $null }
-                    else {
-                        $ta = $Box.Area
-                        if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
-                        # (2026-12-18, in-game cost) Drawn again only when what it shows changed: the line's points (to the
-                        # pixel), the band, the place, the colour; and once a second for the line's fading while the player stands.
-                        $tkey = "$(@(foreach ($tp in @($td.points)) { "$([int]$tp[0]),$([int]$tp[1])" }) -join ';')|$(@($td['band']).Count)|$($td.arrow -join ',')|$($td['colour'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)|$([long]([DateTime]::UtcNow.Ticks / 10000000))"
-                        if ($tkey -ne $trailBox.key) {
-                            $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.colour = [string]$td['colour']; $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
-                            $tside = [int]($ta.Height * 0.6)
-                            $tb = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
-                            # (2026-12-19, in-game cost) Only the part the old line and the new one can cover is drawn again
-                            # (TrailDraw.Extent): outside it the window is the see-through colour before and after, so it
-                            # shows the very pixels a whole repaint would (checked frame by frame on the tuning set's trails,
-                            # band on and off, five window sizes); about a fifth of the window a look instead of all of it.
-                            # The whole window when it moved or was hidden, or after a fault.
-                            $tAll = $null -eq $trailBox['ext']
-                            if ($trailF.Bounds -ne $tb) { $trailF.Bounds = $tb; $tAll = $true }
-                            if (-not $trailF.Visible) { $trailF.Show(); $tAll = $true }
-                            $tOld = $trailBox['ext']; $tExt = [Pantheon.TrailDraw]::Extent($trailF.Width, [object[]]@($trailBox.points), $trailBox.band, [double]$trailBox.k); $trailBox.ext = $tExt
-                            if ($tAll) { $trailF.Invalidate() }
-                            elseif ($tOld.IsEmpty) { if (-not $tExt.IsEmpty) { $trailF.Invalidate($tExt) } }
-                            elseif ($tExt.IsEmpty) { $trailF.Invalidate($tOld) }
-                            else { $trailF.Invalidate([System.Drawing.Rectangle]::Union($tOld, $tExt)) }
-                        }
-                    }
-                } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail' -Err $_ -Hide $trailF; $trailBox.key = ''; $trailBox.ext = $null }
+                & $trailTick   # the movement trail: this also hides it once the reader stops sending
                 # (2026-12-15, asked) The booster column: shown while the helper keeps it fresh; its times counted here.
                 $bd = @($Box.Boosts | Where-Object { $_ })
                 $bFresh = $bd.Count -gt 0 -and $Box.BoostsAt -and ([DateTime]::UtcNow - [DateTime]$Box.BoostsAt).TotalSeconds -lt $keepRead
@@ -1109,6 +1369,60 @@ namespace Pantheon {
                     }
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the booster column' -Err $_ -Hide $boostF; $boostBox.key = '' }
+            try {
+                # (2026-12-25, asked) The Hex Overrides: shown while the helper keeps them fresh, left of the booster column
+                # as it stands now (at the right edge without one), from the same row.
+                $hd = $Box['Hex']
+                $hFresh = $hd -and $Box['HexAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['HexAt']).TotalSeconds -lt $keepRead
+                if (-not $hFresh) { if ($hexF.Visible) { $hexF.Hide() }; $hexBox.key = '' }
+                else {
+                    $ha = $Box.Area
+                    if (-not $ha -or $ha.Width -le 0) { $ha = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                    $hk = $ha.Height / 1080.0
+                    $hTop = $(if ($killF.Visible) { 446 + $(if ($killBox['rows']) { [int]$killBox['rows'] } else { 24 }) } else { 440 })
+                    $hRight = $(if ($boostF.Visible) { $boostF.Left - 6 * $hk } else { $ha.X + $ha.Width - 12 * $hk })
+                    $hkey = (@($hd.rows | Where-Object { $_ } | ForEach-Object { "$($_.text)|$($_.kind)|$($_.icon)" }) -join ',') + "#$($hd.note)|$($ha.X),$($ha.Y),$($ha.Width),$($ha.Height)|$hTop|$hRight"
+                    if ($hkey -ne $hexBox.key) {
+                        $hexBox.key = $hkey
+                        $hLay = Get-PantheonOverlayHexLines -Rows $hd.rows -Note ([string]$hd.note) -Top $hTop
+                        $hexBox.lines = $hLay.lines; $hexBox.row = [double]$hLay.row * $hk
+                        $hpx = [int][Math]::Max(10, [Math]::Min(14 * $hk, $hexBox.row * 0.64))
+                        if ($hpx -ne $hexBox.px) {
+                            if ($hexBox.font) { $hexBox.font.Dispose() }
+                            $hexBox.px = $hpx; $hexBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$hpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+                        }
+                        foreach ($d in $hexBox.lines) {
+                            $ip = [string]$d.icon
+                            if (-not $ip -or $hexBox.imgs.ContainsKey($ip)) { continue }
+                            # Read once into memory, as the booster icons; none when it cannot be read: the name alone.
+                            $hexBox.imgs[$ip] = $null
+                            try {
+                                if ([System.IO.File]::Exists($ip)) {
+                                    $ms = New-Object System.IO.MemoryStream (, [System.IO.File]::ReadAllBytes($ip))
+                                    try { $tmp = New-Object System.Drawing.Bitmap $ms; try { $hexBox.imgs[$ip] = New-Object System.Drawing.Bitmap $tmp } finally { $tmp.Dispose() } } finally { $ms.Dispose() }
+                                }
+                            } catch { }
+                        }
+                        $hw = 0; foreach ($d in $hexBox.lines) { $hw = [Math]::Max($hw, [System.Windows.Forms.TextRenderer]::MeasureText([string]$d.text, $hexBox.font).Width) }
+                        $hw = [int]($hw + $hexBox.row + 8); $hh = [int][Math]::Ceiling($hexBox.row * $hexBox.lines.Count)
+                        $hexF.Bounds = New-Object System.Drawing.Rectangle ([int]($hRight - $hw)), ([int]($ha.Y + $hTop * $hk)), $hw, $hh
+                        if (-not $hexF.Visible) { $hexF.Show() }
+                        $hexF.Invalidate()
+                    }
+                }
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Hex Overrides' -Err $_ -Hide $hexF; $hexBox.key = '' }
+            try {
+                # (2026-12-25) The calendar's prizes: never kept past 3 s, a busy helper's neither: the screen moves on.
+                $zd = $Box['Prizes']; $zrow = $null
+                if ($zd -and $Box.Area -and $Box['PrizesAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['PrizesAt']).TotalSeconds -lt 3) { $zrow = Get-PantheonOverlayPrizeRow -Data $zd -Area $Box.Area }
+                if (-not $zrow) { if ($prizeF.Visible) { $prizeF.Hide() }; $prizeBox.key = '' }
+                elseif ($zrow.key -ne $prizeBox.key) {
+                    $prizeBox.key = $zrow.key; $prizeBox.row = $zrow
+                    $prizeF.Bounds = New-Object System.Drawing.Rectangle $zrow.x, $zrow.y, $zrow.w, $zrow.h
+                    if (-not $prizeF.Visible) { $prizeF.Show() }
+                    $prizeF.Invalidate()
+                }
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the 1999 calendar''s prizes' -Err $_ -Hide $prizeF; $prizeBox.key = '' }
             try {
                 # Life support's time left: shown while the helper keeps it fresh (within 3 s); its clock is counted here.
                 $ld = Resolve-PantheonOverlayClocks -Data $Box.LifeLeft -NowMs $nowU
@@ -1234,7 +1548,7 @@ function Get-PantheonOverlayRects {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Relic = $null; RelicAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Trail = $null; TrailAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Cards = $null; CardsAt = $null; Relic = $null; RelicAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Trail = $null; TrailAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Hex = $null; HexAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
         Faults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
         Retired = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))   # (2026-12-18, wave C [71]) pictures the helper is done with
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
@@ -1347,4 +1661,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Add-PantheonOverlayRetired, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey, Get-PantheonOverlayRingPlace
+Export-ModuleMember -Function Start-PantheonOverlay, Get-PantheonOverlayRingWidth, Get-PantheonOverlayPrizeRow, Write-PantheonOverlayPrizeRow, Add-PantheonOverlayRetired, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, Get-PantheonOverlayHexLines, Write-PantheonOverlayHexLines, Get-PantheonOverlayPortauSign, Get-PantheonOverlayPortauRow, Get-PantheonOverlayPortauSteps, Write-PantheonOverlayPortauRow, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey, Get-PantheonOverlayRingPlace

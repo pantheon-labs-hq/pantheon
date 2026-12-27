@@ -385,6 +385,14 @@ function infoSources(list, text, multiply) {
 }
 const infoSigned = (digits, unit) => v => (v > 0 ? '+' : '') + (Number(v) || 0).toLocaleString(PantheonFormat.locale(), { maximumFractionDigits: digits }) + (unit || '');
 
+// (2026-12-26) The card of the line under Status chance: what Tau on the enemy makes of it. t: PantheonStatus.tauRow's.
+function tauStatusInfo(t) {
+  return { title: 'TAU ON THE ENEMY', pages: [[infoP('Each Tau status on an enemy raises the status chance of the hits after it by 10%, at most 10 stacks: +100%, twice the chance. It multiplies the chance your mods already made.'),
+    infoPoint('Here: ', ...infoBoth(t.value, t.full, x => infoFix(1)(x) + '%'), ' with ' + t.stacks + PantheonFormat.word(t.stacks, ' stack', ' stacks') + '.'),
+    infoPoint('A stack lasts 8 s. Statuses an attack always applies gain nothing.'),
+    el('div', { class: 'info-line dim' }, 'From the WARFRAME Wiki, read 2026-12-26. The game\'s own Arsenal doesn\'t show this line.')]] };
+}
+
 // A weapon stat's card. key: a row of the stats table; row: { label, value, full }; ctx: { attack (the attack's
 // numbers from PantheonAttacks.arsenalModes: status chance and weights, critical numbers, fire rate, magazine; its
 // `full` holds the same with every conditional on), melee }.

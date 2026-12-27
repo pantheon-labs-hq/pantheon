@@ -23,11 +23,22 @@ function expectedLoad(force) {
 }
 async function expectedSave(mine, box) {
   try {
-    const r = await fetch('/api/expected', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN }, body: JSON.stringify(mine) });
+    // (after 0.1.92) the mark of the list this page was shown goes back with the save: the helper refuses a save over
+    // a list it could not read then, or one changed since
+    const r = await fetch('/api/expected', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN }, body: JSON.stringify(Object.assign({}, mine, expectedData && expectedData.base ? { base: expectedData.base } : {})) });
     const j = await r.json();
     if (!r.ok) throw new Error(j && j.error ? j.error : 'HTTP ' + r.status);
     expectedData = j; expectedAt = Date.now();
-  } catch (e) { box.prepend(el('p', { class: 'bad', role: 'alert' }, 'Not saved: ' + ((e && e.message) || e))); return; }
+  } catch (e) {
+    // The list is asked for again at once and drawn with its new mark: the one shown may be refused for good (it was held
+    // when it was read, or has changed since), and its buttons were turned off by the press. What was typed is kept.
+    const typed = Array.from(box.querySelectorAll('.expected-form input, .expected-form select')).map(i => i.value);
+    await expectedLoad(true);
+    expectedDraw(box);
+    Array.from(box.querySelectorAll('.expected-form input, .expected-form select')).forEach((i, n) => { if (typed[n] != null) i.value = typed[n]; });
+    box.prepend(el('p', { class: 'bad', role: 'alert' }, 'Not saved: ' + ((e && e.message) || e)));
+    return;
+  }
   expectedDraw(box);
 }
 function expectedNames() {
@@ -49,6 +60,8 @@ function expectedDraw(box) {
   const build = typeof dataStatus !== 'undefined' && dataStatus && dataStatus.current ? String(dataStatus.current.buildLabel || dataStatus.current.build).split('/')[0] : '';
   const setState = (r, state) => expectedSave(E.mark(mine, r.id, state, { at: Date.now(), build: state === 'expected' ? '' : build, note: r.note }), box);
   const parts = [el('p', { 'data-expected-line': String(s.open) }, s.line)];
+  // (the helper could not read the player's own list: said, or it would look as if their entries were gone)
+  if (expectedData.base === 'refused') parts.push(el('p', { class: 'warn', role: 'status', 'data-expected-held': '' }, 'Your own entries could not be read just now, so they are not shown here. They are not lost: open this page again in a moment.'));
   let update = null, list = null;
   for (const r of rows) {
     if (r.update !== update || !list) { update = r.update; list = el('ul', {}); parts.push(el('h4', {}, update || 'No update named'), list); }

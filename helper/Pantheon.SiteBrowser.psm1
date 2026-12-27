@@ -45,6 +45,7 @@
 Set-StrictMode -Version 2.0
 # (Not -Force: a forced import here would take the window module away from whoever loaded it before, the helper or a test.)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Window.psm1')   # Get-PantheonWindowFiles, Get-PantheonWebViewRuntime
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.BrowserFiles.psm1')   # what keeps its profile small
 # (2026-12-23, site-browser safe read; not -Force, as above) Read-PantheonFileSteady, Write-PantheonJsonFile,
 # Move-PantheonFileIntoPlace for site-browser.json
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')
@@ -339,16 +340,16 @@ function ConvertTo-PantheonSiteHomeHtml {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Home</title>
 <style>
-body { margin: 0; padding: 32px; background: #110f20; color: #e8e4f4; font: 15px/1.4 'Segoe UI', sans-serif; }
+body { margin: 0; padding: 32px; background: #0b1022; color: #f3ede0; font: 15px/1.4 'Segoe UI', sans-serif; }
 h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
-p { color: #a9a3c2; margin: 0 0 24px; }
+p { color: #a9b2cc; margin: 0 0 24px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .tile { display: grid; grid-template-columns: 32px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 14px 16px;
-  background: #1c1934; border: 1px solid #2f2a52; border-radius: 8px; color: inherit; text-decoration: none; }
-.tile:hover, .tile:focus { border-color: #8f7cf0; background: #231f42; outline: none; }
+  background: #141c36; border: 1px solid #2b3761; border-radius: 8px; color: inherit; text-decoration: none; }
+.tile:hover, .tile:focus { border-color: #c9a24a; background: #1f2a4a; outline: none; }
 .tile img { grid-row: 1 / span 2; }
 .name { font-weight: 600; }
-.url { color: #a9a3c2; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.url { color: #a9b2cc; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style></head><body>
 <h1>Sites</h1>
 <p>Links to other sites open in your normal browser. Change this list in Pantheon's Settings, under Data and sites.</p>
@@ -1163,7 +1164,9 @@ $script:SiteWindowScript = {
 
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 100
+        $meter = [bool][GC].GetMethod('GetAllocatedBytesForCurrentThread')   # (2026-12-26) what this thread has made, for a development build's memory line
         $timer.add_Tick({
+            if ($meter) { $Box.Made = [GC]::GetAllocatedBytesForCurrentThread() }
             if ($Box.Stop) { $timer.Stop(); try { $form.Close() } catch { }; [System.Windows.Forms.Application]::ExitThread(); return }
             # (Iris check, 2026-12-19) Nothing of a tick reaches Windows Forms' "Unhandled exception" box: each part alone.
             try {
@@ -1218,6 +1221,7 @@ function Start-PantheonSiteBrowser {
     $root = Get-PantheonSiteBrowserDir -Settings $Settings
     $profileDir = Join-Path $root 'profile'
     if (-not (Test-Path -LiteralPath $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
+    try { [void](Limit-PantheonBrowserCache -ProfileFolder (Join-Path $profileDir 'EBWebView\Default')); $eb = Join-Path $profileDir 'EBWebView'; [void](Clear-PantheonBrowserExtras -Folder $eb); [void](Limit-PantheonBrowserReports -Folder $eb) } catch { }   # (2026-12-25) never the sign-ins
     $homeDir = Write-PantheonSiteHome -Settings $Settings -Sites $Sites
     $open = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
     foreach ($u in @($MoreUrls)) { if ($u) { [void]$open.Add([string]$u) } }
@@ -1432,6 +1436,7 @@ function Set-PantheonIrisConfig {
     $root = Get-PantheonSiteBrowserDir -Settings $State.Settings
     $profileDir = Join-Path $root 'profile'
     if (-not (Test-Path -LiteralPath $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
+    try { [void](Limit-PantheonBrowserCache -ProfileFolder (Join-Path $profileDir 'EBWebView\Default')); $eb = Join-Path $profileDir 'EBWebView'; [void](Clear-PantheonBrowserExtras -Folder $eb); [void](Limit-PantheonBrowserReports -Folder $eb) } catch { }   # (2026-12-25) once a run, before its first view
     $homeDir = Write-PantheonSiteHome -Settings $State.Settings -Sites $Sites
     $iris.Sites = @($Sites)
     $iris.DataFolder = $profileDir
@@ -1907,6 +1912,28 @@ function ConvertTo-PantheonSiteBrowserConfig {
     return $out
 }
 
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Move-PantheonSiteBrowserOneStep)
+function Move-PantheonSiteBrowserOneStep {
+    # (2026-12-23, one-step writers) -From put in -To's place in one step: Windows' replacing move (MoveFileEx with
+    # replace-existing, through Microsoft.VisualBasic's FileSystem.MoveFile), also when there is no file yet. File.Replace
+    # is two steps for anyone looking (the old file renamed away, then the new one in), and left no file for a moment at
+    # nearly every write (see Move-PantheonFileIntoPlace, Pantheon.Account.psm1). With -Prev, the file it replaces is
+    # copied there first. A copy or move refused while someone has the file open (5, 32) is tried again, 10 times
+    # about 50 ms apart, unevenly (2026-12-27): five even waits were at times all met by whatever looks at the file.
+    param([string]$From, [string]$To, [string]$Prev = '')
+    for ($i = 1; ; $i++) {
+        try {
+            if ($Prev -and [System.IO.File]::Exists($To)) { [System.IO.File]::Copy($To, $Prev, $true) }
+            [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($From, $To, $true); return
+        }
+        catch {
+            # (one catch clause, the kind asked inside: see the code rule in Test-Pantheon.ps1)
+            $ex = $_.Exception.GetBaseException()
+            if ($i -ge 10 -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
+            Start-Sleep -Milliseconds (Get-Random -Minimum 10 -Maximum 91)
+        }
+    }
+}
 function Save-PantheonSiteBrowserConfig {
     # Written whole (a temporary file, then put in place), so a crash leaves the old file or the new one.
     # (2026-12-23, site-browser safe read) By Write-PantheonJsonFile: in one step, the old file kept as .prev. A file
@@ -2091,7 +2118,7 @@ function Save-PantheonSiteFilterMeta {
     $path = Join-Path $dir 'filters.json'
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, ($Meta | ConvertTo-Json -Depth 4), $script:SbUtf8)
-    if (Test-Path -LiteralPath $path) { [System.IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [System.IO.File]::Move($tmp, $path) }
+    Move-PantheonSiteBrowserOneStep -From $tmp -To $path   # (2026-12-23) in one step
 }
 
 function Save-PantheonSiteFilterText {
@@ -2100,7 +2127,7 @@ function Save-PantheonSiteFilterText {
     $path = Join-Path $Dir ($Id + '.txt')
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $Text, $script:SbUtf8)
-    if (Test-Path -LiteralPath $path) { [System.IO.File]::Replace($tmp, $path, ($path + '.prev')) } else { [System.IO.File]::Move($tmp, $path) }
+    Move-PantheonSiteBrowserOneStep -From $tmp -To $path -Prev ($path + '.prev')   # (2026-12-23) in one step
 }
 
 function Get-PantheonSiteFilterSource {
@@ -2336,6 +2363,9 @@ function Get-PantheonSiteFilterStatus {
     if ($f) { foreach ($k in @($f.SkippedWhy.Keys | Sort-Object)) { $skipped[$k] = [int]$f.SkippedWhy[$k] } }
     return [ordered]@{
         configNote = (Get-PantheonSiteBrowserConfigNote -Settings $State.Settings)   # (2026-12-23) site-browser.json mended in this run
+        # (after 0.1.92, Iris's reading of dd304461) the switches shown are the strict stand-in (the file held, no reading yet):
+        # the page shows them but offers no change from them
+        strict = [bool]$script:SbConfigStrict.ContainsKey((Join-Path $State.Settings.ConfigRoot 'site-browser.json'))
         on = [bool]$cfg.on; allow = @($cfg.allow); lists = $lists; updating = [bool]$script:SbFilterJob; problem = [string]$st.problem
         lastUpdateAt = [long]$st.lastUpdateAt; builtAt = [long]$st.builtAt; ready = [bool]$f; source = (Get-PantheonSiteFilterSource -Settings $State.Settings)
         rules = [ordered]@{ network = [int]$(if ($f) { $f.Network } else { 0 }); exceptions = [int]$(if ($f) { $f.Exceptions } else { 0 }); hiding = [int]$(if ($f) { $f.Cosmetic } else { 0 })
@@ -2348,11 +2378,11 @@ function Get-PantheonSiteFilterStatus {
 function New-PantheonSiteEnvOptions {
     # The web views' environment options, the same for Iris's view and the pop-out window (they share one profile,
     # and WebView2 wants one set of options per profile): media starts only after the player's click on the page
-    # (no autoplay, no sound by itself), and third-party cookies are blocked.
+    # (no autoplay, no sound by itself), third-party cookies are blocked, and the page cache is kept small.
     # TestPort and TestSpki (the test suite's off-screen switch only, Get-PantheonSiteTestSwitch): the made-up site's name
     # is sent to the suite's page on 127.0.0.1, and its self-signed certificate is accepted by its key's hash alone.
     param([int]$TestPort = 0, [string]$TestSpki = '')
-    $flags = '--autoplay-policy=user-gesture-required --test-third-party-cookie-phaseout'
+    $flags = '--autoplay-policy=user-gesture-required --test-third-party-cookie-phaseout ' + (Get-PantheonBrowserCacheFlag)
     if ($TestPort -gt 0 -and $TestSpki -cmatch '^[A-Za-z0-9+/]{43}=$') { $flags += ' --host-resolver-rules="MAP ' + $script:SbTestHost + ' 127.0.0.1:' + $TestPort + '" --ignore-certificate-errors-spki-list=' + $TestSpki }
     try { return (New-Object Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions -ArgumentList $flags, ([NullString]::Value), ([NullString]::Value), $false, $null) } catch { return $null }
 }

@@ -3,7 +3,8 @@
 // stands for, how its price is read, how much of a currency you hold, whether you can afford it, whether you own it
 // or have built what it makes, its buy limit, and whether it is in stock now.
 // ctx (the context every ware of an account shares): { owned: PantheonOwned.index(...), traits: PantheonOwned.traits(...),
-//   report: PantheonStanding.report(...), config: standing.json, table: prepare(shops.json), rot: stock facts or null, now }.
+//   report: PantheonStanding.report(...), config: standing.json, table: prepare(shops.json), rot: stock facts or null, now,
+//   read (optional): readIndex(...), the prices read from the shops' own panels }.
 'use strict';
 
 (function (global) {
@@ -153,6 +154,39 @@
     return unknown ? null : false;
   }
 
+  // ---- Prices read from the screen (2026-12-25) ----
+  // The helper keeps the price each confirm panel showed (/api/vendors/prices: week, rows). readIndex() keeps the rows
+  // of this week that are sure (the row, and every currency on it) and are for one item: whether a quantity's panel
+  // shows the price of one or of all is not known. config.rotations says how often a vendor's stock changes; a price
+  // read before the last change is not used. Returns Map(ware's name key -> [{ vendor, at, parts: [{ cost, currency }] }]).
+  function readIndex(prices, now) {
+    const out = new Map(), week = prices && prices.week;
+    for (const r of (prices && prices.rows) || []) {
+      if (!r || !r.item || !r.vendor || r.uncertain || Number(r.qty) > 1 || (week && r.week !== week)) continue;
+      const at = Number(r.lastAt) || 0, costs = Array.isArray(r.costs) ? r.costs : [];
+      if (!at || at > now + DAY || !costs.length || costs.some(c => !c || c.uncertain || !c.currency || !(Number(c.amount) > 0))) continue;
+      const k = O().nameKey(r.item);
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push({ vendor: String(r.vendor), at, parts: costs.map(c => ({ cost: Number(c.amount), currency: PantheonVocab.currencyWord(c.currency) })) });
+    }
+    return out;
+  }
+  // The start of the stock that is on sale now ('day', '8h', 'week').
+  function rotationStart(every, now) { return rotationNext(every, now) - (every === '8h' ? 8 * 3600000 : every === 'day' ? DAY : 7 * DAY); }
+  const vendorKey = v => O().nameKey(String(v || '').replace(/\s*\([^)]*\)\s*$/, ''));
+  // The newest price read for a ware in its present stock, or null. w: { name, vendor }; shop: { tag or name }. The log
+  // names a vendor shorter than the wiki does at times ("Yonta" for "Archimedean Yonta", "Kaya" for "Kaya Velasco"); a vendor not named fits nothing.
+  function readPrice(w, shop, read, config, now) {
+    const hits = read && w ? read.get(O().nameKey(w.name)) : null;
+    if (!hits) return null;
+    const mine = [vendorKey(w.vendor), vendorKey(shop && shop.name)].filter(Boolean);
+    const fits = v => { const k = vendorKey(v); return k.length > 2 && mine.some(m => m === k || m.startsWith(k) || m.endsWith(k)); };
+    const rule = ((config && config.rotations) || []).find(r => r && shop && r.shop === shop.tag && vendorKey(r.vendor) === vendorKey(w.vendor));
+    const from = rotationStart(rule ? rule.every : 'week', now);
+    return hits.filter(h => fits(h.vendor) && h.at >= from).sort((a, b) => b.at - a.at)[0] || null;
+  }
+  const sameParts = (a, b) => a.length === b.length && a.every(x => b.some(y => y.currency === x.currency && y.cost === x.cost));
+
   // ---- Buy limits ----
   // { per, n, short ('1/wk'), text, next (unix ms of the reset, when it resets on a clock) } or null.
   function limit(tag, w, ctx) {
@@ -199,8 +233,15 @@
     for (const t of ids) { count += owned.countOf(t); if (owned.stacks.has(t)) stack = true; }
     const myRank = row ? row.rank : 0;
     const locked = w.rank != null && Number(w.rank) > myRank;
-    const p = prices(w), random = w.cost == null && w.extra ? randomPrice(w.extra) : null;
-    const st = state(w, ctx), lim = limit(tag, w, ctx);
+    let p = prices(w), st = state(w, ctx);
+    const random = w.cost == null && w.extra ? randomPrice(w.extra) : null, lim = limit(tag, w, ctx);
+    // (2026-12-25) What the shop's own panel showed: the price of a ware the table has none for, and the sign that a
+    // ware whose stock nobody publishes is on sale now. Where the table has another price neither is taken as right.
+    const shop = ctx.read && ctx.table && ctx.table.shops ? ctx.table.shops[tag] : null;
+    const seen = shop ? readPrice(w, { tag, name: shop.name }, ctx.read, ctx.config, ctx.now) : null;
+    const differs = !!(seen && p.options.length && !p.options.some(o => sameParts(o, seen.parts)));
+    if (seen && !p.options.length) p = { main: seen.parts, options: [seen.parts], extra: p.extra };
+    if (seen && st === 'unknown') st = 'now';
     // What a blueprint builds; a part blueprint goes one step further to the finished item (Vauban Systems -> Vauban).
     let prodId = O().plain(w.product || '');
     if (!prodId) for (const t of ids) if (tr.product.has(t)) { prodId = tr.product.get(t); break; }
@@ -228,7 +269,8 @@
     // The wiki page: a blueprint's is the item it builds (Styanax Systems Blueprint -> Styanax).
     let wiki = String(w.name);
     if (isBlueprint && tr.nameOf) { const bn = tr.nameOf(finalId || prodId); if (bn) wiki = bn; }
-    return { ware: w, ids, linked, owned: own, count, stack, locked, prices: p, random, afford: p.options.length ? canAfford(tag, row, p, ctx) : null,
+    return { ware: w, ids, linked, owned: own, count, stack, locked, prices: p, random, afford: p.options.length && !differs ? canAfford(tag, row, p, ctx) : null,
+      read: seen ? { at: seen.at, parts: seen.parts, differs } : null,
       state: st, limit: lim, prio, isBlueprint, product: prodId || null, finalId, built, productOwned, reusable, mastery, usedIn,
       productHave: !!(w.product && (owned.held.has(O().plain(w.product)) || owned.mastered.has(O().plain(w.product)))),
       trade: !!w.trade, copies, wikiName: wikiName(wiki),
@@ -577,7 +619,7 @@
     return out;
   }
 
-  const api = { prepare, addSeen, loopTurn, steelIndex, rotationNext, wareIds, prices, randomPrice, currencyId, heldCurrency, canAfford, limit, state, tile, tiles, totals, currencies, sections, priceText,
+  const api = { prepare, addSeen, loopTurn, steelIndex, rotationNext, wareIds, prices, randomPrice, currencyId, heldCurrency, canAfford, readIndex, readPrice, limit, state, tile, tiles, totals, currencies, sections, priceText,
     wareKey, listEntry, shoppingList, canBuyNow, waresFor, wikiName, wikiUrl, editDistance, fuzzyWords, searchIndex, findWares, categoryWares, findShops, hiddenKey, rotationAlerts, valence };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonShops = api;

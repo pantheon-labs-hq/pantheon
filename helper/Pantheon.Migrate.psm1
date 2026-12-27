@@ -18,7 +18,7 @@ $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:PantheonStores = [ordered]@{
     'settings.json' = 1; 'builds.json' = 1; 'frame-builds.json' = 1; 'gear-builds.json' = 1; 'loadouts.json' = 1
     'benches.json' = 1; 'goals.json' = 1; 'checks.json' = 1; 'expected-changes.json' = 1; 'kairos.json' = 1
-    'views.json' = 1; 'samples.json' = 1; 'videos.json' = 1; 'window.json' = 1; 'site-browser.json' = 1
+    'views.json' = 1; 'samples.json' = 1; 'videos.json' = 1; 'window.json' = 1; 'site-browser.json' = 1; 'alerts.json' = 1
 }
 
 # The numbered migrations, oldest first. Each: @{ id = '0001'; what = 'one line'; files = @('builds.json')
@@ -33,7 +33,6 @@ $script:PantheonStores = [ordered]@{
 # is to be the first.
 $script:PantheonMigrations = @()
 
-function Get-PantheonStoreVersions { return $script:PantheonStores }
 function Get-PantheonMigrationList { return @($script:PantheonMigrations) }
 
 function Test-PantheonMigrationList {
@@ -121,14 +120,35 @@ function Read-PantheonMigrationState {
     return $state
 }
 
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Move-PantheonMigrateOneStep)
+function Move-PantheonMigrateOneStep {
+    # (2026-12-23, one-step writers) -From put in -To's place in one step: Windows' replacing move (MoveFileEx with
+    # replace-existing, through Microsoft.VisualBasic's FileSystem.MoveFile), also when there is no file yet. File.Replace
+    # is two steps for anyone looking (the old file renamed away, then the new one in), and left no file for a moment at
+    # nearly every write (see Move-PantheonFileIntoPlace, Pantheon.Account.psm1). With -Prev, the file it replaces is
+    # copied there first. A copy or move refused while someone has the file open (5, 32) is tried again, 10 times
+    # about 50 ms apart, unevenly (2026-12-27): five even waits were at times all met by whatever looks at the file.
+    param([string]$From, [string]$To, [string]$Prev = '')
+    for ($i = 1; ; $i++) {
+        try {
+            if ($Prev -and [System.IO.File]::Exists($To)) { [System.IO.File]::Copy($To, $Prev, $true) }
+            [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($From, $To, $true); return
+        }
+        catch {
+            # (one catch clause, the kind asked inside: see the code rule in Test-Pantheon.ps1)
+            $ex = $_.Exception.GetBaseException()
+            if ($i -ge 10 -or -not ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException])) { throw }
+            Start-Sleep -Milliseconds (Get-Random -Minimum 10 -Maximum 91)
+        }
+    }
+}
 function Write-PantheonMigrationState {
     param([string]$DataRoot, $State)
     $path = Join-Path $DataRoot 'migrations.json'
     $out = [ordered]@{ schema = 1; stores = $State.stores; done = @($State.done) }
     [IO.File]::WriteAllText($path + '.part', ($out | ConvertTo-Json -Depth 6), $script:Utf8NoBom)
     # (normalise E) The copy it replaces is kept as .prev.
-    if (Test-Path -LiteralPath $path) { if (Test-Path -LiteralPath ($path + '.prev')) { Remove-Item -LiteralPath ($path + '.prev') -Force }; [IO.File]::Replace($path + '.part', $path, $path + '.prev') }
-    else { Move-Item -LiteralPath ($path + '.part') -Destination $path }
+    Move-PantheonMigrateOneStep -From ($path + '.part') -To $path -Prev ($path + '.prev')   # (2026-12-23) in one step
 }
 
 function Invoke-PantheonMigrations {
@@ -189,4 +209,4 @@ function Invoke-PantheonMigrations {
     return [pscustomobject]$result
 }
 
-Export-ModuleMember -Function Get-PantheonStoreVersions, Get-PantheonMigrationList, Test-PantheonMigrationList, Invoke-PantheonMigrations, Read-PantheonMigrationState
+Export-ModuleMember -Function Get-PantheonMigrationList, Test-PantheonMigrationList, Invoke-PantheonMigrations, Read-PantheonMigrationState

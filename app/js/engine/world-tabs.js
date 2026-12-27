@@ -411,7 +411,15 @@
     return out;
   }
 
-  const api = { arbitrationTier, ARBITRATION_TIERS, TABS, TIERS, SORTIE_LEVELS, ARCHON_LEVELS, tabs, nextChange, plain, missionsDone, learnNames };
+  // ExportRegions' missionIndex (checked against a node of each: Tolstoj 0, M Prime 1, Apollodorus 2, Caloris 3,
+  // Terminus 4, Elion 5, Suisei 7, Lares 8, Boethius 9, Odin 13, Ludi 14, Naeglar 15, Kiliken 17, Oestrus 21, Pandora 24,
+  // Kepler 25, Koro 26, Caracol 27, Olympus 33, Everview Arc 34, Tuvul Commons 35, Oro Works 36, Cambire 38). The page
+  // (WORLD_TAB_MISSIONS) and the helper's alerts (alert-picks.js) name a node's mission by it.
+  const MISSIONS = { 0: 'Assassination', 1: 'Exterminate', 2: 'Survival', 3: 'Rescue', 4: 'Sabotage', 5: 'Capture', 7: 'Spy', 8: 'Defense', 9: 'Mobile Defense',
+    13: 'Interception', 14: 'Hijack', 15: 'Hive', 17: 'Excavation', 21: 'Infested Salvage', 24: 'Pursuit', 25: 'Rush', 26: 'Assault', 27: 'Defection', 33: 'Disruption',
+    34: 'Void Flood', 35: 'Void Cascade', 36: 'Void Armageddon', 38: 'Alchemy' };
+
+  const api = { arbitrationTier, ARBITRATION_TIERS, MISSIONS, TABS, TIERS, SORTIE_LEVELS, ARCHON_LEVELS, tabs, nextChange, plain, missionsDone, learnNames };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (typeof window !== 'undefined') window.PantheonWorldTabs = api;
+  (typeof window !== 'undefined' ? window : globalThis).PantheonWorldTabs = api;   // globalThis: the helper's JavaScript engine
 })();

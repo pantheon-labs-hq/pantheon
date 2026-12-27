@@ -143,6 +143,7 @@ function plannerToFrameTab(r) {
   if (!fr || typeof frameForgePick !== 'function' || typeof frameForgeExtra !== 'function') return false;
   if (frameForge.frameId !== fr.id) frameForgePick(fr.id);
   plannerFillExtra(r.weapon, r.build);
+  frameForge.openPage = frameItemPage(r.weapon.uniqueName);
   PantheonBlocks.rememberTab('hephaestus', 'frame');
   show('hephaestus');
   return true;
@@ -361,7 +362,8 @@ function plannerKey(gameOnly) {
   // cannot be fitted together (bests found with such pairs are stale).
   // v9: the weapons' real slot polarities (their own, your Forma, your corrections) in capacity and Forma.
   // v10 (s48): mods for semi-automatic weapons only are no longer fitted to other triggers.
-  return ['v12', JSON.stringify(typeof savedSlotPolaritiesAll === 'function' ? Object.entries(savedSlotPolaritiesAll()).map(([k, v]) => [k, v.mods, v.exilus]) : []), catalogueBuild, planner.slot, planner.target, planner.level, planner.steelPath ? 'sp' : '', planner.forma ? 'f' : '', JSON.stringify(PantheonPlanner.crowdOf(planner.profile)), JSON.stringify(s.measures), JSON.stringify(s.ccWeights), JSON.stringify(s.survivalWeights), JSON.stringify(Object.assign({}, s.fight, { outsideFrame: undefined })), JSON.stringify(s.caps || {})].concat(gameOnly ? [] : [account && account.summary ? account.mods.length + '/' + (account.arsenal || []).length : 0]).join('|');
+  // v13: Melee Influence spreads the hit's damage of each element.
+  return ['v13', JSON.stringify(typeof savedSlotPolaritiesAll === 'function' ? Object.entries(savedSlotPolaritiesAll()).map(([k, v]) => [k, v.mods, v.exilus]) : []), catalogueBuild, planner.slot, planner.target, planner.level, planner.steelPath ? 'sp' : '', planner.forma ? 'f' : '', JSON.stringify(PantheonPlanner.crowdOf(planner.profile)), JSON.stringify(s.measures), JSON.stringify(s.ccWeights), JSON.stringify(s.survivalWeights), JSON.stringify(Object.assign({}, s.fight, { outsideFrame: undefined })), JSON.stringify(s.caps || {})].concat(gameOnly ? [] : [account && account.summary ? account.mods.length + '/' + (account.arsenal || []).length : 0]).join('|');
 }
 
 // The bench a build is measured against: the target, its level and Steel Path, and with "Count status effects" the
@@ -648,7 +650,7 @@ function plannerEvaluatorMode(w, status, formMode, extra) {
       const lv = s.mod.levelStats[Math.max(0, Math.min(s.mod.levelStats.length - 1, Number(s.rank) || 0))] || { stats: [] };
       return { name: s.mod.name, text: (lv.stats || []).join(' ') };
     });
-    const spreadFx = P.spreading ? P.spreading(fittedTexts, r, { crowd, single, capOne }) : null;
+    const spreadFx = P.spreading ? P.spreading(fittedTexts, r, { crowd, single, capOne, bane: melee ? PantheonWeapon.baneFor(r.factions, t.faction) : 1 }) : null;
     if (spreadFx) {
       // (Debilitate's extra statuses land on the target itself; the rest is on the enemies round it.)
       single += spreadFx.singleAdd || 0;
@@ -698,7 +700,7 @@ function plannerEvaluatorMode(w, status, formMode, extra) {
   };
   return b0 => {
     // The build is worked out on this record (with the perks, when it carries them).
-    const b = b0.weapon === w ? b0 : Object.assign({}, b0, { weapon: w });
+    const b = plannerWithThermodynamic(b0.weapon === w ? b0 : Object.assign({}, b0, { weapon: w }));
     let ev = null;
     // Galvanized mods and Condition Overload add damage per status type on the target: with "counted from the build",
     // the build's own statuses (worked out first from the plain numbers, which they do not change) say how many types,
@@ -715,6 +717,13 @@ function plannerEvaluatorMode(w, status, formMode, extra) {
     return withReach(b, ev);
   };
 }
+
+// Arcane Thermodynamic by its name, from the game data (null when the data has none).
+const plannerThermodynamic = () => buildForgeIndex().arcanes.find(a => a.name === 'Arcane Thermodynamic') || null;
+// (2026-12-26) The build with Arcane Thermodynamic on the Warframe, at its top rank with all its stacks, when "Count
+// Arcane Thermodynamic" is ticked: its Heat and Cold count in the hit, in the statuses and in what Melee Influence
+// spreads. A build that already carries it (one started from a saved build) keeps its own.
+const plannerWithThermodynamic = b => (planner.scoring.fight.thermodynamic ? PantheonPlanner.withFrameArcane(b, plannerThermodynamic()) : b);
 
 // Whether a build carries a mod that adds damage per status type (Galvanized Aptitude, Savvy, Diffusion, Shot;
 // Condition Overload), by DE's own text; remembered per mod and rank.
@@ -1034,7 +1043,7 @@ async function plannerSave(r) {
     weapon: r.weapon.uniqueName, mods, valence: b.valence && b.valence.element ? { element: b.valence.element, percent: b.valence.percent } : st && st.valence ? st.valence : { element: '', percent: 0 },
     exilus: slotOf(b.exilus), arcane: slotOf(b.arcane), stance: st ? st.stance : null, aura: null, framePassive: '', framePassiveActive: 0,
     polarities: st && st.polarities ? st.polarities : { mods: new Array(8).fill(''), exilus: '', stance: '' },
-    frameArcanes: [null, null], perks: (r.build.perks || []).slice(0, 6).map(x => (x && x.id) || null), riven: st && mods.some(m => m && /\/Randomized\//.test(m.id)) ? st.riven : null,
+    frameArcanes: PantheonPlanner.savedFrameArcanes(plannerWithThermodynamic(r.build)), perks: (r.build.perks || []).slice(0, 6).map(x => (x && x.id) || null), riven: st && mods.some(m => m && /\/Randomized\//.test(m.id)) ? st.riven : null,
     conditions: Object.assign({ comboMultiplier: 1, setPieces: {} }, planner.scoring.fight), target: { name: planner.target, level: planner.level, steelPath: planner.steelPath, strip: plannerStrip() }
   };
   try { await postJson('/api/builds/save', saved); if (typeof forgeBuilds !== 'undefined') forgeBuilds = null; planner.message = 'Saved in Hephaestus as "' + saved.name + '".'; }
@@ -1273,6 +1282,13 @@ function plannerSection() {
           : (st.types.length ? f.outsideFrame + '\'s abilities deal ' + st.types.map(t => t + ' (' + st.by[t] + ')').join(', ') + ', by the wiki\'s ability table.' : 'The wiki\'s ability table lists no damage with a status for ' + f.outsideFrame + '\'s abilities.')
             + (st.any ? ' ' + f.outsideFrame + ' can apply almost any status when set up for it: tick what yours does.' : '') + ' A companion\'s you tick yourself.');
       })() : '');
+  }
+
+  // (2026-12-26) Arcane Thermodynamic on the Warframe: Heat and Cold on every weapon.
+  if (plannerThermodynamic()) {
+    const f = planner.scoring.fight, cb = el('input', { type: 'checkbox' }); cb.checked = !!f.thermodynamic;
+    cb.addEventListener('change', () => { f.thermodynamic = cb.checked; plannerStore.set('scoring', planner.scoring); planner.results = null; plannerRedraw(); });
+    advanced.push(el('p', {}, el('label', {}, cb, ' Count Arcane Thermodynamic on my Warframe'), el('span', { class: 'dim' }, ' (top rank, all 10 stacks of Heat and of Cold; Melee Influence spreads them too)')));
   }
 
   // Anchors for a chosen weapon: mods and an arcane held fixed.

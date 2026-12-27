@@ -29,7 +29,8 @@ function gearOwnCopy(arsenal, sources, id, benchId) {
 
 function gearBench(def) {
   // buildId, name: the saved build on the bench ('' for one not saved yet); saveMsg: what the last save said.
-  const state = { id: '', mods: new Array(10).fill(null), frame: { name: '', health: 0, shields: 0, armor: 0 }, open: null, query: '', from: '', wrap: null, buildId: '', name: '', saveMsg: '', core: '', gyro: '', weaponId: '', wmods: new Array(8).fill(null), pols: new Array(10).fill('') };
+  const state = { id: '', mods: new Array(10).fill(null), frame: { name: '', health: 0, shields: 0, armor: 0 }, open: null, query: '', from: '', wrap: null, buildId: '', name: '', saveMsg: '', core: '', gyro: '', weaponId: '', wmods: new Array(8).fill(null), pols: new Array(10).fill(''),
+    openPage: '', lookOf: '' };   // the page to open at the next drawing ('mods', 'weapon', 'look'; '' = the one it was on); whose appearance: '' its own, 'weapon' its weapon's
   weakNodeFields(state, 'wrap');   // (2026-12-18, page memory) the bench's box, held weakly (dom.js)
   const C = () => PantheonCompanion;
   const nameOf = c => String(c.name || '').replace(/^<ARCHWING> /, '');
@@ -358,7 +359,9 @@ function gearBench(def) {
     if (!c) {
       parts.push(el('p', { class: 'dim' }, def.words.none));
       if (savedBox) parts.push(savedBox);
-      state.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, def.words.one), ...parts);
+      state.openPage = '';
+      const beasts = def.link && typeof beastsSection === 'function' ? beastsSection() : null;
+      state.wrap = el('div', {}, el('section', { class: 'section comp-forge' }, el('h2', {}, def.words.one), ...parts), beasts);
       return state.wrap;
     }
     if (state.mods.length !== C().slotsOf(c)) state.mods = Array.from({ length: C().slotsOf(c) }, (_, i) => state.mods[i] || null);
@@ -369,6 +372,7 @@ function gearBench(def) {
     parts.push(el('div', { class: 'row-actions' }, nameBox, el('button', { class: 'btn btn-main', type: 'button', 'data-gear-save': def.id, onclick: () => save(false) }, state.buildId ? 'Save' : 'Save build'),
       state.buildId ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => save(true) }, 'Save as new') : null, el('span', { class: 'dim', role: 'status' }, state.saveMsg)));
     if (savedBox) parts.push(savedBox);
+    const head = parts.splice(0);   // what is on the bench: over every page
     const slots = state.mods.map(s => { const m = s && modOf(idx, s.id); return m ? { mod: m, rank: s.rank } : null; });
     const kind = C().kindOf(c), G = gear();
     // A MOA's parts: its core and gyro set its three numbers.
@@ -420,7 +424,7 @@ function gearBench(def) {
     const hits = C().attacksOf(G, c);
     if (hits.length) parts.push(el('h3', {}, 'Its own attacks'), el('div', { class: 'comp-cards' }, ...hits.map(a => el('div', { class: 'card' }, el('h2', {}, a.name), el('div', { class: 'value' }, num(a.total) + ' a hit'),
       el('div', { class: 'note' }, a.types.map(t => num(t.value) + ' ' + t.type).join(', ') + ' \u00b7 critical ' + Math.round(a.critChance * 100) + '% at ' + a.critMultiplier + '\u00d7 \u00b7 status ' + Math.round(a.statusChance * 100) + '% \u00b7 about ' + num(a.average) + ' a hit with critical hits counted')))),
-      el('p', { class: 'dim' }, 'Before any mod. Its claws and their mods are below its own mods. How often it attacks is not in the data, so there is no damage a second.'));
+      el('p', { class: 'dim' }, 'Before any mod. Its claws and their mods are on a page of their own. How often it attacks is not in the data, so there is no damage a second.'));
     if (r.needsFrame) parts.push(el('p', { class: 'lo-message', role: 'status' }, 'A Link mod is fitted, and it gives a share of your Warframe\'s numbers. Type them below, or open the companion from a loadout, and its share is counted.'
       + (def.link && typeof frameForgeFrame === 'function' && frameForgeFrame() ? ' (The bars under the mods already take them from ' + frameForgeFrame().name + ' on the Warframe tab.)' : '')));
 
@@ -484,8 +488,11 @@ function gearBench(def) {
     const tough = (list, link) => { const x = C().evaluate(c, list, link), g = k => (x.stats[k] ? Number(x.stats[k].value) || 0 : 0); return g('health') * (g('armor') + 300) / 300 + g('shields') * 2; };
     const filled = state.mods.map((s, i) => ({ s, i })).filter(x => x.s && modOf(idx, x.s.id));
     const fr = def.link && typeof frameForgeFrame === 'function' ? frameForgeFrame() : null;
-    setTimeout(() => {
-      if (!grid.isConnected || !filled.length) return;
+    // (Called each time the Upgrades page is shown: the bars need the grid on the page.)
+    let barsDrawn = false;
+    const bars = () => setTimeout(() => {
+      if (!grid.isConnected || !filled.length || barsDrawn) return;
+      barsDrawn = true;
       let econ = null;
       try {
         if (fr && typeof PantheonEconomy !== 'undefined' && typeof framePlannerCtx === 'function') {
@@ -521,9 +528,6 @@ function gearBench(def) {
             : ' Its own slot polarities: ' + polWords + '. Each mod is counted on its best slot.') + (fit.matched ? ' ' + fit.matched + ' on a matching slot' + (fit.mismatched ? ', ' + fit.mismatched + ' on a clashing one' : '') + '.' : '') + ' ' + room + (heldAny ? '' : ' Set your Forma above to count them.'))
         : el('p', { class: 'dim' }, 'The mods take ' + r.drain + ' capacity before slot polarities. ' + room + ' Pantheon has no slot polarities for it' + (kind === 'moa' || kind === 'hound' ? ' (a MOA\'s and a Hound\'s come from its parts, and the wiki\'s table has none)' : '') + ', so it cannot say whether they fit. Set its slot polarities above to count them.'));
 
-    // ---- (s57) Its weapon (a beast's claws, a robot's Sentinel, MOA or Hound weapon): its own slots and numbers ----
-    if (def.link) parts.push(...weaponSection(idx, c));
-
     // ---- Choosing a mod for the open slot ----
     if (state.open != null && state.open < state.mods.length) {
       const i = state.open, cur = state.mods[i], curMod = cur && modOf(idx, cur.id);
@@ -557,10 +561,32 @@ function gearBench(def) {
       + (def.link ? ' (Enhanced Vitality, Calculated Redirection, Metal Fiber), plus a Link mod\'s share of your Warframe\'s figure. Two things are assumed and not checked against the game: that a Link mod\'s share is not raised by the percent mods, and that the game data\'s figures are the ones the Arsenal shows at your companion\'s rank.'
         : '. Its own figure is the one at full rank: the game data\'s, plus what it gains by ranking up (health, shields and 50 energy). An ability stat starts at 100% and the mods\' percents are added. Checked against the game\'s Arsenal for a Voidrig and an Amesha.')),
       el('p', { class: 'dim' }, 'Capacity: the WARFRAME Wiki lists which polarities its slots carry, not which slots, so every mod is counted where it drains least; the game may hold a mod on a worse slot until you move it.'),
-      el('p', { class: 'dim' }, 'Not worked out: ' + (def.link ? 'how often it attacks, what its precepts do in numbers, shield recharge (a beast\'s claws are worked out below its mods)' : 'its abilities in numbers, its movement, shield recharge') + '.')));
-    // (Looks, step 1) Your copy's saved looks, its first config open.
-    if (typeof looksSection === 'function') { const look = gearOwnCopy(account && account.arsenal, def.sources, c.uniqueName, C().benchId); parts.push(looksSection(look.own)); }
-    state.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, nameOf(c)), ...parts);
+      el('p', { class: 'dim' }, 'Not worked out: ' + (def.link ? 'how often it attacks, what its precepts do in numbers, shield recharge (a beast\'s claws are worked out on a page of their own)' : 'its abilities in numbers, its movement, shield recharge') + '.')));
+    // (Looks, step 1) Your copy's saved looks, and those of the weapon it carries when that is yours too.
+    const lookPage = () => {
+      if (typeof looksSection !== 'function') return null;
+      const look = gearOwnCopy(account && account.arsenal, def.sources, c.uniqueName, C().benchId), w = weaponOf(c);
+      const armed = w && account && account.arsenal ? account.arsenal.find(a => a.type === w.uniqueName) || null : null, box = el('div', {});
+      const draw = () => {
+        const onWeapon = !!armed && state.lookOf === 'weapon';
+        const pick = (id, name) => el('button', { class: 'world-pick', type: 'button', 'data-look-of': id, 'aria-pressed': String((id === 'weapon') === onWeapon), onclick: () => { state.lookOf = id; draw(); } }, name);
+        box.replaceChildren(...[armed ? el('div', { class: 'row-actions', role: 'group', 'aria-label': 'Whose appearance to show' }, pick('', nameOf(c)), pick('weapon', armed.name)) : null].filter(Boolean),
+          onWeapon ? looksSection(armed) : looksSection(look.own));
+      };
+      draw();
+      return box;
+    };
+    // (2026-12-25, asked: "each section should be a separate page") Its own mods and numbers; its weapon (a beast's claws,
+    // a robot's Sentinel, MOA or Hound weapon) with slots and numbers of its own; its appearance; your beasts.
+    const open = state.openPage || undefined, onBench = def.link ? weaponOf(c) : null;
+    state.openPage = '';
+    const pages = subTabs('hephaestus.' + def.id, [
+      { id: 'mods', label: 'Upgrades', draw: () => { bars(); return parts; } },
+      ...(def.link && (!isBeast(c) || onBench) ? [{ id: 'weapon', label: isBeast(c) ? 'Its claws' : onBench ? onBench.name : 'Its weapon', draw: () => weaponSection(idx, c) }] : []),
+      { id: 'look', label: 'Appearance', draw: () => [lookPage()] },
+      ...(def.link && typeof beastsSection === 'function' && account && (account.beasts || []).length ? [{ id: 'beasts', label: 'Your Kubrows and Kavats', draw: () => [beastsSection()] }] : [])
+    ], { open });
+    state.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, nameOf(c)), ...head, pages);
     return state.wrap;
   }
 

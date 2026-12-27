@@ -290,10 +290,4 @@ function Invoke-PantheonInvigorationLookup {
     return $state
 }
 
-function Reset-PantheonInvigorationState {
-    # Tests: forget what this run remembers (the failed tries, the hosts that did not answer).
-    $script:InvTried = @{}
-    $script:InvDown = @{}
-}
-
-Export-ModuleMember -Function Get-PantheonCrc32, Get-PantheonInvigorations, Invoke-PantheonInvigorationLookup, ConvertTo-PantheonInvigorationName, ConvertTo-PantheonInvigorationAnswer, Get-PantheonInvigorationWeek, Reset-PantheonInvigorationState
+Export-ModuleMember -Function Get-PantheonCrc32, Get-PantheonInvigorations, Invoke-PantheonInvigorationLookup, ConvertTo-PantheonInvigorationName, ConvertTo-PantheonInvigorationAnswer, Get-PantheonInvigorationWeek

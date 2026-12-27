@@ -191,4 +191,11 @@
     const c = window.PantheonFoundry.cards(recipes, acc, { row, now: 0 })[0];
     return c.owned === 0 && c.mastered === true;
   });
+  T('Nightwave reward pictures: rows read once for a drawing still give the first of two rows with one name, a longer name only when none is exact, and a row added since', () => {
+    const G = window.PantheonScreens, rows = new Map([['/a', { name: 'Made Up Longer Name' }], ['/b', { name: 'Twice Named' }], ['/c', { name: 'twice  named' }]]);
+    const id = reward => G.nightwaveRewardId({ reward }, null, rows);
+    const first = id('Twice Named') === '/b' && id('Made Up') === '/a' && id('Nothing Such') === null;
+    rows.set('/d', { name: 'Made Up' });
+    return first && id('Made Up') === '/d';
+  });
 })(window.PantheonTest);

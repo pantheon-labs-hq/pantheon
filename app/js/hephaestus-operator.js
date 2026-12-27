@@ -127,6 +127,7 @@ function renderOperatorForge() {
     if (e && e.energy != null) parts.push(el('p', { class: 'dim' }, 'Amp energy ' + num(e.energy) + (e.rechargeRate != null ? ', coming back at ' + num(e.rechargeRate) + ' a second' : '') + (e.rechargeDelay != null ? ' after ' + e.rechargeDelay + ' s without firing' : '') + '.' + (b.brace ? ' The ' + b.brace + ' is counted in these.' : '') + (anySum ? ' So are the artifact\'s mods, the Focus ways and the arcanes listed below as in the numbers.' : '')));
     parts.push(el('p', { class: 'dim' }, enemy ? 'Against the enemy chosen on the Weapon tab (' + tgt.name + ', level ' + enemy.level + '): its weaknesses and armour as for a gun; no status damage, no headshots.' : 'Choose an enemy on the Weapon tab\'s "Target and conditions" to see each attack against it.'));
   }
+  const focusAt = parts.length;
   // ---- (s54) The Tektolyst Artifact ----
   if (antiques.length) {
     const schoolSel = sel('Focus school', A.SCHOOLS, school, v => set({ school: v }), '— school —');
@@ -198,12 +199,13 @@ function renderOperatorForge() {
       onRemove: k => putAt(Number(k.slice(key.length)), '') });
     return el('div', { class: 'op-arcanes', 'data-op-arcanes': kind }, el('h3', {}, title.toUpperCase()), el('div', { class: 'op-arc-row' }, ...tiles), tray);
   };
+  const arcanesAt = parts.length;
   // In the game's order (its Drifter Equipment screen, s57): the Operator's two, then the Amp's two.
   parts.push(arcBox('Operator', 'opArcanes', 'Operator'), arcBox('Amp', 'ampArcanes', 'Amp'));
   // (s58) Arcanes wait on a trigger: switched on, each counts as if it had just triggered.
   if (arcPicks.length) { const tickA = el('input', { type: 'checkbox', id: 'op-arcanes-on', 'data-op-arcanes-on': '1' }); tickA.checked = !!S.arcanesOn; tickA.addEventListener('change', () => set({ arcanesOn: tickA.checked }));
     parts.push(el('p', {}, tickA, el('label', { for: 'op-arcanes-on' }, ' Count the arcanes as if each has just triggered (' + (S.arcanesOn ? R.counted.length + ' counted' : R.waiting + ' waiting') + '). A conversion on every hit counts either way.'))); }
-  parts.push(plainDetails('operator.how', 'How we worked it out',
+  const how = plainDetails('operator.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'Each card is one attack of the part, as the WARFRAME Wiki lists it: its damage, times how many it fires at once, times one plus critical chance times (critical multiplier less one), times its fire rate. That is damage a second while it fires, against nothing in particular.'),
     el('p', { class: 'dim' }, 'The brace is counted: its energy and recharge on the Amp, and its critical and status chance on the attacks that are not an explosion, as the game lists them. An Amp takes no mods.'),
     el('p', { class: 'dim' }, 'Arcanes: read from their words at the top rank (the game\'s own data when it has the arcane, else the WARFRAME Wiki). A conversion of Void damage on every hit always counts. A bonus that waits on something (a headshot, a kill, a Void Sling) counts only with "Count the arcanes" ticked, as if it had just triggered, a chance to trigger included; a percent is taken like the artifact\'s (added to them, then multiplying the Amp\'s own). That way of adding arcanes was not read in the game. Arcanes that heal, pull, stun or stack are listed in their words.'),
@@ -211,8 +213,14 @@ function renderOperatorForge() {
     el('p', { class: 'dim' }, 'Against an enemy: each attack goes through the same maths as a gun on the Weapon tab (the wiki\'s weaknesses, armour, shields first), at its damage a second while firing. Not counted: status damage, headshots, falloff, an explosion hitting more than one enemy. Not counted at all: Focus ways that wait on a mission (Void Strike and the rest) and the Operator\'s own abilities.'),
     el('p', { class: 'dim' }, 'The Tektolyst Artifact: Amp damage is the Amp\'s own times one plus the percents added together; critical chance and critical damage are each multiplied, after the brace. That much was read on the artifact\'s upgrade screen in the game. Status chance, multishot, fire rate, energy and recharge are taken the same way and were not read there, nor was where a flat amount of health, shields or armour goes.'),
     el('p', { class: 'dim' }, 'Focus: a way is on when you have unlocked it and either its school is the one chosen here or it is a waybound you have made universal. Its words are the game data\'s at your rank. The game\'s own screens leave Focus out of these numbers, so this part is not checked against the game. The game\'s artifact screen also shows a quarter more Amp damage than the Amp\'s own with nothing fitted; where that comes from is not known, and it is not counted here.'),
-    el('p', { class: 'dim' }, 'The Operator\'s own health, shields and armour are the ones the game shows with nothing fitted (350, 350 and 75). Your picks are kept with your saved builds.')));
-  return wrap(parts);
+    el('p', { class: 'dim' }, 'The Operator\'s own health, shields and armour are the ones the game shows with nothing fitted (350, 350 and 75). Your picks are kept with your saved builds.'));
+  // (2026-12-25, asked: "each section should be a separate page") All three count in each other's numbers, so they are
+  // worked out together and shown one at a time.
+  const openPage = S.openPage || undefined;
+  S.openPage = '';
+  const amp = parts.slice(1, focusAt), focus = parts.slice(focusAt, arcanesAt), arcanes = parts.slice(arcanesAt);
+  return wrap([parts[0], subTabs('hephaestus.operator', [{ id: 'amp', label: 'Amp', draw: () => amp },
+    ...(focus.length ? [{ id: 'focus', label: 'Tektolyst Artifact and Focus', draw: () => focus }] : []), { id: 'arcanes', label: 'Arcanes', draw: () => arcanes }], { open: openPage }), how]);
 }
 if (typeof clearPlace === 'function') clearPlace({
   id: 'heph-operator', page: 'hephaestus', label: 'Hephaestus: the Amp and arcanes on the Operator tab',

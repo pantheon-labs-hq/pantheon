@@ -21,7 +21,10 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -Force   # S3 sessions: freshness, trade deltas
+# (2026-12-25, memory) The EE.log module is imported without -Force here, in Pantheon.Events.psm1 and in the helper: each
+# -Force made a copy of its own, so the helper kept the last fifty sessions up to three times over (about 60 MB each), and
+# only its own copy was let go when idle (Clear-PantheonEeSessionFilesIdle). The suite counts the copies.
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1')   # S3 sessions: freshness, trade deltas
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Mastery.psm1') -Force   # (step 1b) what "mastered" means, as Lugh counts it
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Events.psm1')   # (data convergence, step 3) the event log the account record is replayed from (no -Force: a second -Force import elsewhere would take it out from under this module)
 
@@ -280,7 +283,9 @@ function Get-PantheonAccountBaseline {
         # clock set wrong. The others, most of the fifty kept, are not gone through: going through all of them took
         # the helper a third of a second after each reading of the log, and it does one thing at a time.
         $eeLater = @($eeSessions | Where-Object { ([long]$_.readAt + 86400000) -gt $inventoryAt })
-        foreach ($s in $eeLater) { foreach ($t in @($s.trades)) { if ($t.outcome -eq 'done' -and $null -ne $t.doneAt -and [long]$t.doneAt -gt $inventoryAt) { $tradesSince += $t } } }
+        # (2026-12-25) Each once: two kept sessions can hold the same trade, as they can the same purchase.
+        $tradeTimes = @{}
+        foreach ($s in $eeLater) { foreach ($t in @($s.trades)) { if ($t.outcome -eq 'done' -and $null -ne $t.doneAt -and [long]$t.doneAt -gt $inventoryAt -and -not $tradeTimes.ContainsKey([long]$t.doneAt)) { $tradeTimes[[long]$t.doneAt] = $true; $tradesSince += $t } } }
         if ($null -ne $invPlat -and $tradesSince.Count -gt 0) {
             $delta = [long]0; $lastAt = [long]0
             foreach ($t in $tradesSince) { $delta += [long]$t.platinumGot - [long]$t.platinumGave; if ([long]$t.doneAt -gt $lastAt) { $lastAt = [long]$t.doneAt } }
@@ -340,13 +345,25 @@ function Get-PantheonAccountBaseline {
                     $pCount = Get-PantheonEeField $p 'count'; $pAmt = Get-PantheonEeField $p 'priceAmount'
                     if (-not $bought.Contains($k)) { $bought[$k] = [ordered]@{ at = [long]$pAt; item = $pItem; name = $(if ($pName) { $pName } else { $null })
                         priceCurrency = (Get-PantheonEeField $p 'priceCurrency'); priceAmount = $(if ($null -ne $pAmt) { [long]$pAmt } else { $null })
-                        count = $(if ($pCount) { [int]$pCount } else { 1 }); via = (Get-PantheonEeField $p 'via'); outcome = (Get-PantheonEeField $p 'outcome') } }
+                        count = $(if ($pCount) { [int]$pCount } else { 1 }); via = (Get-PantheonEeField $p 'via'); vendor = (Get-PantheonEeField $p 'vendor'); outcome = (Get-PantheonEeField $p 'outcome') } }
                     if ([long]$pAt -gt $last) { $last = [long]$pAt }
+                }
+            }
+            # (2026-12-25) Nightwave acts finished after the copy, each key once (the newest: a daily act can come back).
+            $acts = @{}
+            foreach ($s in $eeLater) {
+                foreach ($x in @(Get-PantheonEeField $s 'acts' | Where-Object { $_ })) {
+                    $xAt = Get-PantheonEeField $x 'at'; $xKey = [string](Get-PantheonEeField $x 'key')
+                    if ($null -eq $xAt -or [long]$xAt -le $inventoryAt -or -not $xKey) { continue }
+                    if (-not $acts.ContainsKey($xKey) -or $acts[$xKey] -lt [long]$xAt) { $acts[$xKey] = [long]$xAt }
+                    if ([long]$xAt -gt $last) { $last = [long]$xAt }
                 }
             }
             $eelogSince = [ordered]@{ since = $inventoryAt; lastAt = $last; missions = $seen.Count; won = $won; xp = $xp
                 sorties = @($sorties.Keys | ForEach-Object { [ordered]@{ id = $_; at = $sorties[$_] } }); periodic = @($periodic); descent = @($floors.Values)
-                purchases = @($bought.Values) }
+                purchases = @($bought.Values); acts = @($acts.Keys | Sort-Object | ForEach-Object { [ordered]@{ key = $_; at = $acts[$_] } })
+                # (2026-12-25) finished trades' items, for the page's provisional owned counts: no name of who it was with
+                trades = @($tradesSince | ForEach-Object { [ordered]@{ at = [long]$_.doneAt; gave = @(Get-PantheonEeField $_ 'gave' | Where-Object { $_ }); got = @(Get-PantheonEeField $_ 'got' | Where-Object { $_ }) } }) }
         }
         $eeAt = [long](($eeSessions | ForEach-Object { [long]$_.readAt } | Measure-Object -Maximum).Maximum)
         $eeProvides = @('sessions')
@@ -419,14 +436,6 @@ function Get-PantheonRecordRule {
     return 'free'
 }
 
-function Test-PantheonRecordSame {
-    param($A, $B)
-    if ($null -eq $A -or $null -eq $B) { return ($null -eq $A -and $null -eq $B) }
-    $da = 0.0; $db = 0.0
-    if ([double]::TryParse([string]$A, [ref]$da) -and [double]::TryParse([string]$B, [ref]$db)) { return ($da -eq $db) }
-    return ([string]$A -ceq [string]$B)
-}
-
 function New-PantheonRecordCandidate {
     param($Value, [string]$Source, [long]$At, [string]$Sure = 'read')
     return [ordered]@{ value = $Value; source = $Source; at = $At; chain = (Get-PantheonSourceChain $Source); sure = $Sure }
@@ -436,39 +445,9 @@ function Resolve-PantheonRecordField {
     # One fact's field from its candidates (each from New-PantheonRecordCandidate). -Base: the copy's ($null: none).
     # -Overlays: the others, in any order. -Rule up|free. -Off: sources whose readings stay alternatives.
     param([string]$Rule = 'free', $Base = $null, $Overlays = @(), [string[]]$Off = @())
-    $alts = New-Object System.Collections.ArrayList
-    $cur = $Base
-    $list = New-Object System.Collections.ArrayList
-    foreach ($o in @($Overlays)) { if ($o) { [void]$list.Add($o) } }
-    if ($list.Count -gt 1) { $list = [System.Collections.ArrayList]@($list | Sort-Object @{ Expression = { [long]$_.at } }, @{ Expression = { [int]$_.chain }; Descending = $true }) }
-    foreach ($o in $list) {
-        if ($Off -contains [string]$o.source) { [void]$alts.Add((Get-PantheonRecordAlt $o 'off')); continue }
-        if ($null -eq $cur) { $cur = $o; continue }
-        if (Test-PantheonRecordSame $o.value $cur.value) {
-            if ([long]$o.at -gt [long]$cur.at) { [void]$alts.Add((Get-PantheonRecordAlt $o 'agree')) }
-            continue
-        }
-        $newer = ([long]$o.at -gt [long]$cur.at) -or ([long]$o.at -eq [long]$cur.at -and [int]$o.chain -lt [int]$cur.chain)
-        $up = $false
-        if ($Rule -eq 'up') {
-            $dn = 0.0; $dc = 0.0
-            if ([double]::TryParse([string]$o.value, [ref]$dn) -and [double]::TryParse([string]$cur.value, [ref]$dc)) { $up = $true; $higher = ($dn -gt $dc) }
-        }
-        if ($up) {
-            if ($higher -and $newer) { [void]$alts.Add((Get-PantheonRecordAlt $cur 'replaced')); $cur = $o }
-            elseif ($higher) { [void]$alts.Add((Get-PantheonRecordAlt $o 'disagree')) }
-            else { [void]$alts.Add((Get-PantheonRecordAlt $o $(if ($newer) { 'lower' } else { 'older' }))) }
-        } else {
-            if ($newer) { [void]$alts.Add((Get-PantheonRecordAlt $cur 'replaced')); $cur = $o } else { [void]$alts.Add((Get-PantheonRecordAlt $o 'older')) }
-        }
-    }
-    if ($null -eq $cur) { return $null }
-    return [ordered]@{ value = $cur.value; source = $cur.source; at = [long]$cur.at; chain = [int]$cur.chain; sure = $cur.sure; alternatives = @($alts) }
-}
-
-function Get-PantheonRecordAlt {
-    param($C, [string]$Kind)
-    return [ordered]@{ value = $C.value; source = $C.source; at = [long]$C.at; chain = [int]$C.chain; sure = $C.sure; kind = $Kind }
+    # (2026-12-25, memory) Done by helper\PantheonEvents.cs, as every field of the record is.
+    Import-PantheonEventCode
+    return [Pantheon.EventLog]::Resolve(($Rule -eq 'up'), $Base, @($Overlays), $Off)
 }
 
 function Get-PantheonRecordWeekEnd {
@@ -608,6 +587,7 @@ function Get-PantheonAccountRecord {
     $Events = @($whole)
     if ($Events.Count -lt $all.Count) { [void]$notes.Add("$($all.Count - $Events.Count) of the events given were not whole events and were passed over.") }
     if ($Events.Count -eq 0) { return $null }
+    $Events = @(Select-PantheonCurrentMissions -Events $Events)   # (2026-12-26) a mission put together from two halves counts once
     $imports = New-Object System.Collections.ArrayList; $deReads = New-Object System.Collections.ArrayList; $ee = New-Object System.Collections.ArrayList
     $copySource = 'json'; $copyLast = [long]-1
     foreach ($e in $Events) {
@@ -626,28 +606,11 @@ function Get-PantheonAccountRecord {
     $over = Get-PantheonEeOverlayCandidates -Events @($ee) -After ([long]$copy.at) -CopyFacts $copy.facts
     $off = @(); if ($DeFill -eq 'off') { $off = @('de-profile') }
     $fields = @{}
-    $copyAt = [long]$copy.at; $deAt = [long]$de.at; $copyChain = Get-PantheonSourceChain $copySource
-    foreach ($name in @($copy.facts.Keys)) {
-        $hasDe = $de.facts.ContainsKey($name); $hasEe = $over.ContainsKey($name)
-        if (-not $hasDe -and -not $hasEe) {
-            # The copy alone (most facts): no rule to run.
-            $fields[$name] = [ordered]@{ value = $copy.facts[$name]; source = $copySource; at = $copyAt; chain = $copyChain; sure = 'read'; alternatives = @() }
-            continue
-        }
-        $ov = @(); if ($hasDe) { $ov += , (New-PantheonRecordCandidate -Value $de.facts[$name] -Source 'de-profile' -At $deAt) }; if ($hasEe) { $ov += , $over[$name] }
-        $fields[$name] = Resolve-PantheonRecordField -Rule (Get-PantheonRecordRule $name) -Base (New-PantheonRecordCandidate -Value $copy.facts[$name] -Source $copySource -At $copyAt) -Overlays $ov -Off $off
-    }
-    foreach ($name in @($de.facts.Keys)) {
-        if ($fields.ContainsKey($name)) { continue }
-        $ov = @(New-PantheonRecordCandidate -Value $de.facts[$name] -Source 'de-profile' -At $deAt); if ($over.ContainsKey($name)) { $ov += , $over[$name] }
-        $f = Resolve-PantheonRecordField -Rule (Get-PantheonRecordRule $name) -Overlays $ov -Off $off
-        if ($f) { $fields[$name] = $f } else { $fields[$name] = [ordered]@{ value = $null; source = $null; at = 0; chain = 9; sure = 'none'; alternatives = @(Get-PantheonRecordAlt $ov[0] 'off') } }
-    }
-    foreach ($name in @($over.Keys)) {
-        if ($fields.ContainsKey($name)) { continue }
-        $c = $over[$name]
-        $fields[$name] = [ordered]@{ value = $c.value; source = $c.source; at = [long]$c.at; chain = [int]$c.chain; sure = $c.sure; alternatives = @() }
-    }
+    $copyAt = [long]$copy.at; $deAt = [long]$de.at
+    # (2026-12-25, memory) The fields themselves are made by helper\PantheonEvents.cs, by the rules above.
+    $copyView = New-Object Pantheon.EventLog+View; $copyView.Facts = $copy.facts; $copyView.At = $copyAt
+    $deView = New-Object Pantheon.EventLog+View; $deView.Facts = $de.facts; $deView.At = $deAt
+    [Pantheon.EventLog]::Fields($fields, $copyView, $copySource, (Get-PantheonSourceChain $copySource), $deView, (Get-PantheonSourceChain 'de-profile'), $over, $script:RecUpRx, [string[]]$off)
     $lastEe = [long]0; foreach ($c in $over.Values) { if ([long]$c.at -gt $lastEe) { $lastEe = [long]$c.at } }
     return [ordered]@{
         v = 1; key = $Key

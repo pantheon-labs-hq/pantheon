@@ -118,6 +118,12 @@
     return full.complete && !full.uncertain && !firstGone.complete && firstGone.uncertain && /gap/.test(firstGone.flags.join()) &&
       !lastGone.complete && lastGone.uncertain && !garbled.complete && garbled.uncertain && noButtons.uncertain && /buttons were not read/.test(noButtons.flags.join());
   });
+  T('vendor read: a cost row left out whole, or garbled, says where it should stand (gaps), for a closer look at that row alone; a panel with every row read says none', () => {
+    const near = (r, y) => r.gaps.length === 1 && Math.abs(r.gaps[0].y - y) <= 6 && r.gaps[0].h === 22;
+    const full = V.parse(left([L(384, '9,999,999/5,000 Chips'), L(420, '45/15 Madeup Stone')]), lctx);
+    return near(V.parse(left([L(420, '45/15 Madeup Stone')]), lctx), 384) && near(V.parse(left([L(384, '123/12 Madeup Obol')]), lctx), 420) &&
+      near(V.parse(left([L(384, '123/12 Madeup Obol'), L(420, 'zq#45/1S Madup Stn')]), lctx), 420) && !full.gaps.length && full.complete && full.costs[0].amount === 5000;
+  });
   T('vendor read: the currency\'s icon read as a sign or a letter before "owned/cost" is left out, the cost kept', () => {
     const r = V.parse(left([L(384, '\u25c6 123/12 Madeup Obol'), L(420, 'e 45/15 Madeup Stone')]), lctx);
     return r.complete && !r.uncertain && r.costs.length === 2 && r.costs[1].amount === 15 && r.costs[1].currency === 'Madeup Stone';
@@ -152,5 +158,125 @@
     return a.found && a.lead === 'purchase for' && a.costs.length === 1 && a.costs[0].amount === 5000 && a.costs[0].currency === 'Standing' && a.complete && !a.noPrice &&
       b.costs.length === 1 && b.costs[0].amount === 15000 && b.item.qty === 3 && b.uncertain &&
       c.costs.length === 1 && c.costs[0].currency === null && c.uncertain;
+  });
+  // ---- (2026-12-25) names made ready once, and several looks at one panel ----
+  T('vendor read: the names made ready once give the same reading as the plain lists', () => {
+    const lines = panel([L(190, '1,234/64 Madeup Fluid'), L(230, '12/3O Madeup Cor', 100)]);
+    return JSON.stringify(V.parse(lines, V.ready(ctx))) === JSON.stringify(V.parse(lines, ctx));
+  });
+  T('closest: an index gives the plain list\'s answer, and names another as near as the best', () => {
+    const S = window.PantheonScreenRead, names = ['Madeup Left Glove', 'Madeup Right Glove', 'Madeup Lamp', 'Madeup Damp'], ix = S.index(names);
+    const same = ['madeup left glov', 'Madeup Lamp', 'Madeup Wamp', 'nothing like it', ''].every(t => { const a = S.closest(t, names, 0.8), b = S.closest(t, ix, 0.8); return (a ? a.name + a.conf : '') === (b ? b.name + b.conf : ''); });
+    return same && S.closest('Madeup Wamp', ix, 0.8).rival === 'Madeup Damp' && S.closest('Madeup Lamp', ix, 0.8).rival === null;
+  });
+  T('vendor read: a title on two lines is one ware, also when its second line alone is another ware', () => {
+    const c = { items: ['Tauforged Madeup Shard', 'Madeup Shard'], currencies: ['Madeup Fluid'] };
+    const r = V.parse([L(20, 'Tauforged'), L(50, 'Madeup Shard'), L(120, 'CONFIRM PURCHASE'), L(160, 'Purchase for:'), L(200, '1/64 Madeup Fluid'), L(270, 'CONFIRM'), L(270, 'CANCEL', 300)], c);
+    return r.item.name === 'Tauforged Madeup Shard' && !r.uncertain;
+  });
+  const look = rows => V.parse(panel(rows), ctx);
+  T('vendor read, looks: a cost one look missed is filled by the next, and the reading is then sure', () => {
+    const a = look([L(190, '1,234/64 Madeup Fluid'), L(230, 'Chips', 210)]), b = look([L(190, '1,234/64 Madeup Fluid'), L(230, '9,876/38,706 Chips')]), m = V.merge([a, b]);
+    return a.uncertain && !m.uncertain && m.complete && m.looks === 2 && m.costs.map(c => c.amount + c.currency).join() === '64Madeup Fluid,38706Chips' && m.missing.length === 0;
+  });
+  T('vendor read, looks: two different amounts are never called sure; a third look settles it', () => {
+    const a = look([L(190, '1/64 Madeup Fluid')]), b = look([L(190, '1/84 Madeup Fluid')]), two = V.merge([a, b]), three = V.merge([a, b, look([L(190, '1/64 Madeup Fluid')])]);
+    return two.uncertain && /different amounts/.test(two.costs[0].why.join()) && V.more([a, b]) && !three.uncertain && three.costs[0].amount === 64 && !V.more([a, b, three]);
+  });
+  T('vendor read, looks: a sure first look is still checked once; no panel is not looked at again; never more than four looks', () => {
+    const a = look([L(190, '1/64 Madeup Fluid')]), bad = look([L(190, '5/40 Wobbly Thing')]), none = V.parse([], ctx);
+    return V.more([a]) && !V.more([a, look([L(190, '1/64 Madeup Fluid')])]) && !V.more([none]) && V.more([bad, bad, bad]) && !V.more([bad, bad, bad, bad]);
+  });
+  T('vendor read, looks: a cost row no whole look saw leaves the reading unsure', () => {
+    const cut = [L(40, 'CONFIRM PURCHASE'), L(90, 'Madeup Shard'), L(150, 'Purchase for:'), L(190, '1/64 Madeup Fluid')], m = V.merge([V.parse(cut, ctx), V.parse(cut, ctx)]);
+    return m.uncertain && !m.complete && m.costs.length === 1;
+  });
+  // (2026-12-25, the owner's panels at Baro Ki'Teer, amounts made up) The whole price on one line, icons for currencies.
+  const baro = (price, above) => V.parse([L(20, 'Madeup Shard')].concat(above || [], [L(400, 'CONFIRM PURCHASE'), L(440, price), L(480, 'PURCHASE'), L(480, 'CANCEL', 300)]), Object.assign({ panel: 'left' }, ctx));
+  T('vendor read: a price on one line with icons gives each amount, no currency, never sure by itself; a description is no price', () => {
+    const got = ['Purchase for 220,000 + 300?', 'Purchase for @ 220,000 + G 3007', 'Purchase for 0 220,000 300?', 'Purchase for 50,000?', 'Purchased gear is kept for 3 days'].map(t => { const r = baro(t); return r.costs.map(c => c.amount + (c.currency || '') + (c.until ? '' : '!')).join('+') + (r.uncertain ? '' : ' sure'); });
+    return got.join() === '220000+300,220000+3007!,220000+300,50000,' || got;
+  });
+  T('vendor read, looks: a one-line price\'s amounts are matched by their place', () => {
+    const m = V.merge([baro('Purchase for 220,000 + 3007'), baro('Purchase for 220,000 + 300?'), baro('Purchase for 220,000 + 300?')]);
+    return (m.costs.map(c => c.amount).join() === '220000,300' && m.complete && m.uncertain) || JSON.stringify(m.costs);
+  });
+  T('vendor read: what a sealed box may hold is not the ware', () => {
+    const r = V.parse([L(20, 'Madeup Surplus'), L(60, 'POSSIBLE REWARDS'), L(100, '2x Madeup Shard'), L(400, 'CONFIRM PURCHASE'), L(440, 'Purchase for 50,000?'), L(480, 'PURCHASE'), L(480, 'CANCEL', 300)], ctx);
+    return (r.item.name === 'Madeup Surplus' && r.item.from === 'shown text') || JSON.stringify(r.item);
+  });
+  // (2026-12-25, a real visit) Two costs each read twice, never in one look: whole together. H is the lead line's height.
+  T('vendor read, looks: costs read in different looks count together, each read twice, when their places leave no gap; a third place, a gap or a cost read once keeps it unsure', () => {
+    const left = Object.assign({ panel: 'left' }, ctx), H = 22, at = k => 160 + k * H;
+    const shot = rows => V.parse([L(60, 'Madeup Shard'), L(120, 'CONFIRM PURCHASE')].concat([L(160, 'Purchase for:')], rows.map(r => L(at(r[0]), r[1])), [L(at(rows.end || 7.1), 'CONFIRM'), L(at(rows.end || 7.1), 'CANCEL', 300)]).map(l => Object.assign(l, { h: H })), left);
+    const A = [1.9, '1/64 Madeup Fluid'], B = [3.6, '9,876/5,000 Chips'], join = l => V.merge(l.map(shot));
+    const good = join([[A], [B], [A], [B]]), once = join([[A], [B], [A]]), garbled = join([[A], [B], [A, [5.3, 'wobbly words']], [B]]);
+    const three = [[A], [B], [A], [B]]; three.forEach(r => { r.end = 8.8; });
+    const sig = r => (r.uncertain ? 'unsure' : 'sure') + r.costs.length;
+    const got = [good, once, garbled, join(three)].map(sig).join();
+    return got === 'sure2,unsure2,unsure2,unsure2' || got;
+  });
+  // (2026-12-25, a real panel, amounts made up) OCR put a space inside the cost, after a slash it had read.
+  T('vendor read: a space inside a short cost after the slash is read past, unsure until another look agrees; without the slash it stays two numbers', () => {
+    const spaced = [L(190, '4,321/1 60 Madeup Fluid'), L(230, '9,876/5,000 Chips')], plain = [L(190, '4,321/160 Madeup Fluid'), L(230, 'Chips', 210)];
+    const one = look(spaced), both = V.merge([look(plain), look(spaced)]), bare = look([L(190, '40 60 Madeup Fluid')]);
+    const sig = r => (r.uncertain ? 'unsure ' : 'sure ') + r.costs.map(c => c.amount).join('+');
+    const got = [one, both, bare].map(sig).join();
+    return got === 'unsure 160+5000,sure 160+5000,unsure 60' || got;
+  });
+  // (2026-12-26, a real evening's panels at syndicates, amounts made up) The standing box above the header, as OCR spoils it.
+  T('vendor read: one amount beside an icon is standing when the shop shows a standing box, sure once two looks agree; a ware\'s own line is no box', () => {
+    const boxes = ['12,345 / 132,000', '5 12,345 / 132,000', '12,345 n 132,000 .', '/1 32,000e', '12,3O5/132,OOO e.'], none = ['Madeup Lamp 1/3', '2 / Madeup'];
+    const say = r => r.costs.map(c => c.amount + ' ' + c.currency).join('+') + (r.uncertain ? '' : ' sure');
+    const with1 = b => baro('Purchase for 7,500?', [L(60, b)]), pair = V.merge([with1(boxes[0]), with1(boxes[1])]), half = V.merge([with1(boxes[0]), baro('Purchase for 7,500?')]), off = V.merge([with1(boxes[0]), baro('Purchase for 500?', [L(60, boxes[0])])]);
+    const got = boxes.map(b => say(with1(b))).concat(none.map(b => say(with1(b))), say(pair), say(half), off.uncertain ? 'unsure' : 'sure');
+    return got.join() === [1, 2, 3, 4, 5].map(() => '7500 Standing').concat('7500 null', '7500 null', '7500 Standing sure', '7500 Standing sure', 'unsure').join() || got.join();
+  });
+  T('vendor read: the ware is not named after the standing box or what stands before it', () => {
+    const r = V.parse([L(10, 'GENERAL'), L(30, '5 12,345 / 132,000'), L(70, 'Madeup Shard'), L(400, 'CONFIRM PURCHASE'), L(440, 'Purchase for 7,500?'), L(480, 'PURCHASE'), L(480, 'CANCEL', 300)], Object.assign({ panel: 'left' }, ctx));
+    return r.item.name === 'Madeup Shard' || r.item.name;
+  });
+  T('vendor read: a sign or letter hanging on "for", or a space inside the number, does not lose a one-line price', () => {
+    const got = ['Purchase forg 120,000?', "Purchase for' 7,500?", 'Purchase fore 1 50?', 'Purchase format 3'].map(t => baro(t).costs.map(c => c.amount).join('+') || '-');
+    return got.join() === '120000,7500,150,-' || got.join();
+  });
+  T('vendor read: a number\'s first digit set apart is joined, and never sure from such looks alone, nor when another amount was read; a look that read it whole settles it', () => {
+    const box = [L(60, '12,345 / 132,000')], say = l => { const m = V.merge(l.map(t => baro(t, box))); return m.costs.map(c => c.amount).join('+') + (m.uncertain ? '' : ' sure'); };
+    const cut = 'Purchase for g 1 20,000?', whole = 'Purchase for 120,000?', lost = 'Purchase for 20,000?';
+    const got = [say([cut, cut]), say([cut, whole]), say([whole, cut]), say([lost, cut]), say([lost, lost, cut]), say(['Purchase for 1 220,000?', 'Purchase for 1 220,000?']), baro('Purchase for 1 50,000 + 375?').costs.map(c => c.amount).join('+')];
+    return got.join() === '120000,120000 sure,120000 sure,20000,20000,220000,150000+375' || got.join();
+  });
+  // (2026-12-26) The icon before a number, as the picture has it (Get-PantheonVendorPriceIcons); sizes from real panels.
+  T('vendor read: the icon before a one-line price names its currency, sure once two looks agree; a gap too wide for no digit, another icon or no end keeps it unsure', () => {
+    const I = (kind, gap, more) => Object.assign({ kind, gap, extra: false, lone: false, apart: 0 }, more);
+    const look = (text, icons, above) => V.parse([L(20, 'Madeup Shard')].concat(above || [], [L(400, 'CONFIRM PURCHASE'), Object.assign(L(440, text), { icons }), L(480, 'PURCHASE'), L(480, 'CANCEL', 300)]), Object.assign({ panel: 'left' }, ctx));
+    const say = looks => { const m = V.merge(looks.map(a => look.apply(null, a))); return m.costs.map(c => c.amount + ' ' + (c.currency || '?')).join('+') + (m.uncertain ? '' : ' sure'); };
+    const box = [L(60, '12,345 / 132,000')], cr = I('Credits', 0.105), du = I('Ducats', 0.11), st = I('Standing', 0.145), pl = I('Platinum', 0.1, { lone: true, apart: 0.06 });
+    const two = a => say([a, a]);
+    const got = [
+      two(['Purchase for 220,000 + 300?', [cr, du]]), say([['Purchase for 220,000 + 300?', [cr, du]]]), two(['Purchase for 220,000 + 300?', [cr, I('', -1)]]),
+      two(['Purchase for 7,500?', [st]]), two(['Purchase for 7,500?', [st], box]), two(['Purchase for 7,500?', [cr], box]),
+      two(['Purchase for 20,000?', [I('Standing', 0.27)], box]), two(['Purchase for 20,000?', [I('Standing', 0.145, { extra: true })], box]), two(['Purchase for 20,000?', [I('Credits', 0.225)]]),
+      two(['Purchase fore 1 50?', [pl]]), two(['Purchase fore 1 50?', [I('Platinum', 0.1, { lone: true, apart: 0.2 })]]), two(['Purchase for 1 20,000?', [Object.assign({}, st, { lone: true, apart: 0.06 })]]),
+      two(['Purchase for 1 20,000?', [st]]), two(['Purchase for 3007', [pl]]), say([['Purchase for 150?', [pl]], ['Purchase for 150?', [cr]]]), two(['Purchase for 220,000 + 300?', [cr]])];
+    const want = ['220000 Credits+300 Ducats sure', '220000 Credits+300 Ducats', '220000 Credits+300 ?', '7500 Standing sure', '7500 Standing sure', '7500 Standing', '20000 Standing', '20000 Standing', '20000 Credits',
+      '150 Platinum sure', '150 Platinum', '120000 Standing sure', '120000 Standing', '3007 Platinum', '150 ?', '220000 ?+300 ?'];
+    return got.join() === want.join() || got.map((g, i) => g === want[i] ? '' : i + ': ' + g + ' for ' + want[i]).filter(Boolean).join('; ');
+  });
+  T('vendor read, looks: a quantity two looks read alike leaves its price sure, for all of them; read once or two ways, it does not', () => {
+    const q = n => V.parse([L(20, 'Madeup Shard'), L(400, 'CONFIRM QUANTITY')].concat(n ? [L(420, String(n))] : [], [Object.assign(L(440, 'Purchase for 7,500?'), { icons: [{ kind: 'Standing', gap: 0.145, extra: false, lone: false, apart: 0 }] }), L(480, 'PURCHASE'), L(480, 'CANCEL', 300)]), Object.assign({ panel: 'left' }, ctx));
+    const say = l => { const m = V.merge(l.map(q)); return m.item.qty + (m.uncertain ? '' : ' sure'); };
+    const got = [say([6, 6]), say([6, 0]), say([6, 5]), say([1, 1])].join();
+    return got === '6 sure,6,6,1 sure' || got;
+  });
+  T('vendor read, looks: a title in no list is one name for two looks that read it alike, without OCR\'s capitals or the star after it; a number after it stays', () => {
+    const q = t => V.parse([].concat(t ? [L(20, t)] : [], [L(400, 'CONFIRM QUANTITY'), L(420, '6'), L(440, 'Purchase for 7,500 Credits?'), L(480, 'PURCHASE'), L(480, 'CANCEL', 300)]), Object.assign({ panel: 'left' }, ctx));
+    const say = l => { const i = V.merge(l.map(q)).item; return i.name + ' ' + i.qty + (i.same ? ' same' : ''); };
+    const got = [say(['Madeup PaCk', 'Madeup Pack']), say(['Madeup Pack Gr', 'Madeup Pack']), say(['Madeup Pack II', 'Madeup Pack']), say(['', 'Madeup Pack', 'Madeup PaCk'])].join();
+    return got === 'Madeup Pack 6 same,Madeup Pack 6 same,Madeup Pack II 6,Madeup Pack 6 same' || got;
+  });
+  T('vendor read, looks: a one-line price two looks read alike needs no third look for its currency or the ware\'s name; one not read alike, or read with a gap, does', () => {
+    const more = l => V.more(l.map(t => baro(t)));
+    return !more(['Purchase for 220,000 + 300?', 'Purchase for 220,000 + 300?']) && more(['Purchase for 220,000 + 3007', 'Purchase for 220,000 + 300?']) && more(['Purchase for 1 50?', 'Purchase for 1 50?']) && more(['Purchase for 150?']);
   });
 })(window.PantheonTest);

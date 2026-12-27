@@ -5,8 +5,8 @@
 Set-StrictMode -Version 2.0
 
 # Only these ship. Never: tests, tools, git files.
-$script:ShipFiles = @('Start-Pantheon.cmd', 'Start-Trainer.cmd', 'version.json', 'README.md', 'INSTALL.md',
-    'docs/user-guide.md', 'docs/security.md', 'docs/troubleshooting.md', 'docs/version-history.md')
+$script:ShipFiles = @('Start-Pantheon.cmd', 'Start-Trainer.cmd', 'Uninstall-Pantheon.cmd', 'version.json', 'README.md', 'INSTALL.md',
+    'docs/user-guide.md', 'docs/security.md', 'docs/troubleshooting.md', 'docs/version-history.md', 'docs/reference/what-pantheon-keeps.md')
 $script:ShipFolders = @('helper', 'app', 'trainer')
 $script:ShipExtensions = @('.cmd', '.ps1', '.psm1', '.cs', '.html', '.css', '.js', '.json', '.md', '.svg', '.png', '.jpg', '.webp', '.ico', '.woff2')   # .woff2: Roboto for the 1999 calendar (s57)
 # Plan 25: the two Microsoft files Pantheon's own window needs, with their licence and notice. Named one by one, so no
@@ -14,14 +14,14 @@ $script:ShipExtensions = @('.cmd', '.ps1', '.psm1', '.cs', '.html', '.css', '.js
 $script:ShipExact = @('helper/webview2/Microsoft.Web.WebView2.Core.dll', 'helper/webview2/WebView2Loader.dll', 'helper/webview2/LICENSE.txt', 'helper/webview2/NOTICE.txt',
     'app/data/game/LICENSE-public-export-plus.txt',   # (2026-12-12) the MIT notice of the game prices' source
     'app/js/vendor/LICENSES.txt',   # (social step 1) the licences of the two QR libraries (qrcodegen MIT, jsQR Apache-2.0)
-    # (Looks, step 5) The picture cut-out: ONNX Runtime 1.32.0 (MIT) and U^2-Net's small model (Apache-2.0), with their
+    # (Looks, step 5) The picture cut-out: ONNX Runtime 1.32.0 (MIT) and BiRefNet's light model (MIT), with their
     # licences and notices; sources and SHA-256 in helper/onnx/LICENSES.txt. They ship with the Look panel's picture
     # button (the lead, 2026-12-19: not before it is on the page).
-    'helper/onnx/onnxruntime.dll', 'helper/onnx/u2netp.onnx', 'helper/onnx/LICENSES.txt', 'helper/onnx/LICENSE-onnxruntime.txt',
-    'helper/onnx/ThirdPartyNotices-onnxruntime.txt', 'helper/onnx/LICENSE-u2net.txt')
-# The files that ship and are not text (the release's privacy scan reads every other one): unchanged from their source,
-# each with its SHA-256 pinned (helper/webview2/README.md, helper/onnx/LICENSES.txt).
-$script:ShipBinary = @('helper/webview2/Microsoft.Web.WebView2.Core.dll', 'helper/webview2/WebView2Loader.dll', 'helper/onnx/onnxruntime.dll', 'helper/onnx/u2netp.onnx')
+    'helper/onnx/onnxruntime.dll', 'helper/onnx/birefnet-lite.onnx', 'helper/onnx/LICENSES.txt', 'helper/onnx/LICENSE-onnxruntime.txt',
+    'helper/onnx/ThirdPartyNotices-onnxruntime.txt', 'helper/onnx/LICENSE-birefnet.txt')
+# The files that ship and are not text (the release's privacy scan reads every other one): unchanged from their source
+# (the cut-out's model: made from it by tools/data/make_cutout_model.py), each with its SHA-256 pinned (helper/webview2/README.md, helper/onnx/LICENSES.txt).
+$script:ShipBinary = @('helper/webview2/Microsoft.Web.WebView2.Core.dll', 'helper/webview2/WebView2Loader.dll', 'helper/onnx/onnxruntime.dll', 'helper/onnx/birefnet-lite.onnx')
 
 function Get-PantheonShippingBinaries { return @($script:ShipBinary) }
 

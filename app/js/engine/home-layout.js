@@ -19,12 +19,12 @@
     { id: 'goals', name: 'Goals', size: 'small', about: 'How many goals you have and how many are ready to build or buy.' },
     { id: 'last-mission', name: 'Last mission', size: 'small', about: 'Where you played last and how it ended.' },
     { id: 'closest-goals', name: 'Closest goals', size: 'wide', about: 'The goals with the fewest things left.' },
-    { id: 'states', name: 'How Pantheon is doing', size: 'wide', about: 'The helper, the world state, the game data and your account.' },
     { id: 'cycles', name: 'Timers and cycles', size: 'wide', about: 'Day and night on the open worlds, Duviri\'s mood, and when each changes.' },
     { id: 'mastery', name: 'Mastery progress', size: 'small', about: 'How much of the game you have mastered, and what is still levelling.' },
     { id: 'spiral', name: 'Spiral Forecast', size: 'small', hidden: true, about: 'The next Duviri Spiral that matches your Spiral Forecast filters.' },
     { id: 'lifetime', name: 'Lifetime stats', size: 'wide', hidden: true, about: 'Your all-time numbers from Janus: hours, missions, kills.' },
-    { id: 'build-day', name: 'Build of the day', size: 'small', about: 'One of your saved builds, a different one each day.' }
+    { id: 'build-day', name: 'Build of the day', size: 'small', about: 'One of your saved builds, a different one each day.' },
+    { id: 'states', name: 'How Pantheon is doing', size: 'wide', about: 'The helper, the world state, the game data and your account.' }
   ];
   const BY_ID = new Map(WIDGETS.map(w => [w.id, w]));
   const MAX_TEXT = 8000;

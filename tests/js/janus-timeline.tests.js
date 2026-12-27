@@ -17,4 +17,8 @@
         d === 'A booster for 3 hours' && bad.every(x => x === 'Something changed') && timelineSummary({}) === '' && timelineSummary({ summary: 'Trade done', refs: 'junk' }) === 'Trade done';
     } finally { window.catalogueById = was; }
   });
+  T('janus timeline: of the checks against one reading of DE\'s profile only the last made is shown; another reading\'s check and every other kind stay', () => {
+    const list = [{ at: 9, kind: 'de-check', n: 1 }, { at: 9, kind: 'de-check', n: 2 }, { at: 9, kind: 'de-stats', n: 3 }, { at: 9, kind: 'de-check', n: 4 }, { at: 9, kind: 'ee-mission', n: 5 }, { at: 5, kind: 'de-check', n: 6 }, { at: 5, kind: 'ee-mission', n: 7 }];
+    return timelineShown(list).map(e => e.n).join() === '3,4,5,6,7' && timelineShown([]).length === 0;
+  });
 })(window.PantheonTest);

@@ -7,6 +7,67 @@
 (function (global) {
   const isSolo = m => (m.squadMax || 1) <= 1;
 
+  // The ledger's records as the pages read them, each left as it is unless one of these two holds:
+  // - missionType MT_PVP away from the Conclave: the game writes that line for every hub it sets up, and some missions
+  //   entered from a hub kept it. Their type is the one the other missions there have (2026-12-26: the Fornax Spy
+  //   missions, Icebind), when they all agree; else it is not known (null), rather than "MT_PVP" in every list of types.
+  // - a planet in capitals ("FORNAX", as the game wrote it until its update of 2026-12-15): one name for one planet.
+  function tidy(missions) {
+    const planetName = global.PantheonExplore ? global.PantheonExplore.planetName : p => p;
+    const typesAt = new Map();
+    for (const m of missions || []) if (m && m.node && m.missionType && m.missionType !== 'MT_PVP') { if (!typesAt.has(m.node)) typesAt.set(m.node, new Set()); typesAt.get(m.node).add(m.missionType); }
+    const typeAt = node => { const s = typesAt.get(node); return s && s.size === 1 ? [...s][0] : null; };
+    return (missions || []).map(m => {
+      if (!m) return m;
+      const hubType = m.missionType === 'MT_PVP' && !/^Pvp/i.test(String(m.node || '')), planet = planetName(m.planet);
+      return hubType || planet !== m.planet ? Object.assign({}, m, { planet, missionType: hubType ? typeAt(m.node) : m.missionType }) : m;
+    });
+  }
+
+  // (2026-12-26) The ledger's records that are no mission, kept apart so that no count, time or best has them. Every
+  // record stays in the ledger; only the pages read them apart. Takes the records as the helper gives them (before
+  // tidy: the hub's type tells). stayOf says why a record is none, else null; but for
+  // the first, any XP is proof of a mission:
+  //   'unknown'  nothing but a start and an end is known (records from before 9 December 2026: login, menus, a stay
+  //              on the ship; up to 4.5 hours long);
+  //   'hub'      a relay, a town or the Dormizone. The "succeeded" some have comes from the menu's progress screen;
+  //   'replaced' its time is in another record: its play session was read again, and two halves of a mission became
+  //              one, or a long stay became the missions played in it (the helper marks it, Pantheon.EeLog.psm1);
+  //   'walk'     the road between two Fornax hubs. A Nightwalk is a mission: it is played and pays.
+  // A mission left after a moment (it has its own type or place) stays a mission.
+  const DORMIZONE = 'SolNode234';
+  function stayOf(m) {
+    if ((m.checks || []).some(c => c && c.rule === 'orphan' && c.action === 'replaced')) return 'replaced';
+    if ((m.used || []).some(u => u && u.xp > 0) || m.creditsReward > 0 || m.standingXp > 0 || m.kind === 'nightwalk') return null;
+    const fought = Object.values(m.enemies || {}).some(n => n > 0);
+    if (!m.name && !m.node && !m.missionType && !m.outcome && !fought) return 'unknown';
+    if (m.missionType === 'MT_HIGHWAY' || (m.missionType === 'MT_PVP' && / to /.test(m.name || ''))) return 'walk';
+    if (fought || /^Pvp/i.test(String(m.node || ''))) return null;
+    return m.missionType === 'MT_PVP' || (m.node === DORMIZONE && !m.outcome) ? 'hub' : null;
+  }
+  // Returns { missions, stays: [{ mission, why }] }, each in the order given.
+  function apart(records) {
+    const out = { missions: [], stays: [] };
+    for (const m of records || []) { const why = m ? stayOf(m) : null; if (why) out.stays.push({ mission: m, why }); else out.missions.push(m); }
+    return out;
+  }
+  // (2026-12-26) The kills as the game counted them ({ id: { kills, exact, own, at } }) with those kept under a replaced
+  // record given to the one mission that has its time: the other half of a mission in two had them all (Coral: 0 and 364).
+  // A record whose time several missions have stays as it is: which had the kills isn't known. Takes what apart gives.
+  function keptKills(read, games) {
+    const out = Object.assign({}, games);
+    for (const s of read.stays) {
+      const m = s.mission, had = s.why === 'replaced' && out[m.id];
+      if (!had) continue;
+      const over = read.missions.filter(x => x.sessionStartedAt === m.sessionStartedAt && x.startedAt < m.endedAt && x.endedAt > m.startedAt);
+      if (over.length !== 1) continue;
+      const to = over[0], own = out[to.id];
+      out[to.id] = { kills: (own ? own.kills : 0) + had.kills, exact: !!had.exact && (!own || !!own.exact), own: to.squadMax !== 1, at: to.endedAt };
+      delete out[m.id];
+    }
+    return out;
+  }
+
   // filter(missions, { sinceMs, steelPath: true|false|null, squad: 'solo'|'squad'|null, type, outcome })
   function filter(missions, f) {
     f = f || {};
@@ -259,13 +320,14 @@
   function objectiveText(o, full, outcome, extra) {
     const x = extra || {}, rot = rotationText(rotations(o, outcome, x.endless, x.arbitration), full);
     const fis = full && x.fissure ? fissureText(x.fissure, x.name) : '';
-    const tail = s => s + (fis ? (s ? '. ' : '') + fis : '');
+    const freed = x.prisoners > 0 ? plural(x.prisoners, 'prisoner') + ' freed' : '';   // (2026-12-25) from the game's log, in any mission type
+    const tail = s => { const t = s + (freed ? (s ? ', ' : '') + freed : ''); return t + (fis ? (t ? '. ' : '') + fis : ''); };
     const kind = o && o.kind;
     // (s59) A Recall (Dark Refractory, MT_TAU_WAR): its objectives, the Primes and its finale (the mission's `tau`).
     if (x.tau) return tail(tauText(x.tau, full));
     // (s59) Bounties played in the mission (an open-world visit's `jobs`): each one's stages.
     if (x.jobs && x.jobs.length) return tail(x.jobs.map(j => jobText(j, full)).filter(Boolean).join('; '));
-    if (kind === 'defense' && o.waves) return tail('Wave ' + o.waves + (full && o.enemies ? ' (' + plural(o.enemies, 'enemy', 'enemies') + ' sent in)' : '') + rot);
+    if (kind === 'defense' && o.waves) return tail('Wave ' + o.waves + (full && o.enemies ? ' (' + plural(o.enemies, 'enemy', 'enemies') + (o.enemiesAnnounced ? ' announced)' : ' sent in)') : '') + rot);
     if (kind === 'disruption') {
       const held = o.conduitsHeld || 0, started = Math.max(o.conduitsStarted || 0, held);
       if (started) {
@@ -382,7 +444,7 @@
     return parts.length ? head + ': ' + parts.join('; ') : head;
   }
 
-  const api = { jobHub, jobTitle, jobStageName, jobSteps, jobText, tauSteps, tauPrime, tauText, filter, newest, byType, preferredType, soloSquad, usage, loadoutOf, loadoutsByType, totals, isSolo, rewards, presetOf, presetMatch, byPreset, delta, objectiveText, objectives, objectivesBySquad, rotations, relicName, fissureText, isArbitration };
+  const api = { tidy, apart, keptKills, jobHub, jobTitle, jobStageName, jobSteps, jobText, tauSteps, tauPrime, tauText, filter, newest, byType, preferredType, soloSquad, usage, loadoutOf, loadoutsByType, totals, isSolo, rewards, presetOf, presetMatch, byPreset, delta, objectiveText, objectives, objectivesBySquad, rotations, relicName, fissureText, isArbitration };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonPlay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

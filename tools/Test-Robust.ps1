@@ -56,7 +56,7 @@ foreach ($s in $Scenario) {
         '--host-resolver-rules="MAP * ~NOTFOUND"', '--disable-background-networking', '--disable-component-update', '--disable-sync',
         # (2026-12-21) No extensions or default apps on the new profile: they were fetched into %TEMP% and left there
         # (as Get-PantheonBrowserQuietFlags in helper\Pantheon.Connect.psm1).
-        '--disable-extensions', '--disable-default-apps', '--disable-component-extensions-with-background-pages',
+        '--disable-extensions', '--disable-default-apps', '--disable-component-extensions-with-background-pages', '--disk-cache-size=52428800',
         '--enable-logging=stderr', '--v=0',
         "--virtual-time-budget=$BudgetMs", "--user-data-dir=`"$(Join-Path $OutDir ('profile-' + $s))`"", '--dump-dom', "`"$url`"")
     if ($onLinux) { $args2 = @('--no-sandbox', '--no-proxy-server') + $args2 }   # a container runs as root and sends all traffic to a proxy

@@ -1,7 +1,8 @@
 // Pantheon's picture cut-out (cosmetic looks, step 5): takes the background out of a picture, on this PC only.
 //
-// It runs U^2-Net's small model (helper\onnx\u2netp.onnx) through ONNX Runtime's C API (helper\onnx\onnxruntime.dll),
-// called by P/Invoke, so no managed package is needed. Both files and their licences are in helper\onnx\LICENSES.txt.
+// It runs BiRefNet's light model (helper\onnx\birefnet-lite.onnx, made by tools\data\make_cutout_model.py) through ONNX Runtime's C API (helper\onnx\onnxruntime.dll),
+// called by P/Invoke, so no managed package is needed. (2026-12-25) Until then it was U^2-Net's smallest model, which lost
+// heads and legs and kept the Arsenal's stand on all six real Arsenal pictures it was tried on. Both files and their licences are in helper\onnx\LICENSES.txt.
 //
 // What it sends: nothing. The DLL has no network code. ORT's own diagnostic events (ETW) are switched off in this
 // process, both ways ONNX Runtime 1.32.0 has (read in its source, tag v1.32.0, commit fab30a46):
@@ -40,13 +41,16 @@ namespace Pantheon
     public static class Cutout
     {
         public const string Version = "1.32.0";
-        public const int Side = 320;
+        public const int Side = 1024;
         public static int Threads = 2;
-        public static int TimeoutMs = 20000;
+        public static int TimeoutMs = 90000;
         // (2026-12-19) The model's thread runs at the helper's own priority. BelowNormal let any busy thread of the
         // helper's (its readers, the game data, EE.log) starve it: in the suite, at Idle, a cut-out of half a second
         // took over 20 s. It still is polite to the game: two threads at most, and the helper itself runs as any app.
         public static ThreadPriority Priority = ThreadPriority.Normal;
+        // (2026-12-25) One picture takes about 2 GB for some 5 seconds (measured on Linux; 10 to 12 seconds and 1.2 GB on a Windows PC). With less than this free the
+        // cut-out is not started: a game that has to swap costs more than a background that stays.
+        public static long NeedFreeBytes = 2500L * 1024 * 1024;
         public static bool Lean = true;   // no memory pattern, no CPU arena: far less memory held for one picture at a time
 
         // For the checks: what Load did.
@@ -202,33 +206,31 @@ namespace Pantheon
             }
         }
 
-        // The model's mask for a picture: Side x Side values in 0..1 (min-max scaled, as rembg does).
         // The model's input for a picture already made Side x Side: read on the caller's thread, so the bitmap can be
-        // let go whatever the model's thread does after.
-        static float[] Prepare(Bitmap small)
+        // let go whatever the model's thread does after. lift: with its shadows lifted (each
+        // colour's square root), see Run.
+        static float[] Prepare(Bitmap small, bool lift)
         {
             int n = Side * Side;
             float[] input = new float[3 * n];
             BitmapData d = small.LockBits(new Rectangle(0, 0, Side, Side), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             byte[] px = new byte[d.Stride * Side];
             try { Marshal.Copy(d.Scan0, px, 0, px.Length); } finally { small.UnlockBits(d); }
-            int stride = d.Stride, max = 1;
-            for (int y = 0; y < Side; y++) for (int x = 0; x < Side; x++)
-            {
-                int o = y * stride + x * 4;
-                max = Math.Max(max, Math.Max(px[o], Math.Max(px[o + 1], px[o + 2])));
-            }
+            int stride = d.Stride;
+            float[] level = new float[256];
+            for (int v = 0; v < 256; v++) level[v] = (float)(lift ? Math.Sqrt(v / 255.0) : v / 255.0);
             float[] mean = { 0.485f, 0.456f, 0.406f }, std = { 0.229f, 0.224f, 0.225f };
             for (int y = 0; y < Side; y++) for (int x = 0; x < Side; x++)
             {
                 int o = y * stride + x * 4, i = y * Side + x;
-                input[i] = (px[o + 2] / (float)max - mean[0]) / std[0];          // R (the bitmap is BGRA)
-                input[n + i] = (px[o + 1] / (float)max - mean[1]) / std[1];      // G
-                input[2 * n + i] = (px[o] / (float)max - mean[2]) / std[2];      // B
+                input[i] = (level[px[o + 2]] - mean[0]) / std[0];          // R (the bitmap is BGRA)
+                input[n + i] = (level[px[o + 1]] - mean[1]) / std[1];      // G
+                input[2 * n + i] = (level[px[o]] - mean[2]) / std[2];      // B
             }
             return input;
         }
 
+        // The model's mask for a picture: Side x Side values in 0..1 (the model gives each pixel's score before the sigmoid).
         static float[] Mask(float[] input)
         {
             int n = Side * Side;
@@ -250,10 +252,7 @@ namespace Pantheon
                 Check(Fn<DataFn>(I_GetTensorMutableData)(outputs[0], out data), "GetTensorMutableData");
                 float[] mask = new float[n];
                 Marshal.Copy(data, mask, 0, n);
-                float lo = float.MaxValue, hi = float.MinValue;
-                foreach (float v in mask) { if (v < lo) lo = v; if (v > hi) hi = v; }
-                float span = hi - lo > 1e-6f ? hi - lo : 1f;
-                for (int i = 0; i < n; i++) mask[i] = (mask[i] - lo) / span;
+                for (int i = 0; i < n; i++) mask[i] = (float)(1 / (1 + Math.Exp(-mask[i])));
                 return mask;
             }
             finally
@@ -289,16 +288,69 @@ namespace Pantheon
             return kept == 0 ? 0 : best / (double)kept;
         }
 
+        // Takes specks out of the mask: pieces under 0.5% of the figure that lie further than Near points from its biggest piece
+        // (a lamp's spot on the wall). Anything larger stays, also when it hangs loose: it can be a hand whose arm was missed, and
+        // the player should see that. A piece here is what hangs together with mask values over 0.1.
+        public const int Near = 12;
+        public static void DropSpecks(float[] mask, int side)
+        {
+            int n = side * side, pieces = 0, main = 0;
+            int[] piece = new int[n];
+            List<int> sizes = new List<int>(); sizes.Add(0);   // by piece: its points over 0.5
+            Stack<int> todo = new Stack<int>();
+            for (int s = 0; s < n; s++)
+            {
+                if (piece[s] != 0 || mask[s] <= 0.1f) continue;
+                int size = 0; pieces++; todo.Push(s); piece[s] = pieces;
+                while (todo.Count > 0)
+                {
+                    int p = todo.Pop(), x = p % side, y = p / side;
+                    if (mask[p] > 0.5f) size++;
+                    if (x > 0 && piece[p - 1] == 0 && mask[p - 1] > 0.1f) { piece[p - 1] = pieces; todo.Push(p - 1); }
+                    if (x < side - 1 && piece[p + 1] == 0 && mask[p + 1] > 0.1f) { piece[p + 1] = pieces; todo.Push(p + 1); }
+                    if (y > 0 && piece[p - side] == 0 && mask[p - side] > 0.1f) { piece[p - side] = pieces; todo.Push(p - side); }
+                    if (y < side - 1 && piece[p + side] == 0 && mask[p + side] > 0.1f) { piece[p + side] = pieces; todo.Push(p + side); }
+                }
+                sizes.Add(size); if (main == 0 || size > sizes[main]) main = pieces;
+            }
+            if (pieces < 2) return;
+            long all = 0; foreach (int size in sizes) all += size;
+            bool[] keep = new bool[pieces + 1];
+            for (int i = 1; i <= pieces; i++) keep[i] = i == main || sizes[i] >= 0.005 * all;
+            // Out from the main piece, Near steps: what is met on the way is close by.
+            bool[] met = new bool[n];
+            List<int> edge = new List<int>();
+            for (int s = 0; s < n; s++) if (piece[s] == main) { met[s] = true; edge.Add(s); }
+            for (int step = 0; step < Near; step++)
+            {
+                List<int> next = new List<int>();
+                foreach (int p in edge)
+                {
+                    int x = p % side, y = p / side;
+                    if (x > 0 && !met[p - 1]) { met[p - 1] = true; next.Add(p - 1); }
+                    if (x < side - 1 && !met[p + 1]) { met[p + 1] = true; next.Add(p + 1); }
+                    if (y > 0 && !met[p - side]) { met[p - side] = true; next.Add(p - side); }
+                    if (y < side - 1 && !met[p + side]) { met[p + side] = true; next.Add(p + side); }
+                }
+                foreach (int p in next) keep[piece[p]] = true;   // (0, between the pieces, says nothing)
+                edge = next;
+            }
+            for (int s = 0; s < n; s++) if (piece[s] == 0 ? !met[s] : !keep[piece[s]]) mask[s] = 0;
+        }
+
         // Cuts the background out of a picture. Never throws: a picture it can't cut gives Ok = false and a Reason,
-        // and the caller keeps the plain picture. The model runs on its own thread at below-normal priority.
+        // and the caller keeps the plain picture. The model runs on its own thread.
         public static CutoutResult Run(Bitmap source)
         {
             CutoutResult r = new CutoutResult();
             if (source == null || source.Width < 16 || source.Height < 16 || source.Width > 8192 || source.Height > 8192)
             { r.Reason = "the picture is too small or too big"; return r; }
             if (api == IntPtr.Zero) { r.Reason = "the cut-out isn't loaded" + (Problem.Length > 0 ? " (" + Problem + ")" : ""); return r; }
+            long free = FreeMemory();
+            if (free >= 0 && free < NeedFreeBytes && session == IntPtr.Zero)
+            { r.Reason = "the PC has too little free memory for it now (" + (free / 1048576) + " MB; it needs " + (NeedFreeBytes / 1048576) + " MB)"; return r; }
             float[] mask = null; Exception failed = null;
-            float[] input;
+            float[] input, lifted;
             using (Bitmap small = new Bitmap(Side, Side, PixelFormat.Format32bppArgb))
             {
                 using (Graphics g = Graphics.FromImage(small))
@@ -307,7 +359,7 @@ namespace Pantheon
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     g.DrawImage(source, new Rectangle(0, 0, Side, Side));
                 }
-                input = Prepare(small);
+                input = Prepare(small, false); lifted = Prepare(small, true);
             }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             // 0 waiting for another cut-out, 1 opening the model, 2 running it, 3 done; and when each step ended.
@@ -321,7 +373,12 @@ namespace Pantheon
                         at[0] = watch.Elapsed.TotalMilliseconds; Volatile.Write(ref phase[0], 1);
                         OpenSession();
                         at[1] = watch.Elapsed.TotalMilliseconds; Volatile.Write(ref phase[0], 2);
-                        mask = Mask(input);
+                        // (2026-12-25) Two looks, and what either finds is the figure's. The owner saw that an arm in deep black
+                        // shadow was missing: with the shadows lifted the model finds it, but then it can lose an edge that it
+                        // finds in the picture as it is (the gun in the other hand). Only the mask comes from the lifted look.
+                        float[] seen = Mask(input), more = Mask(lifted);
+                        for (int i = 0; i < seen.Length; i++) if (more[i] > seen[i]) seen[i] = more[i];
+                        mask = seen;
                         at[2] = watch.Elapsed.TotalMilliseconds; Volatile.Write(ref phase[0], 3);
                     }
                 }
@@ -344,22 +401,58 @@ namespace Pantheon
             foreach (float v in mask) if (v > 0.5f) kept++;
             r.Coverage = kept / (double)mask.Length;
             r.MainBlob = MainPiece(mask, Side);
-            if (r.Coverage < 0.05) { r.Reason = "the cut-out kept almost nothing"; return r; }
-            if (r.Coverage > 0.80) { r.Reason = "the cut-out kept almost everything"; return r; }
-            // (2026-12-20, real Arsenal pictures) 0.6 let a ghost of a half-seen frame through (0.87); every good cut-out
-            // of a frame on the stand, with the crop by height, had 0.95 or more.
-            if (r.MainBlob < 0.9) { r.Reason = "the cut-out kept several separate pieces"; return r; }
+            if (r.Coverage < 0.02) { r.Reason = "the cut-out kept almost nothing"; return r; }
+            if (r.Coverage > 0.85) { r.Reason = "the cut-out kept almost everything"; return r; }
+            // (2026-12-25) Six real Arsenal pictures had 0.97 or more in one piece; a hand reaching out from behind the frame
+            // is a piece of its own. Many pieces mean the model did not find one figure.
+            if (r.MainBlob < 0.8) { r.Reason = "the cut-out kept several separate pieces"; return r; }
+            DropSpecks(mask, Side);
             r.Picture = Apply(source, mask);
             r.Ok = true;
             return r;
         }
 
-        // The picture at its own size with the mask (scaled up, bilinear) as its transparency.
+        // The part of a w x h picture the kept one shows: the whole figure (every mask value over 0.1) with a margin of 3% of its
+        // longer side, the character's body in the middle from left to right. (2026-12-25, the owner: "the fashion screenshot
+        // image should have the character centered in the image when pulled out") The middle is the column with half of the
+        // figure's area on each side of it: a spear, a bow or a hand reaching out on one side hardly moves it, as the middle of
+        // the outline would. A long thing on its side (a rifle, over 1.5 times as wide as high) has no body: its outline is
+        // centred. The result can reach past the picture's left or right edge; that part stays empty.
+        public static Rectangle Figure(float[] mask, int side, int w, int h)
+        {
+            int x0 = side, y0 = side, x1 = -1, y1 = -1;
+            int[] column = new int[side];
+            long area = 0;
+            for (int y = 0; y < side; y++) for (int x = 0; x < side; x++)
+            {
+                float v = mask[y * side + x];
+                if (v <= 0.1f) continue;
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+                if (v > 0.5f) { column[x]++; area++; }
+            }
+            if (x1 < 0) return new Rectangle(0, 0, w, h);
+            double l = x0 * (double)w / side, r = (x1 + 1) * (double)w / side, t = y0 * (double)h / side, b = (y1 + 1) * (double)h / side;
+            double m = 0.03 * Math.Max(r - l, b - t), middle = (l + r) / 2;
+            if (area > 0 && r - l <= 1.5 * (b - t))
+            {
+                long sum = 0; int x = 0;
+                while (2 * (sum + column[x]) < area) sum += column[x++];
+                middle = (x + 0.5) * w / side;
+            }
+            double half = Math.Max(middle - l, r - middle) + m;
+            int left = (int)Math.Floor(middle - half), right = (int)Math.Ceiling(middle + half);
+            int top = (int)Math.Max(0, Math.Floor(t - m)), bottom = (int)Math.Min(h, Math.Ceiling(b + m));
+            return new Rectangle(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        }
+
+        // The picture's figure at its own size (Figure), with the mask (bilinear) as its transparency.
         static Bitmap Apply(Bitmap source, float[] mask)
         {
-            int w = source.Width, h = source.Height;
+            Rectangle at = Figure(mask, Side, source.Width, source.Height);
+            int w = at.Width, h = at.Height;
             Bitmap result = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-            using (Graphics g = Graphics.FromImage(result)) g.DrawImage(source, new Rectangle(0, 0, w, h));
+            Rectangle inside = Rectangle.Intersect(at, new Rectangle(0, 0, source.Width, source.Height));   // what lies past the picture stays transparent
+            using (Graphics g = Graphics.FromImage(result)) g.DrawImage(source, new Rectangle(inside.X - at.X, inside.Y - at.Y, inside.Width, inside.Height), inside, GraphicsUnit.Pixel);
             BitmapData d = result.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
             try
             {
@@ -367,11 +460,11 @@ namespace Pantheon
                 Marshal.Copy(d.Scan0, px, 0, px.Length);
                 for (int y = 0; y < h; y++)
                 {
-                    double fy = Math.Max(0, Math.Min(Side - 1.0, (y + 0.5) * Side / h - 0.5));
+                    double fy = Math.Max(0, Math.Min(Side - 1.0, (at.Y + y + 0.5) * Side / source.Height - 0.5));
                     int y0 = (int)fy, y1 = Math.Min(Side - 1, y0 + 1); double ty = fy - y0;
                     for (int x = 0; x < w; x++)
                     {
-                        double fx = Math.Max(0, Math.Min(Side - 1.0, (x + 0.5) * Side / w - 0.5));
+                        double fx = Math.Max(0, Math.Min(Side - 1.0, (at.X + x + 0.5) * Side / source.Width - 0.5));
                         int x0 = (int)fx, x1 = Math.Min(Side - 1, x0 + 1); double tx = fx - x0;
                         double v = (mask[y0 * Side + x0] * (1 - tx) + mask[y0 * Side + x1] * tx) * (1 - ty)
                                  + (mask[y1 * Side + x0] * (1 - tx) + mask[y1 * Side + x1] * tx) * ty;
@@ -383,6 +476,64 @@ namespace Pantheon
             }
             finally { result.UnlockBits(d); }
             return result;
+        }
+
+        // ---- a cut-out in the background (2026-12-25) ----
+        // The model takes seconds, and the helper answers every page and watches the game on one thread: it starts the
+        // cut-out, answers at once, and looks at Done when the page asks again.
+        static int running;
+        public static bool Busy { get { return Volatile.Read(ref running) > 0; } }
+        static long lastEnd;   // when the last one ended (Unix ms): the model is let go some time after it
+        public static long LastEndMs { get { return Interlocked.Read(ref lastEnd); } }
+
+        public class Job
+        {
+            readonly object sync = new object();
+            CutoutResult result; bool dropped;
+            public bool Done { get { lock (sync) return result != null; } }
+            public CutoutResult Result { get { lock (sync) return result; } }
+            internal void Finish(CutoutResult r)
+            {
+                lock (sync) { result = r; if (dropped && r.Picture != null) { r.Picture.Dispose(); r.Picture = null; } }
+            }
+            // Nobody wants it any more: its picture is let go now, or as soon as it is made.
+            public void Drop() { lock (sync) { dropped = true; if (result != null && result.Picture != null) { result.Picture.Dispose(); result.Picture = null; } } }
+        }
+
+        // Starts a cut-out of a copy of the picture (the caller keeps its own) and returns at once.
+        public static Job Start(Bitmap source)
+        {
+            Job job = new Job();
+            Bitmap own = new Bitmap(source);
+            Interlocked.Increment(ref running);
+            Thread t = new Thread(() =>
+            {
+                CutoutResult r;
+                try { r = Run(own); }
+                catch (Exception e) { r = new CutoutResult(); r.Reason = "the cut-out failed: " + e.Message; }
+                finally
+                {
+                    own.Dispose();
+                    Interlocked.Exchange(ref lastEnd, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds);
+                    Interlocked.Decrement(ref running);
+                }
+                job.Finish(r);
+            });
+            t.IsBackground = true;
+            t.Start();
+            return job;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MEMORYSTATUSEX { public uint length, load; public ulong totalPhys, availPhys, totalPage, availPage, totalVirtual, availVirtual, availExtended; }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+        // The PC's free memory in bytes; -1 when Windows doesn't say.
+        public static long FreeMemory()
+        {
+            MEMORYSTATUSEX m = new MEMORYSTATUSEX();
+            m.length = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            return GlobalMemoryStatusEx(ref m) ? (long)Math.Min(m.availPhys, (ulong)long.MaxValue) : -1;
         }
 
         // ---- for the checks ----

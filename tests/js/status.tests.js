@@ -132,6 +132,15 @@
       near(fast.dealt.Blast, 6000, 1e-9) && none.dealt.Blast === 0 &&
       short.dealt.Blast > 30 * 4.8 && /10-stack/.test(slow.notModelled.join(' ')) && !/Blast and Radiation/.test(slow.notModelled.join(' '));
   });
+  // (2026-12-26) What Tau on the enemy gives, with the wiki's own examples.
+  T('status: the bench line for Tau: 210% is 315% at 5 stacks and 420% at 10, 108% is 151.2% at 4; shown at 10 for a weapon that deals Tau, at the stacks set for any, not otherwise; the fight counts the stacks set', () => {
+    const row = { key: 'statusChance', value: 210, full: 300 }, tau = [{ types: [{ type: 'Tau', value: 27, full: 27 }] }], heat = [{ types: [{ type: 'Heat', value: 27, full: 27 }] }];
+    const own = S.tauRow(row, tau, 0), set = S.tauRow(row, heat, 5), one = S.tauRow(row, tau, 1);
+    const big = { faction: 'Grineer', health: 1e9, shield: 0, armor: 0 }, go = o => S.simulate([weapon({ Impact: 100 }, 0.3)], big, plain, tm, Object.assign({ seconds: 10 }, o)).procsPerSecond.Impact;
+    return near(S.tauStatusChance(108, 4), 151.2, 1e-9) && near(S.tauStatusChance(210, 25), 420, 1e-9) && own.stacks === 10 && near(own.value, 420, 1e-9) && near(own.full, 600, 1e-9) &&
+      near(set.value, 315, 1e-9) && set.label === 'Against Tau \u00d75' && one.stacks === 1 && S.tauRow(row, heat, 0) === null && S.tauRow({ key: 'critChance', value: 50 }, tau, 0) === null &&
+      near(go({ tauStacks: 10 }) / go({}), 2, 1e-6) && near(go({ tauStacks: 0 }), go({}), 1e-12);
+  });
   // (s57) Tau, Void and Magnetic's forced Electricity at shield break, from the wiki's pages (read 2026-12-03).
   T('status: Tau stacks raise later status chance by 10% of it each (10 stacks double it); Void deals nothing; Magnetic on breaking shields gives a forced Electricity of 3% of the shields per stack over 6 s', () => {
     const big = { faction: 'Grineer', health: 1e9, shield: 0, armor: 0 };

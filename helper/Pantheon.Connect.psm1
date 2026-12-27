@@ -27,6 +27,7 @@
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # Get-PantheonNowMsA, New-PantheonSerializer
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Profile.psm1') -Force   # Test-PantheonAccountId, platforms
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.BrowserFiles.psm1')   # Get-PantheonBrowserCacheFlag
 
 $script:ConnectUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:ConnectUrl = 'https://www.warframe.com/user'
@@ -73,9 +74,9 @@ function Select-PantheonBrowserByName {
 # (2026-12-21) Flags every browser Pantheon starts on a profile of its own carries: a new profile otherwise fetches the
 # browser's default and pre-installed extensions (Docs Offline, Drive, the PC's Acrobat or anti-virus add-ons) and left
 # their downloads in %TEMP% as Cr24 .tmp files when the browser was closed (22 GB found on one PC, mostly test runs).
-# Pantheon's browsers need none of them.
+# Pantheon's browsers need none of them. (2026-12-25) And each keeps its own page cache small.
 function Get-PantheonBrowserQuietFlags {
-    return @('--disable-extensions', '--disable-default-apps', '--disable-component-update', '--disable-component-extensions-with-background-pages')
+    return @('--disable-extensions', '--disable-default-apps', '--disable-component-update', '--disable-component-extensions-with-background-pages', (Get-PantheonBrowserCacheFlag))
 }
 
 function Find-PantheonBrowser {

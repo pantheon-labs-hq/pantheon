@@ -22,7 +22,7 @@ function todayTimeline(items, now) {
   const svg = mk('svg', { class: 'today-line', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', role: 'img',
     'aria-label': 'The next 24 hours: ' + (items.length ? items.map(i => i.name + ' ' + kairosIn(i.to, now)).join(', ') : 'no resets') });
   svg.append(mk('line', { class: 'today-line-rail', x1: '12', x2: String(W - 12), y1: '35', y2: '35' }));
-  svg.append(mk('circle', { class: 'today-line-now', cx: '12', cy: '35', r: '5' }), mk('text', { class: 'today-line-end', x: String(W - 12), y: '62', 'text-anchor': 'end' }, '24 h'));
+  svg.append(mk('circle', { class: 'today-line-now', cx: '12', cy: '35', r: '5' }), mk('text', { class: 'today-line-end', x: String(W - 12), y: items.some((it, i) => i % 2 && x(it.to) > W - 160) ? '18' : '62', 'text-anchor': 'end' }, '24 h'));
   items.forEach((it, i) => {
     const cx = x(it.to);
     svg.append(mk('circle', { class: 'today-line-dot' + (i === 0 ? ' today-line-next' : ''), cx: cx.toFixed(1), cy: '35', r: i === 0 ? '7' : '5' }, null));
@@ -243,10 +243,10 @@ const TODAY_WIDGETS = {
   'last-mission': d => {
     const last = accountMissions && accountMissions[0];
     if (!last) return null;
-    let place = '', kind = '';
-    try { place = missionPlace(last) || ''; kind = missionTypeLabel(last.missionType) || ''; } catch (e) { /* the game data is not loaded yet */ }
+    let place = '', kind = '', best = '';
+    try { best = typeof missionBestsText === 'function' ? missionBestsText(last) : ''; place = missionPlace(last) || ''; kind = missionTypeLabel(last.missionType) || ''; } catch (e) { /* the game data is not loaded yet */ }
     d.facts.lastMission = { kind, outcome: last.outcome || 'not finished' };
-    return todayTile('lachesis', 'Last mission', place || kind || 'A mission', [place ? kind : '', last.outcome || 'not finished', last.endedAt ? formatLocal(last.endedAt) : ''].filter(Boolean).join(' · '));
+    return todayTile('lachesis', 'Last mission', place || kind || 'A mission', [place ? kind : '', last.outcome || 'not finished', last.endedAt ? formatLocal(last.endedAt) : '', best].filter(Boolean).join(' · '));
   },
   // The goals closest to done: fewest things left first.
   'closest-goals': d => {

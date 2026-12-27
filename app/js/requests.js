@@ -101,6 +101,7 @@ socialBlock = async function (id) {
   await requestsBlockLocal(id);
   if (social.me.requests) { social.me = Object.assign({}, social.me, { requests: PantheonRequests.dropOut(PantheonRequests.dropIn(social.me.requests, id), id) }); await socialSaveMe(); }
   try { await requestsRefuseSync(); } catch (e) { }
+  try { if (typeof relayAccessSync === 'function') await relayAccessSync(); } catch (e) { /* the next mail check */ }
 };
 socialUnblock = async function (id) {
   await requestsUnblockLocal(id);
@@ -124,12 +125,15 @@ async function requestsSaveLists(r) { social.me = Object.assign({}, social.me, {
 const requestsCount = () => (social.state === 'ready' && social.me ? requestsLists().in.length + requestsLists().out.length : 0);
 const requestsTried = new Set();   // envelopes from strangers that are not requests: not opened again this run
 // A sealed envelope of one kind to someone's card.
-async function requestsSeal(kind, data, card, exp) {
+async function requestsSeal(kind, data, card, exp, compress) {
   const X = PantheonSocialCrypto, ring = social.ring, now = Date.now();
   const box = ring.boxes.find(b => !b.until) || ring.boxes[ring.boxes.length - 1];
-  const p = await X.packContent(kind, data);
+  const p = await X.packContent(kind, data, { compress: !!compress });
   return X.seal({ padded: p.padded, z: p.z, from: social.vault.dl.id, myBox: box, toBox: card.box, t: now, exp: exp || 0 });
 }
+// My profile picture, for a request and its answer (faces.js, loaded later).
+const requestsGlyph = () => (typeof faceForRequest === 'function' ? faceForRequest() : '');
+const requestsFace = (id, name) => (typeof playerFace === 'function' ? playerFace(id, name) : null);
 // Sends a friend request to a card found by friend code. The rules first. quiet: a friend just added by link or QR
 // (codes compared in person) is told too, so they can accept; not kept in "Sent by you".
 // prove (piece 5): the request carries a whispered-name check (its commitment; the code stays here to be whispered).
@@ -143,7 +147,7 @@ async function requestsSend(card, note, quiet, prove) {
   const step = R.addOut(requestsLists(), card, now, '');
   if (step.status !== 'asked' && !quiet) return step;
   const check = prove ? await R.whisperNew() : null;
-  const env = await requestsSeal('req', R.reqData(social.me.card, note, check), card, now + R.REQ_MS);
+  const env = await requestsSeal('req', R.reqData(social.me.card, note, check, requestsGlyph()), card, now + R.REQ_MS);
   if (!relay.session) await relayOpenSession();
   const r = await relayCall('POST', '/v1/send', { envs: [{ env, req: true }] });
   // (Fault pass) The relay's request limit (what: 'req'); another 429 (a busy relay) says so in relayError's words.
@@ -176,7 +180,8 @@ async function requestsAccept(id) {
   await socialAddFriend(item.card, 'request');
   // (Piece 5) A name checked on the request stays with the friend; a check not done yet can still be done on their row.
   if (item.nameCheck || (item.check && !item.check.closed)) await requestsPatchContact(id, item.nameCheck ? { nameCheck: item.nameCheck } : { whisperIn: item.check });
-  const env = await requestsSeal('req.ok', { card: social.me.card }, item.card, Date.now() + R.REQ_MS);
+  if (item.glyph) await requestsPatchContact(id, { glyph: item.glyph });
+  const env = await requestsSeal('req.ok', Object.assign({ card: social.me.card }, requestsGlyph() ? { glyph: requestsGlyph() } : {}), item.card, Date.now() + R.REQ_MS);
   await socialPost('/api/social/out', [env]);
   await requestsSaveLists(R.dropIn(requestsLists(), id));
   requestsShareSoon();
@@ -219,10 +224,16 @@ async function requestsRead() {
   for (const x of r.in.concat(r.out)) folderOf[x.id] = await socialSenderFolder(x.id);
   const drop = [];
   let changed = false;
+  // In the order they were made, oldest first (the store lists the newest first): a request withdrawn and made again
+  // before I looked is there, and one only withdrawn is not.
+  const mail = [];
   for (const m of store) {
     if (skip.has(m.sender) || requestsTried.has(m.id)) continue;
-    let json;
-    try { json = await api('/api/social/envelope?id=' + m.id); } catch (e) { continue; }
+    try { mail.push({ m, json: await api('/api/social/envelope?id=' + m.id) }); } catch (e) { /* the next read */ }
+  }
+  mail.sort((a, b) => (Number(a.json.t) || 0) - (Number(b.json.t) || 0));
+  for (const { m, json } of mail) {
+    if (skip.has(m.sender)) continue;   // became a friend by an answer in this read
     if (json.cls !== 'seal') { requestsTried.add(m.id); continue; }
     const asked = r.out.find(x => folderOf[x.id] === m.sender), asker = r.in.find(x => folderOf[x.id] === m.sender);
     const known = asked || asker;
@@ -234,12 +245,20 @@ async function requestsRead() {
         const c = card && card.id === asked.id ? await socialCheckCard(card) : { ok: false };
         try {
           await socialAddFriend(c.ok ? card : asked.card, 'request'); out.accepted.push(asked.name || 'A player');
+          if (o.data.glyph) await requestsPatchContact(asked.id, { glyph: o.data.glyph });
           if (asked.whisper) await requestsPatchContact(asked.id, { whisperOut: asked.whisper });   // (piece 5)
         } catch (e) { }
         r = R.dropOut(r, asked.id); changed = true; drop.push(m.id); skip.add(m.sender);
         continue;
       }
-      if (o.ok && asker && o.kind === 'req.cancel') { r = R.dropIn(r, asker.id); changed = true; drop.push(m.id); out.cancelled++; continue; }
+      if (o.ok && asker && o.kind === 'req.cancel') {
+        drop.push(m.id);
+        if (o.t >= asker.t) {   // not an older one, late: they asked again since
+          r = R.dropIn(r, asker.id); changed = true; out.cancelled++;
+          const at = out.asked.indexOf(asker.name || 'Someone'); if (at >= 0) out.asked.splice(at, 1);   // asked and withdrawn in one read: not announced
+        }
+        continue;
+      }
       // (Piece 5) A new whispered check on a request to me, and the answer to mine.
       if (o.ok && asker && o.kind === 'name.check') { r.in = r.in.map(x => (x.id === asker.id ? Object.assign(x, { check: { id: o.data.id, commit: o.data.commit, tries: 0 } }) : x)); changed = true; drop.push(m.id); continue; }
       if (o.ok && asked && o.kind === 'name.checked') {
@@ -247,14 +266,18 @@ async function requestsRead() {
         changed = true; drop.push(m.id); continue;
       }
     }
+    // (Security review, 2026-12-25) From the relay, but not passed on as a request: a changed Pantheon could leave the mark
+    // off to get past the relay's daily limit and "Nobody". Not opened (it may be a new friend's mail, a step early).
+    if (m.mark === 'mail') { requestsTried.add(m.id); continue; }
     const q = await R.openRequest(json, social.ring, now);
     if (!q.ok) { requestsTried.add(m.id); continue; }
     const contact = PantheonContacts.find(social.contacts, q.from);
     if (contact && contact.state === 'blocked') { drop.push(m.id); continue; }
+    if (m.mark === 'filtered') q.filtered = true;   // the moderators limited this key: listed apart, not announced
     if (m.rh) q.rh = m.rh;   // (moderation) the relay's hash of the envelope (helper store), so a report can name it
     const a = R.addIn(r, q, now);
     r = a.r; drop.push(m.id);
-    if (a.status === 'new' || a.status === 'again') { changed = true; folderOf[q.from] = m.sender; out.asked.push(q.card.name || 'Someone'); }
+    if (a.status === 'new' || a.status === 'again') { changed = true; folderOf[q.from] = m.sender; if (!q.filtered) out.asked.push(q.card.name || 'Someone'); }
   }
   if (changed) await requestsSaveLists(r);
   if (drop.length) { try { await socialPost('/api/social/drop', { ids: [...new Set(drop)] }); } catch (e) { } }
@@ -383,21 +406,23 @@ async function requestsAskWindow(card, status) {
 function requestsSection(status) {
   const r = requestsLists();
   const act = (fn, done) => async () => { try { const m = await fn(); friendView.message = typeof done === 'function' ? done(m) : done; } catch (e) { friendView.message = socialErr(e); } socialRedraw(); };
-  const when = t => formatFriendDate(t);
-  return el('div', {},
-    el('section', { class: 'section' }, el('h2', {}, 'Friend requests (' + r.in.length + ')'),
-      r.in.length ? el('ul', { class: 'plain friends-list' }, ...r.in.map(x => el('li', { class: 'friend-row' },
-        el('b', { class: 'no-names' }, x.name || 'Someone'), el('span', { class: 'dim no-names' }, el('span', { 'data-code-of': x.id }, '…'), ' · ' + when(x.at)),
+  const when = t => formatFriendDate(t), shown = r.in.filter(x => !x.filtered), filtered = r.in.filter(x => x.filtered);
+  const list = items => el('ul', { class: 'plain friends-list' }, ...items.map(x => el('li', { class: 'friend-row' },
+        requestsFace(x.id, x.name), el('b', { class: 'no-names' }, x.name || 'Someone'), el('span', { class: 'dim no-names' }, el('span', { 'data-code-of': x.id }, '…'), ' · ' + when(x.at)),
         x.note ? el('span', { class: 'no-names' }, '\u201c' + x.note + '\u201d') : null,
         ...requestsWhisperParts(x.id, x.name, null, x.check, x, false),   // (piece 5)
         el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: act(() => requestsAccept(x.id), m => (m.name || 'They') + ' is your friend now.') }, 'Accept'),
         el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: act(() => requestsDecline(x.id), 'Declined. Nothing was sent to them.') }, 'Decline'),
         typeof reportButton === 'function' ? reportButton({ id: x.id, name: x.name, what: 'request', text: x.note, hash: x.rh }) : null,   // (2026-12-20) relay-account.js
-        el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: async () => { if (await gameConfirm('Block this key? Its requests and mail are refused from now on, also on the relay. They are not told.', 'BLOCK')) await act(() => requestsBlockRequest(x.id), 'Blocked.')(); } }, 'Block'))))
-        : el('p', { class: 'dim' }, 'No friend requests. Players who have your friend code can ask; check their code with them before you accept.')),
+        el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: async () => { if (await gameConfirm('Block this key? Its requests and mail are refused from now on, also on the relay. They are not told.', 'BLOCK')) await act(() => requestsBlockRequest(x.id), 'Blocked.')(); } }, 'Block'))));
+  return el('div', {},
+    el('section', { class: 'section' }, el('h2', {}, 'Friend requests (' + shown.length + ')'),
+      shown.length ? list(shown)
+        : el('p', { class: 'dim' }, 'No friend requests. Players who have your friend code can ask; check their code with them before you accept.'),
+      filtered.length ? plainDetails('requests-filtered', 'Filtered (' + filtered.length + ')', el('p', { class: 'dim' }, 'From players the relay\'s moderators have limited for breaking the rules.'), list(filtered)) : null),
     r.out.length ? el('section', { class: 'section' }, el('h2', {}, 'Sent by you (' + r.out.length + ')'),
       el('ul', { class: 'plain friends-list' }, ...r.out.map(x => el('li', { class: 'friend-row' },
-        el('b', { class: 'no-names' }, x.name || 'A player'), el('span', { class: 'dim no-names' }, el('span', { 'data-code-of': x.id }, '…'), ' · asked ' + when(x.at) + ', waiting'),
+        requestsFace(x.id, x.name), el('b', { class: 'no-names' }, x.name || 'A player'), el('span', { class: 'dim no-names' }, el('span', { 'data-code-of': x.id }, '…'), ' · asked ' + when(x.at) + ', waiting'),
         ...requestsWhisperParts(x.id, x.name, x.whisper, null, null, true),   // (piece 5)
         el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: act(() => requestsCancel(x.id), 'Request cancelled.') }, 'Cancel'))))) : null,
     status || null);

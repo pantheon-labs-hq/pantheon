@@ -12,15 +12,23 @@
 # PANTHEON_PICTURE_BASE = 'off' keeps what is cached and fetches nothing.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
 
 $script:PicUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:PicMaxBytes = 4MB
 $script:PicListMaxBytes = 32MB
+# (2026-12-25) The kept pictures had no limit (204 MB on one PC). Past 250 MB those not shown for longest go, down to 200 MB;
+# one shown again is fetched again. Looked at once a run, when a new picture is kept, on a thread of its own.
+$script:PicKeepBytes = 250MB
+$script:PicKeepToBytes = 200MB
+$script:PicTrimmed = $false
 $script:PicRetryMs = 600000
-$script:PicList = @{ build = $null; map = $null; triedAt = 0 }
+$script:PicList = [hashtable]::Synchronized(@{ build = $null; map = $null; triedAt = 0; asked = $null })
 $script:PicFailed = @{}
 # (2026-12-18, the owner: "a full performance, speed, efficiency, and stability pass") A picture source that does not
-# answer is left alone for a while. Pictures are fetched on the helper's own thread when the page asks for one, and
+# answer is left alone for a while. Pictures were fetched on the helper's own thread when the page asked for one (since
+# 2026-12-26 on a thread of their own, Pantheon.OutsideReads.psm1), and
 # each fetch waits up to 20 s. With DE's picture host not answering, every new picture held the helper for that whole
 # wait, one after another: three pictures took 60 s, with no other answer to the page meanwhile.
 # These mark the source (its scheme and host) as not answering for ten minutes:
@@ -164,8 +172,7 @@ function Update-PantheonPictureList {
     if (-not (Test-Path -LiteralPath $ps.Root)) { New-Item -ItemType Directory -Path $ps.Root -Force | Out-Null }
     $listPath = Join-Path $ps.Root 'list.tsv'
     [System.IO.File]::WriteAllText($listPath + '.part', $lines.ToString(), $script:PicUtf8)
-    if (Test-Path -LiteralPath $listPath) { Remove-Item -LiteralPath $listPath -Force }
-    Move-Item -LiteralPath ($listPath + '.part') -Destination $listPath
+    Move-PantheonFileOver -From ($listPath + '.part') -To $listPath
     $info = [ordered]@{ build = $Build; name = $name; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); entries = $count }
     [System.IO.File]::WriteAllText((Join-Path $ps.Root 'list.json'), ($info | ConvertTo-Json -Compress), $script:PicUtf8)
     return $count
@@ -176,6 +183,9 @@ function Get-PantheonPictureList {
     # $null when there is no list and it cannot be fetched (tried again after ten minutes).
     param($Settings, [string]$Build)
     if ($script:PicList.map -and $script:PicList.build -eq $Build) { return $script:PicList.map }
+    # (2026-12-26) An older build's list stands in for ten minutes after a failed try: it is not read from the disk again
+    # for every picture meanwhile.
+    if ($script:PicList.map -and $script:PicList.asked -eq $Build -and ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $script:PicList.triedAt) -le $script:PicRetryMs) { return $script:PicList.map }
     $ps = Get-PantheonPictureSettings -Settings $Settings
     $listPath = Join-Path $ps.Root 'list.tsv'
     $infoPath = Join-Path $ps.Root 'list.json'
@@ -186,7 +196,7 @@ function Get-PantheonPictureList {
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ((-not $info -or [string]$info.build -ne $Build) -and $ps.PictureSource -and ($now - $script:PicList.triedAt) -gt $script:PicRetryMs) {
         $script:PicList.triedAt = $now
-        try { [void](Update-PantheonPictureList -Settings $Settings -Build $Build) } catch { }
+        try { [void](Update-PantheonPictureList -Settings $Settings -Build $Build) } catch { Add-PantheonFault -Step 'Item pictures: the list' -Err $_ }
     }
     if (-not (Test-Path -LiteralPath $listPath)) { return $null }
     $map = New-Object 'System.Collections.Generic.Dictionary[string,string]'
@@ -196,15 +206,34 @@ function Get-PantheonPictureList {
     }
     # Kept under the build asked for even when the list is an older build's (the fetch failed): tried again later.
     $script:PicList.map = $map
+    $script:PicList.asked = $Build
     $script:PicList.build = $(if ((Test-Path -LiteralPath $infoPath) -and ([string]([System.IO.File]::ReadAllText($infoPath, $script:PicUtf8) | ConvertFrom-Json).build -eq $Build)) { $Build } else { $null })
     return $map
+}
+
+function Get-PantheonPictureListTable {
+    # (2026-12-26) The table that holds the list in memory, handed to the thread that fetches (Pantheon.OutsideReads.psm1),
+    # so the 20,000 lines are held once.
+    return $script:PicList
+}
+function Set-PantheonPictureListTable { param([hashtable]$Table) $script:PicList = $Table }
+
+function Test-PantheonPictureListHere {
+    # True when the list of $Build can be had without asking DE: in memory, or kept on this PC.
+    param($Settings, [string]$Build)
+    if ($script:PicList.map -and $script:PicList.build -eq $Build) { return $true }
+    $root = (Get-PantheonPictureSettings -Settings $Settings).Root
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'list.tsv')) -or -not (Test-Path -LiteralPath (Join-Path $root 'list.json'))) { return $false }
+    try { return ([string]([System.IO.File]::ReadAllText((Join-Path $root 'list.json'), $script:PicUtf8) | ConvertFrom-Json).build -eq $Build) } catch { return $false }
 }
 
 function Get-PantheonPicture {
     # The picture of the game thing $Id: @{ Path; ContentType } of the kept file, fetched once; $null when the id is
     # not in DE's image list, or the picture cannot be had right now.
-    param($Settings, [string]$Id, [string]$Build)
+    # -NoFetch: nothing is asked outside; @{ Due = $true } in place of a picture that would have to be.
+    param($Settings, [string]$Id, [string]$Build, [switch]$NoFetch)
     if ($Id -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return $null }
+    if ($NoFetch -and (Get-PantheonPictureSettings -Settings $Settings).PictureSource -and -not (Test-PantheonPictureListHere -Settings $Settings -Build $Build)) { return @{ Due = $true } }
     $map = Get-PantheonPictureList -Settings $Settings -Build $Build
     # (2026-12-18, labels) A shop or the inventory may name a thing in its /StoreItems/ form; DE's image list has
     # the plain one.
@@ -218,9 +247,14 @@ function Get-PantheonPicture {
     $dir = Join-Path (Join-Path $ps.Root 'files') $hash.Substring(0, 2)
     foreach ($ext in 'png', 'jpg') {
         $kept = Join-Path $dir ($hash + '.' + $ext)
-        if (Test-Path -LiteralPath $kept -PathType Leaf) { return @{ Path = $kept; ContentType = $(if ($ext -eq 'png') { 'image/png' } else { 'image/jpeg' }) } }
+        if (Test-Path -LiteralPath $kept -PathType Leaf) {
+            # Its time of writing says when it was last shown, to the week (Limit-PantheonPictures).
+            try { if ([IO.File]::GetLastWriteTimeUtc($kept) -lt [DateTime]::UtcNow.AddDays(-7)) { [IO.File]::SetLastWriteTimeUtc($kept, [DateTime]::UtcNow) } } catch { }
+            return @{ Path = $kept; ContentType = $(if ($ext -eq 'png') { 'image/png' } else { 'image/jpeg' }) }
+        }
     }
     if (-not $ps.PictureSource) { return $null }
+    if ($NoFetch) { return @{ Due = $true } }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($script:PicFailed.ContainsKey($hash) -and ($now - $script:PicFailed[$hash]) -lt $script:PicRetryMs) { return $null }
     $source = Join-PantheonPictureSource -Base $ps.PictureSource -Name $location
@@ -237,9 +271,29 @@ function Get-PantheonPicture {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $final = Join-Path $dir ($hash + '.' + $kind)
     [System.IO.File]::WriteAllBytes($final + '.part', $bytes)
-    if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
-    Move-Item -LiteralPath ($final + '.part') -Destination $final
+    Move-PantheonFileOver -From ($final + '.part') -To $final
+    if (-not $script:PicTrimmed) { $script:PicTrimmed = $true; try { Limit-PantheonPictures -Folder (Join-Path $ps.Root 'files') } catch { Add-PantheonFault -Step 'Item pictures: cut to size' -Err $_ } }
     return @{ Path = $final; ContentType = $(if ($kind -eq 'png') { 'image/png' } else { 'image/jpeg' }) }
+}
+
+function Limit-PantheonPictures {
+    # Deletes the kept pictures not shown for longest once all of them are over -MaxBytes, until they are at -ToBytes.
+    # Only .png and .jpg files under -Folder. On a thread of its own; -Wait (the checks): not back before it is done.
+    param([string]$Folder, [long]$MaxBytes = $script:PicKeepBytes, [long]$ToBytes = $script:PicKeepToBytes, [switch]$Wait)
+    if (-not [IO.Directory]::Exists($Folder)) { return }
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript({
+        param($Folder, $MaxBytes, $ToBytes)
+        [Threading.Thread]::CurrentThread.Priority = 'BelowNormal'
+        $files = @((New-Object IO.DirectoryInfo $Folder).GetFiles('*', [IO.SearchOption]::AllDirectories) | Where-Object { $_.Extension -in '.png', '.jpg' })
+        $all = [long]0; foreach ($f in $files) { $all += $f.Length }
+        if ($all -le $MaxBytes) { return }
+        foreach ($f in ($files | Sort-Object LastWriteTimeUtc)) {
+            if ($all -le $ToBytes) { break }
+            try { $n = $f.Length; $f.Delete(); $all -= $n } catch { }
+        }
+    }).AddArgument($Folder).AddArgument($MaxBytes).AddArgument($ToBytes)
+    if ($Wait) { try { [void]$shell.Invoke() } finally { $shell.Dispose() } } else { [void]$shell.BeginInvoke() }
 }
 
 # ---- Incarnon evolution icons, from the WARFRAME Wiki (owner's decision 2026-11-26) ----
@@ -273,8 +327,8 @@ function Get-PantheonWikiIconTable {
 
 function Get-PantheonWikiIcon {
     # The Incarnon evolution icon $File: @{ Path; ContentType } of the kept file, fetched once; $null when the table
-    # does not list it or it cannot be had right now.
-    param($Settings, [string]$File)
+    # does not list it or it cannot be had right now. -NoFetch: as Get-PantheonPicture's.
+    param($Settings, [string]$File, [switch]$NoFetch)
     $table = Get-PantheonWikiIconTable -Settings $Settings
     if (-not $File -or -not $table.ContainsKey($File)) { return $null }
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -284,6 +338,7 @@ function Get-PantheonWikiIcon {
     if (Test-Path -LiteralPath $kept -PathType Leaf) { return @{ Path = $kept; ContentType = 'image/png' } }
     $base = $env:PANTHEON_WIKIICON_BASE
     if ($base -eq 'off') { return $null }
+    if ($NoFetch) { return @{ Due = $true } }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $failKey = 'wiki:' + $hash
     if ($script:PicFailed.ContainsKey($failKey) -and ($now - $script:PicFailed[$failKey]) -lt $script:PicRetryMs) { return $null }
@@ -303,8 +358,7 @@ function Get-PantheonWikiIcon {
     if ($problem) { $script:PicFailed[$failKey] = $now; return $null }
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllBytes($kept + '.part', $bytes)
-    if (Test-Path -LiteralPath $kept) { Remove-Item -LiteralPath $kept -Force }
-    Move-Item -LiteralPath ($kept + '.part') -Destination $kept
+    Move-PantheonFileOver -From ($kept + '.part') -To $kept
     return @{ Path = $kept; ContentType = 'image/png' }
 }
 
@@ -325,10 +379,10 @@ function Get-PantheonPictureStatus {
 
 function Reset-PantheonPictureState {
     # Tests: forget what this run remembers (the list in memory, the failed pictures).
-    $script:PicList = @{ build = $null; map = $null; triedAt = 0 }
+    $script:PicList = [hashtable]::Synchronized(@{ build = $null; map = $null; triedAt = 0; asked = $null })
     $script:PicFailed = @{}
     $script:PicSourceDown = @{}
     $script:WikiIconTable = $null
 }
 
-Export-ModuleMember -Function Get-PantheonWikiIcon, Get-PantheonPicture, Get-PantheonPictureList, Update-PantheonPictureList, Get-PantheonPictureStatus, Reset-PantheonPictureState, Test-PantheonPictureLocation, Get-PantheonPictureKind
+Export-ModuleMember -Function Get-PantheonPictureListTable, Set-PantheonPictureListTable, Get-PantheonWikiIcon, Get-PantheonPicture, Get-PantheonPictureList, Update-PantheonPictureList, Get-PantheonPictureStatus, Limit-PantheonPictures, Reset-PantheonPictureState, Test-PantheonPictureLocation, Get-PantheonPictureKind

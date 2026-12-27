@@ -16,10 +16,10 @@
     { id: 'icons', only: 'desktop', targets: ['#deskIcons'], title: 'Desktop icons', text: 'These icons open your pages. Right-click an empty part of the desktop for its own options, such as the wallpaper.' },
     { id: 'taskbar', only: 'desktop', targets: ['.desk .taskbar'], title: 'The taskbar', text: 'The taskbar holds the pages pinned to it and your open windows. Click one to bring it to the front, or click it again to put it away.' },
     { id: 'tray', only: 'desktop', targets: ['#deskTray'], title: 'Clock and notifications', text: 'On the right are your notifications and the clock. Click the clock for a calendar of the game\'s resets and events.' },
-    { id: 'start', targets: ['#menuButton'], title: 'Start', text: 'Start opens every page, sorted into groups, with a search box at the top.', pagesText: 'All pages opens every page, sorted into groups, with a search box at the top.' },
+    { id: 'start', targets: ['#menuButton'], title: 'Start', text: 'Start opens every page, sorted into groups, with a search box at the top.', pagesText: 'Go to finds any page, item, build or setting. Click it, or press Ctrl+K.' },
     { id: 'search', menu: true, targets: ['#goTo'], title: 'Search', text: 'Type here to find a page, a tab, an item, a build or a setting, then press Enter to go there. Ctrl+K opens this box from anywhere.' },
-    { id: 'groups', menu: true, targets: ['#sideNav'], title: 'Every page', text: 'Under the box, every page sits in its group: Build, Goals, Now, Account and Reference. You can start this tour again from the bottom of this list.' },
-    { id: 'row', only: 'pages', targets: ['#tabs'], title: 'The page row', text: 'The pages you use most sit in this row at the top. The one you are on is marked.' },
+    { id: 'groups', menu: true, targets: ['#sideNav'], title: 'Every page', text: 'Under the box, every page sits in its group: Play, Build, Collect, Community and Reference. You can start this tour again from the bottom of this list.' },
+    { id: 'row', only: 'pages', targets: ['#rail'], title: 'The sidebar', text: 'Every page is listed here by what it is for, one click away. The one you are on is marked.' },
     { id: 'live', targets: ['#worldTabs'], title: 'What is on now', text: 'These live chips show what is on in the game right now: events, alerts, invasions, fissures, the sortie and more, each with a count. Point at one or click it to see the list.' },
     { id: 'boosters', targets: ['#boosterButton'], title: 'Boosters', text: 'This shows your active boosters and how long each has left. Click it for the whole list.' },
     { id: 'home', page: 'home', targets: ['#main .home-grid', '#main'], title: 'Home', text: 'Home is your summary: what is done today and this week, the resets coming up, your goals and more. Click a part of it to open the page behind it.' },
@@ -31,10 +31,10 @@
     { id: 'kairos', page: 'kairos', targets: ['#main .subtabs-wrap', '#main'], title: 'World', text: 'World, called Kairos, shows what is on in the game now: fissures, the sortie, invasions, Baro and the open worlds\' day and night, and the game\'s weekly screens: Nightwave, the Dark Refractory, Archimedea and the Helminth.' },
     { id: 'ebisu', page: 'ebisu', targets: ['#main .subtabs-wrap', '#main'], title: 'Shops', text: 'Shops, called Ebisu, lists what each vendor and syndicate sells, and your standing with each.' },
     { id: 'lachesis', page: 'lachesis', targets: ['#main .subtabs-wrap', '#main'], title: 'Missions', text: 'Missions, called Lachesis, keeps the missions you played and what each one gave you.' },
-    { id: 'muninn', page: 'muninn', targets: ['#main .subtabs-wrap', '#main'], title: 'Account', text: 'Account, called Muninn, shows everything you own. If Pantheon has not found your account yet, this is where you bring it in.' },
+    { id: 'muninn', page: 'muninn', targets: ['#main .subtabs-wrap', '#main'], title: 'Inventory', text: 'Inventory, called Muninn, shows everything you own. If Pantheon has not found your account yet, this is where you bring it in.' },
     { id: 'mimir', page: 'mimir', targets: ['#main .subtabs-wrap', '#main'], title: 'Look up', text: 'Look up, called M\u00edmir, finds any item in the game, with where it drops and its numbers.' },
     { id: 'settings', page: 'settings', targets: ['#main .subtabs-wrap', '#main'], title: 'Settings', text: 'Settings holds the themes, the text size, the desktop\'s options, updates and the local AI.' },
-    { id: 'bye', title: 'That\'s the tour', text: 'That\'s the tour. I\'ll put things back as they were. You can take it again any time from the bottom of the Start menu.' }
+    { id: 'bye', title: 'That\'s the tour', text: 'That\'s the tour. I\'ll put things back as they were. You can take it again any time from the bottom of Go to, or of the Start menu on the desktop.' }
   ];
 
   const KEYS = { muted: 'pantheon.tour.muted', offer: 'pantheon.tour.offer', offerShown: 'pantheon.tour.offerShown' };

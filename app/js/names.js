@@ -70,7 +70,7 @@ function namedText(text) {
 // Places whose text is left alone: controls that cannot hold a picture, Pantheon's own chrome, and blocks that
 // already show the thing's picture as part of themselves.
 const NAMES_LEAVE = 'script, style, select, option, textarea, input, code, pre, h1, svg, title, .named, .no-names, [data-names="off"], ' +
-  '.modcard, .arcane-card, .shard-card, .sp-card, .dmg-chip, .badge, .topbar .tabs, .side-menu, .status-strip, .brand, .subtabs, .myth-note, .theme-option';
+  '.modcard, .arcane-card, .shard-card, .sp-card, .dmg-chip, .badge, .rail, .side-menu, .status-strip, .brand, .subtabs, .myth-note, .theme-option';
 const NAMES_PICTURE = 'img, .pic, .sym, .badge, .named, .modcard, .shard, .arcane-card';
 const namesSeen = new WeakSet();
 

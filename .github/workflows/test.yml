@@ -1,0 +1,35 @@
+# The part of the tests that runs without Windows (tools/test-cloud.sh), on every pull request and on master. Read-only: it holds
+# no secrets, publishes nothing and changes nothing. It does not replace a full tools\Test-Pantheon.ps1 on a PC.
+# In a private repository this uses the account's free minutes, 2,000 a month on GitHub Free (2026-12): a newer push
+# cancels the run before it, a run is ended after 10 minutes, and past MONTHLY_RUNS it fails at once and says why.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Free minutes left
+        if: github.event.repository.private
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTHLY_RUNS: 400
+        run: |
+          runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs" -f created=">=$(date -u +%Y-%m-01)" -f per_page=1 --jq .total_count)"
+          echo "$runs runs this month, of $MONTHLY_RUNS"
+          if [ "$runs" -gt "$MONTHLY_RUNS" ]; then echo "::error::This month's share of the free minutes is used. Nothing was tested: run tools/test-cloud.sh in a cloud session instead."; exit 1; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/test-cloud.sh
+        env:
+          PANTHEON_TEST_BROWSER: /usr/bin/google-chrome

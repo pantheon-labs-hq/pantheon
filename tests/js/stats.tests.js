@@ -64,4 +64,9 @@
       && sh.span === 'week' && sh.label === 'This week' && sh.frames.join() === 'Item f1,Item f2' && !/2026|bestDay|startedAt|day/.test(text)
       && bad.label === 'bx/b' && bad.figures.length === 1 && bad.frames.length === 3 && !('extra' in bad) && S.cleanShared({ span: 'decade' }) === null;
   });
+  T('stats: kills say from when they count when DE\'s first copy lies inside the span, and nothing when an older copy covers it', () => {
+    const now = new Date(2026, 11, 26, 12).getTime(), on = d => new Date(2026, 11, d, 12).getTime(), copy = (d, k) => ({ at: on(d), stats: { KillsTotal: k } });
+    const kills = kind => window.PantheonStats.headline(window.PantheonStats.periodStats({ profile: [copy(18, 100), copy(25, 400)] }, window.PantheonStats.periodOf(kind, 0, now))).find(f => f.key === 'kills');
+    return kills('month').value === 300 && kills('month').since === on(18) && kills('week').since === undefined && kills('all').since === undefined;
+  });
 })(window.PantheonTest);

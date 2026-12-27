@@ -199,7 +199,40 @@
     return '';
   }
 
-  const api = { SPLICES, splicesFor, checkSplices, toConfirm, ROLL_MAX, DISPOSITION, SPLICED_TAGS, typeFor, statValue, statRange, kindOf, label, display, fromShown, toShown, toMod, decode, name, splicedTag };
+  // (2026-12-26, the Riven check) A Riven read off the screen against the Rivens of the inventory copy, whose rolls are
+  // exact. read: { weapon, ranks: [n], stats: [{ tag, number, curse }] } (number as the card shows it: 120.5, -34.2,
+  // 1.45); rivens: account.js records; entriesOf(itemType): DE's entries for that kind. Returns { found, same, id, rank,
+  // stats: [{ tag, same, real }] }: 'found' when a Riven of that weapon has the same stats (a card may be shown at the
+  // Riven's own rank or fully ranked, so both are tried, then the ranks the reading fits); 'same' when every number is
+  // the same to the last digit shown. Not found says nothing about the reading: a Riven cycled since is not in the copy.
+  function compareRead(read, rivens, entriesOf) {
+    const out = { found: false, same: false, id: null, rank: null, stats: [] };
+    const key = l => l.map(s => s.tag + (s.curse ? '-' : '')).sort().join();
+    const want = key(read.stats || []), name = String(read.weapon || '').toLowerCase();
+    let best = -1;
+    for (const r of rivens || []) {
+      if (!r || r.veiled || String(r.weapon || '').toLowerCase() !== name) continue;
+      const has = (r.buffs || []).map(b => ({ tag: b.tag })).concat((r.curses || []).map(b => ({ tag: b.tag, curse: true })));
+      if (key(has) !== want) continue;
+      const entries = entriesOf(r.itemType) || [], byTag = new Map(entries.map(e => [e.tag, e]));
+      for (const rank of new Set([Number(r.rank) || 0, 8].concat(read.ranks || []))) {
+        const vals = new Map(decode(r, entries, rank).map(s => [s.tag, s.value]));
+        const stats = (read.stats || []).map(s => {
+          const loc = byTag.has(s.tag) ? byTag.get(s.tag).upgradeValues[0].locTag : '', k = kindOf(loc), v = vals.get(s.tag);
+          if (v == null) return { tag: s.tag, same: false, real: null };
+          const real = k === 'faction' ? Math.round((1 + v) * 100) / 100 : Math.round((k === 'percent' ? v * 100 : v) * 10) / 10;
+          // (half a last digit of slack: a value exactly between two may be rounded the other way by the game)
+          const raw = k === 'faction' ? 1 + v : k === 'percent' ? v * 100 : v;
+          return { tag: s.tag, same: Math.abs(raw - s.number) <= (k === 'faction' ? 0.00501 : 0.0501), real };
+        });
+        const n = stats.filter(s => s.same).length;
+        if (n > best) { best = n; Object.assign(out, { found: true, same: n === stats.length, id: r.id || null, rank, stats }); }
+      }
+    }
+    return out;
+  }
+
+  const api = { compareRead, SPLICES, splicesFor, checkSplices, toConfirm, ROLL_MAX, DISPOSITION, SPLICED_TAGS, typeFor, statValue, statRange, kindOf, label, display, fromShown, toShown, toMod, decode, name, splicedTag };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonRiven = api;
 })(typeof window !== 'undefined' ? window : globalThis);
