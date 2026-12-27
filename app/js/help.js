@@ -8,7 +8,7 @@
 // tab. Every action ends in a line copied to paste in Warframe: Pantheon never types into the game or trades.
 'use strict';
 
-const help = { friends: null, timer: null, busy: false, rows: null, rowsOf: null, rewards: new Map(), sections: [] };
+const help = { friends: null, timer: null, busy: false, rows: null, rowsOf: null, swept: false, rewards: new Map(), sections: [] };
 const HELP_KEY = 'pantheon.help.friends', HELP_GAP_MS = 10 * 60000, HELP_LOOK_MS = 60000;
 // label -> async () => { kind, data, exp? } | null: what each help part holds now (filled in by each feature below).
 const HELP_MAKERS = {};
@@ -22,6 +22,16 @@ function helpFriendsStore() {
   return help.friends;
 }
 function helpKeep() { try { localStorage.setItem(helpStoreName(), JSON.stringify(help.friends || {})); } catch (e) { /* this visit only */ } }
+// What was kept from players who are no longer friends goes: after a removal or a block, and once at the start (up to
+// 0.1.95 a removed friend's posts and lists were hidden, but stayed here).
+function helpForget() {
+  if (social.state !== 'ready' || !social.contacts || !Array.isArray(social.contacts.list)) return 0;
+  const stays = new Set(social.contacts.list.filter(c => c.state !== 'blocked').map(c => c.id)), all = helpFriendsStore(), gone = Object.keys(all).filter(id => !stays.has(id));
+  for (const id of gone) delete all[id];
+  if (gone.length) helpKeep();
+  if (typeof presence !== 'undefined' && presence.friends) for (const id of Object.keys(presence.friends)) if (!stays.has(id)) delete presence.friends[id];
+  return gone.length;
+}
 // A friend's help part, handed over by requests.js: the newest of each kind is kept. Returns false (no contact change).
 function helpTake(r) {
   if (!HELP_KINDS.has(r.kind) || !r.data) return false;
@@ -30,7 +40,7 @@ function helpTake(r) {
   return false;
 }
 // Friends' content for help (from requests.js): undefined when it is not help's, else whether contacts changed.
-const HELP_SEALED = {};   // kind -> async (r, contact) => bool: sealed mail for help (piece 10's "I'm in")
+const HELP_SEALED = Object.create(null);   // kind -> async (r, contact) => bool: sealed mail for help (piece 10's "I'm in")
 async function helpOnFriendContent(r) {
   if (HELP_KINDS.has(r.kind)) return helpTake(r);
   if (HELP_SEALED[r.kind]) return HELP_SEALED[r.kind](r, PantheonContacts.find(social.contacts, r.from));
@@ -95,6 +105,8 @@ async function helpPublish(label, force) {
 }
 // Every minute while connected: each help part that changed (and was not published in the last 10 minutes) goes out.
 async function helpTick() {
+  // (2026-12-27) Not with an empty friend list: a list damaged by a power cut is read as one, and every friend would count as gone.
+  if (!help.swept && social.state === 'ready') { help.swept = true; if (social.contacts && (social.contacts.list || []).length) helpForget(); }
   if (help.busy || typeof relayOn !== 'function' || !relayOn() || social.state !== 'ready') return 0;
   help.busy = true;
   let n = 0;

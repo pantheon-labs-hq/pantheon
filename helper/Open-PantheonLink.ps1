@@ -37,6 +37,6 @@ try {
     if ($env:PANTHEON_LINK_NO_START -eq '1') { Write-Host 'Pantheon: not running; the link waits for it.'; exit 0 }
     Write-Host 'Pantheon: starting Pantheon; the friend link waits for it.'
     $launcher = Join-Path (Split-Path -Parent $PSScriptRoot) 'Start-Pantheon.cmd'
-    Start-Process -FilePath $launcher
+    Start-Process -FilePath $launcher -WindowStyle Minimized
 }
 exit 0

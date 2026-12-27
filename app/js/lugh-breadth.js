@@ -27,7 +27,7 @@ function lughBreadthSource(s) {
 function lughBreadthSection() {
   const out = [el('h2', {}, 'Breadth'), el('p', { class: 'lead' }, 'The game\u2019s systems your account has not used yet, and what each would open for your builds.')];
   if (typeof PantheonBreadth === 'undefined') { out.push(el('p', { class: 'dim' }, 'The breadth view could not be read.')); return out; }
-  if (typeof account === 'undefined' || !account) { out.push(el('p', { class: 'dim' }, 'This view needs your account. Load it in Muninn.')); return out; }
+  if (typeof account === 'undefined' || !account) { out.push(noAccountLine('This view needs your account.')); return out; }
   const v = PantheonBreadth.view(account, lughBreadthJudged());
   out.push(el('div', { class: 'figures section' }, ...['unused', 'started', 'used', 'unknown'].filter(k => k !== 'unknown' || v.counts.unknown).map(k =>
     el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, BREADTH_WORDS[k]), el('div', { class: 'figure-value' }, String(v.counts[k]))))));

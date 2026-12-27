@@ -289,7 +289,7 @@ function renderEbisu() {
   const parts = [el('h1', {}, 'Ebisu'), el('p', { class: 'lead' }, 'Standing and trade: what you can still earn today, what your trade-ins are worth, and where it is best spent.')];
   if (ebisuConfig === null) { ebisuLoad(); parts.push(el('p', { class: 'dim' }, 'Reading the standing table…')); return parts; }
   if (!ebisuConfig) { parts.push(el('p', { class: ebisuProblem ? 'bad' : 'dim' }, ebisuProblem || 'Reading the standing table…')); return parts; }
-  if (typeof account === 'undefined' || !account || !accountInventory) { parts.push(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn, and your standing shows here.')); return parts; }
+  if (typeof account === 'undefined' || !account || !accountInventory) { parts.push(noAccountLine('Your standing with each syndicate shows here once your account is loaded.')); return parts; }
   const rep = ebisuReport();
   if (!rep) { parts.push(el('p', { class: 'dim' }, 'Nothing to show yet.')); return parts; }
   // New syndicate items since you last looked (plan 24 step 3).

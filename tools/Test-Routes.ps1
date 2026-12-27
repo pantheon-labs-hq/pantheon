@@ -394,6 +394,32 @@ try {
             $true
         } finally { $script:rtWait = 20000; $slow.Stop(); foreach ($n in $keep.Keys) { [Environment]::SetEnvironmentVariable($n, $keep[$n]) } } }
 
+    # ---------- a new player's first account (2026-12-27) ----------
+    Test-Route 'the first account read is chosen; an inventory also takes the place of a public profile, and of nothing else' {
+        $byKey = @{ ('1' * 64) = 'de-profile'; ('2' * 64) = 'aleca' }
+        $was = & $script:rtHelper { ${function:Get-PantheonAccounts} }
+        try {
+            & $script:rtHelper { param($k) $script:rtAccounts = @($k.Keys | ForEach-Object { [pscustomobject]@{ key = $_; source = $k[$_] } }); function script:Get-PantheonAccounts { param($Settings) return $script:rtAccounts } } $byKey
+            $ask = { param($chosen, $key, [bool]$inventory) & $script:rtHelper { param($s, $c, $k, $i) Test-PantheonAccountToChoose -State $s -Chosen $c -Key $k -Inventory:$i } $state $chosen $key $inventory }
+            $p = '1' * 64; $a = '2' * 64; $new = '3' * 64
+            $got = @((& $ask '' $p $false), (& $ask '' $new $true), (& $ask $p $new $true), (& $ask $p $new $false), (& $ask $a $new $true), (& $ask $a $p $false), (& $ask $p $p $true), (& $ask '' '' $true)) -join ' '
+            if ($got -cne 'True True True False False False False False') { throw $got }
+            $true
+        } finally { & $script:rtHelper { param($f) Remove-Variable rtAccounts -Scope Script -ErrorAction SilentlyContinue; Set-Item function:script:Get-PantheonAccounts $f } $was } }
+    if ([IO.Path]::DirectorySeparatorChar -eq '\') {   # (reading a profile needs Windows' own JSON reader)
+        Test-Route 'account/profile: a player without AlecaFrame who looks up the public profile has an account from then on; a second look at another changes nothing' {
+            $names = 'PANTHEON_PROFILE_SOURCE', 'PANTHEON_PROFILE_GAP_MS'; $keep = @{}; foreach ($n in $names) { $keep[$n] = [Environment]::GetEnvironmentVariable($n) }
+            $chosen = { [string](& $script:rtHelper { param($s) Get-PantheonUserSettings -Settings $s } $settings).account }
+            $wasChosen = & $chosen
+            try {
+                $env:PANTHEON_PROFILE_SOURCE = Join-Path $repo 'tests\fixtures\profiles'; $env:PANTHEON_PROFILE_GAP_MS = '0'
+                & $script:rtHelper { param($s) Save-PantheonUserSettings -Settings $s -Changes @{ account = '' } } $settings
+                $one = Send-Route '/api/account/profile' '{"accountId":"aaaaaaaaaaaaaaaaaaaa0016"}'; $first = & $chosen
+                $two = Send-Route '/api/account/profile' '{"accountId":"aaaaaaaaaaaaaaaaaaaa0012"}'
+                $one.status -eq 200 -and $first -ceq $one.json.key -and $two.status -eq 200 -and $two.json.key -cne $first -and (& $chosen) -ceq $first
+            } finally { foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $keep[$n]) }; & $script:rtHelper { param($s, $a) Save-PantheonUserSettings -Settings $s -Changes @{ account = $a } } $settings $wasChosen } }
+    }
+
     # ---------- no address without a check ----------
     Test-Route 'every address of the helper is named in a check: a new one gets its own' {
         $has = New-Object 'System.Collections.Generic.HashSet[string]'

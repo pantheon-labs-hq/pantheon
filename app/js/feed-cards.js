@@ -135,9 +135,9 @@ function feedCardWindow(onPick) {
   const rivens = account ? feedRivens() : [], hits = el('ul', { class: 'plain feed-hits' }), find = el('input', { class: 'field', type: 'search', placeholder: 'Type an item\'s name', 'aria-label': 'An item' });
   find.addEventListener('input', () => hits.replaceChildren(...feedItemsNamed(find.value).map(r => el('li', {}, el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => take(PantheonCards.clean({ k: 'item', id: r.id, name: r.name }), '') }, itemPicture(r.id, 's', ''), ' ' + r.name)))));
   w.box.append(el('p', { class: 'dim' }, 'Friends\' Pantheons draw the card with the game\'s own pictures.'),
-    el('h3', {}, 'A loadout'), select('One of your loadouts', loadouts.length ? 'Pick a loadout\u2026' : 'Load your account in Muninn, or fill the Loadout tab in Hephaestus', loadouts, 'build'), el('p', { class: 'dim' }, 'Its Warframe, weapons and companion, each with its mods and Arcanes. A Riven leaves an empty slot. Friends can copy it to their Loadout tab.'),
+    el('h3', {}, 'A loadout'), select('One of your loadouts', loadouts.length ? 'Pick a loadout\u2026' : 'Load your account in Inventory, or fill the Loadout tab in Hephaestus', loadouts, 'build'), el('p', { class: 'dim' }, 'Its Warframe, weapons and companion, each with its mods and Arcanes. A Riven leaves an empty slot. Friends can copy it to their Loadout tab.'),
     el('h3', {}, 'A build'), builds, el('p', { class: 'dim' }, 'With its mods, ranks and name, not its notes. Friends can add it to their own builds.'),
-    el('h3', {}, 'A Riven'), select('One of your Rivens', !account ? 'Load your account in Muninn first' : rivens.length ? 'Pick one of your Rivens\u2026' : 'No unveiled Rivens', rivens, 'riven'),
+    el('h3', {}, 'A Riven'), select('One of your Rivens', !account ? 'Load your account in Inventory first' : rivens.length ? 'Pick one of your Rivens\u2026' : 'No unveiled Rivens', rivens, 'riven'),
     el('h3', {}, 'An item'), find, hits,
     el('h3', {}, 'An alert'), alerts, el('p', { class: 'dim' }, 'Something from Baro, a vendor or a rotation that you watch for on Kairos\'s Alerts tab.'), w.status);
 }

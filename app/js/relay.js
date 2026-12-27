@@ -143,6 +143,16 @@ async function relaySyncRun(ask) {
   if (!r || r.state === 'idle') return { ok: false, problem: 'the mail check ended without a summary' };
   return r;
 }
+// The relay takes so much from one player in a day (its days are UTC). Said once a day where the player is in Mitra: what
+// is left waits on this PC and goes with the first check after midnight UTC.
+const relayLimitText = () => 'You have sent as much as the relay takes from one player in a day (less in your first week). The rest waits here and goes after '
+  + PantheonFormat.when((Math.floor(Date.now() / 86400000) + 1) * 86400000, 'time') + '. What friends send you still arrives.';
+function relaySayLimit(r) {
+  const day = Math.floor(Date.now() / 86400000);
+  if (!r || !r.limited || relay.limitSaid === day) return;
+  relay.limitSaid = day;
+  if (typeof friendView !== 'undefined') friendView.message = relayLimitText();
+}
 function relaySyncEnded(ok) {
   if (ok) { relay.retryAt = 0; relay.retryWait = 0; return; }
   const b = relayBackoff(relay.retryWait, Date.now());
@@ -165,6 +175,7 @@ async function relaySync(manual) {
     let r = await relaySyncRun(ask);
     if (r.problem === 'auth_session') { await relayOpenSession(); r = await relaySyncRun(ask); }
     relay.mail = r;
+    relaySayLimit(r);
     relay.message = r.ok ? '' : 'The last mail check did not finish: ' + r.problem + '.';
     relaySyncEnded(r.ok);
     if (r.added > 0 && typeof socialReadStore === 'function') {
@@ -198,7 +209,7 @@ async function relaySync(manual) {
     relay.syncing = false; relaySchedule();
     if (relay.again) { relay.again = false; setTimeout(() => { relaySync(false).catch(() => null); }, 1000); }
     // (Step 2, piece 3) A new friend gets my keys with a share once this check is done.
-    if (relay.shareSoon) { relay.shareSoon = false; setTimeout(() => { relayShare(false).catch(() => null); }, 1000); }
+    if (relay.shareSoon) { relay.shareSoon = false; setTimeout(() => { relayShare(false).catch(() => { relay.shareSoon = true; }); }, 1000); }   // failed: after the next check
   }
 }
 // The mail loop (PantheonActive): a look each minute while Pantheon is in use, every 5 minutes while it is seen
@@ -281,6 +292,7 @@ function relayMailText() {
   if (m && m.sent) parts.push(m.sent + ' sent.');
   if (m && m.added) parts.push(m.added + ' new.');
   if (m && m.waiting) parts.push(m.waiting + ' waiting to send.');
+  if (m && m.limited) parts.push(relayLimitText());
   if (m && m.published) parts.push(m.published + ' part' + PantheonFormat.s(m.published) + ' published.');
   if (m && m.feedParts) parts.push(m.feedParts + ' new from friends\' feeds.');
   if (m && m.unknown) parts.push(m.unknown + ' for friends not on this relay yet (tried again tomorrow).');
@@ -315,8 +327,21 @@ async function relayConnect() {
   social.me = Object.assign({}, social.me, { relay: { on: true, url: relay.url, since: (social.me.relay && social.me.relay.since) || Date.now(), seq: social.me.card.seq } });
   await socialSaveMe();
   Object.assign(relay, { session: true, sessionExp: sess.body && sess.body.exp || 0, message: '' });
+  if (!card.ok) await relayCardAhead();
+  if (social.me.restoredAt && socialFriends().length) relay.shareSoon = true;   // friends learn of the new key from my mail
   relaySync(false).then(relayRedraw).catch(() => null);
   return me.body;
+}
+// The relay kept a card with a higher number than mine. A second PC of mine is no trouble: it has the same mailbox key.
+// An older mailbox key is: I restored here with 0.1.95 or earlier, and friends still seal to the PC that is gone. Then
+// my card is signed again with a number after the relay's.
+async function relayCardAhead() {
+  const r = await relayCall('GET', '/v1/card/' + await relayFp(social.vault.dl.id)), held = ((r.body && r.body.cards) || []).map(c => c && c.card).find(c => c && c.id === social.vault.dl.id);
+  const mine = social.me.card;
+  if (!held || held.box === mine.box || held.boxSince >= mine.boxSince) return;
+  await socialSignCard({ seq: held.seq + 1 });
+  const again = await relayCall('POST', '/v1/card', { card: social.me.card }, true);
+  if (!again.ok) throw new Error(relayError(again));
 }
 // Disconnect on this PC: the session is dropped and Pantheon stops calling the relay. Friends keep the card they have.
 async function relayDisconnect() {
@@ -395,7 +420,9 @@ async function relayStart() {
     return true;
   } catch (e) { relay.message = 'Could not start the relay mail checks: ' + ((e && e.message) || e); return false; }
 }
-if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.querySelector && document.querySelector('script[src="/js/relay.js"]')) {
+// Only in Pantheon's own page, which has the helper's token (the engine tests' page loads this file too). Not told by this
+// file's script tag: the helper serves the scripts joined, so the page has no such tag, and up to 0.1.95 nothing started.
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.querySelector && document.querySelector('meta[name="pantheon-token"]')) {
   window.addEventListener('load', () => setTimeout(relayStart, 2000));
 }
 
@@ -408,6 +435,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
 // Find by friend code: the relay's card for a code, checked against the code, opens the usual "Add a friend" window.
 const RELAY_SHARE_MS = 6 * 3600 * 1000, RELAY_KEYS_KEPT = 1000;
 async function relayFp(id) { return PantheonSocialCrypto.hex(await PantheonSocialCrypto.fingerprint(id)); }
+// A friend needs my keys again (they are a new friend, or lost what they had): the next share sends them.
+async function relayKeysAgain(id) {
+  const had = (social.me.relay && social.me.relay.keys) || [], keys = had.filter(t => !t.startsWith(id.slice(0, 11) + '|'));
+  if (keys.length === had.length) return;
+  social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, { keys }) });
+  await socialSaveMe();
+}
+// A friend's newest card from the relay, when their mail is sealed with a key their card here doesn't have: they restored
+// their identity on another PC. It counts only if it is theirs and their own recovery key signed the change (applyCard).
+// Asked at most once an hour for one friend. Returns 'updated' (contacts changed; the caller saves them), 'same', or
+// 'later' when the relay could not be asked.
+const RELAY_CARD_MS = 60 * 60000, relayCardAsked = new Map();
+async function relayFreshCard(id) {
+  const now = Date.now(), last = relayCardAsked.get(id);
+  if (last && now - last < RELAY_CARD_MS) return 'same';
+  if (!relayOn() || !relay.session) return 'later';
+  let r;
+  try { r = await relayCall('GET', '/v1/card/' + await relayFp(id)); } catch (e) { return 'later'; }
+  if (!r.ok && r.status !== 404) return 'later';
+  relayCardAsked.set(id, now);
+  const found = ((r.body && r.body.cards) || []).map(c => c && c.card).find(c => c && c.id === id);
+  if (!found || !(await PantheonSocialCrypto.verifyCard(found)).ok) return 'same';
+  const step = PantheonContacts.applyCard(social.contacts, found, now);
+  if (step.status !== 'updated') return 'same';
+  social.contacts = step.list;
+  await relayKeysAgain(id);   // the keys I gave them stayed on the other PC
+  relay.shareSoon = true;
+  return 'updated';
+}
 async function relayFeedOwners() {
   if (typeof socialFriends !== 'function') return [];
   const out = [];
@@ -477,7 +533,7 @@ async function relayShare(manual) {
     social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, { readers: given }) });
   }
   if (envs.length) await socialPost('/api/social/out', envs);
-  social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, hasAccount ? { lastShare: now } : {}, { keys: [...sent, ...newKeys].slice(-RELAY_KEYS_KEPT) }) });
+  social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay, hasAccount ? { lastShare: now } : {}, { keys: [...new Set(((social.me.relay && social.me.relay.keys) || []).concat(newKeys))].slice(-RELAY_KEYS_KEPT) }) });
   await socialSaveMe();
   relay.shareAccount = !hasAccount;
   await relaySync(manual);

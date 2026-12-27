@@ -168,7 +168,7 @@ function New-PantheonShortcuts {
             $link.WorkingDirectory = Split-Path -Parent $launcher
             $link.IconLocation = "$icon,0"
             $link.Description = $name + ': Warframe build and loadout planner'
-            $link.WindowStyle = 7   # minimised: the helper window puts itself away once the tray icon is up
+            $link.WindowStyle = 7   # minimised: the console is never on the screen, and Start-Pantheon.ps1 puts it away at once
             $link.Save()
             [void]$made.Add($place)
         } catch { [void]$problems.Add("$place`: $($_.Exception.Message)") }

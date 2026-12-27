@@ -65,7 +65,7 @@ function socialShareFileBox(status) {
   who.addEventListener('change', draw); draw();
   const make = el('button', { class: 'btn btn-main', type: 'button' }, 'Make a share file');
   make.onclick = async () => {
-    if (!account || !accountInventory) { status.textContent = 'Load your account in Muninn first.'; return; }
+    if (!account || !accountInventory) { status.textContent = 'Load your account in Inventory first.'; return; }
     make.disabled = true; status.textContent = 'Making the file…';
     try {
       if (shareState.name === null) shareState.name = await shareDefaultName();

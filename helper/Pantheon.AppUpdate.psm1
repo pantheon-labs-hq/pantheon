@@ -147,6 +147,7 @@ function New-PantheonInstallLauncher {
         'title Pantheon'
         'set /p PANTHEON_CURRENT=<"%~dp0current.txt"'
         'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0versions\%PANTHEON_CURRENT%\Pantheon\helper\Start-Pantheon.ps1"'
+        'if %errorlevel% equ 3 if not defined PANTHEON_QUIET_START pause'   # 3: the reason it could not start is in the window
     ) -join "`r`n"
     [System.IO.File]::WriteAllText((Join-Path $InstallRoot 'Start-Pantheon.cmd'), $cmd + "`r`n", (New-Object System.Text.ASCIIEncoding))
     # (2026-12-25) And one that removes it: asks first (helper\Uninstall-Pantheon.ps1). On one line, as this file goes too.

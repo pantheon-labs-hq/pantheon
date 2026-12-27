@@ -126,7 +126,7 @@ async function linkMail(fid, items) {
 const linkNewId = () => PantheonSocialCodes.b64u(crypto.getRandomValues(new Uint8Array(16)));
 function linkMayStart() {
   if (!relayOn()) throw new Error('Connect to the relay first (the You tab): the link goes through it.');
-  if (!tradeAcct()) throw new Error('Load your account in Muninn first.');
+  if (!tradeAcct()) throw new Error('Load your account in Inventory first.');
 }
 async function linkAsk(fid, kinds) {
   linkMayStart();
@@ -318,7 +318,7 @@ function tradeListSection() {
       status].filter(Boolean));
   };
   if (!tradeRows()) {
-    section.append(el('h2', {}, 'Your trade list'), typeof accountReadingLine === 'function' && typeof currentAccountMeta === 'function' && currentAccountMeta() && !account ? accountReadingLine() : account ? el('p', { class: 'dim', role: 'status' }, 'Reading your goals and the game data\u2026') : el('p', { class: 'dim' }, 'Load your account in Muninn, and Pantheon shows here what you have spare.'));
+    section.append(el('h2', {}, 'Your trade list'), typeof accountReadingLine === 'function' && typeof currentAccountMeta === 'function' && currentAccountMeta() && !account ? accountReadingLine() : account ? el('p', { class: 'dim', role: 'status' }, 'Reading your goals and the game data\u2026') : el('p', { class: 'dim' }, 'Load your account in Inventory, and Pantheon shows here what you have spare.'));
     return section;
   }
   draw();

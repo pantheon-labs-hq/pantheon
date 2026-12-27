@@ -240,7 +240,7 @@ function thothFrames(idx) {
   if (typeof PantheonThoth.frameAudit !== 'function' || typeof PantheonNeeds === 'undefined' || typeof needsFrameContext !== 'function') { parts.push(el('p', { class: 'dim' }, 'The Warframe check is not loaded.')); return parts; }
   if (typeof frameBuilds !== 'undefined' && frameBuilds === null && typeof loadFrameBuilds === 'function' && !S.asked) { S.asked = true; loadFrameBuilds().then(thothRedraw); }
   const savedN = typeof frameBuilds !== 'undefined' && Array.isArray(frameBuilds) ? frameBuilds : [];
-  if (!account && !savedN.length) { parts.push(el('p', { role: 'status' }, 'Load your account in Muninn, or save a Warframe build in Hephaestus: the configs on your own Warframes and your saved Warframe builds are checked here.')); return parts; }
+  if (!account && !savedN.length) { parts.push(el('p', { role: 'status' }, 'Load your account in Inventory, or save a Warframe build in Hephaestus: the configs on your own Warframes and your saved Warframe builds are checked here.')); return parts; }
   const key = [catalogueBuild, account ? account.mods.length + '/' + account.arsenal.length + '/' + (account.presets || []).length : 'none', savedN.map(b => b.id + ':' + (b.updated || b.savedAt || '')).join(',')].join('|');
   if (S.key !== key) { S.key = key; S.rows = thothFrameRows(idx); }
   const rows = (S.rows || []).slice().sort((a, b) => (b.bad - a.bad) || (b.warn - a.warn) || a.label.localeCompare(b.label));
@@ -299,8 +299,8 @@ function thothWeapons(idx) {
   const parts = [];
   const list = omoikaneBuildList(idx);
   if (!list.length) {
-    parts.push(el('p', { role: 'status' }, account ? 'No builds to check yet. Save a build in Hephaestus, or fit mods on a weapon in the game: the configs on your own weapons are checked here.'
-      : 'No builds to check yet. Save a build in Hephaestus, or load your account in Muninn: the configs on your own weapons are checked here.'));
+    parts.push(el('p', { role: 'status' }, account ? 'No builds to check yet. Save one on the Build page, or fit mods on a weapon in the game: the configs on your own weapons are checked here.'
+      : 'No builds to check yet. Save one on the Build page, or load your account in Inventory: the configs on your own weapons are checked here.'));
     return parts;
   }
   // The enemy the builds are checked against: the weapon planner's list.

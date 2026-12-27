@@ -4,6 +4,8 @@
 // says when). The helper takes and reads the pictures (/api/riven-check); this page starts and stops it, shows the newest
 // reading, and holds each sure reading against the same Riven in your inventory copy, whose rolls are exact
 // (PantheonRiven.compareRead), so it can be seen how often the reading is right. Sends nothing, keeps nothing.
+// (2026-12-27) A second mark says how well the stats suit the weapon (riven-suit-page.js). A curse's roll is shown the other
+// way round from a good stat's, so 100 is always the best one: the mildest curse.
 'use strict';
 
 const rivenCheck = { state: null, kept: [], error: '', busy: false, asked: false, timer: null };
@@ -71,17 +73,21 @@ function rivenCheckSide(cards, i) {
   return cards[0].read.weapon === cards[1].read.weapon ? (i ? 'New rolls' : 'Old rolls') : (i ? 'Right card' : 'Left card');
 }
 
+// A stat's roll as shown, 0 to 100, 100 the best: the highest good stat, the mildest curse.
+function rivenCheckRoll(s) { return s.roll == null ? null : Math.round(100 * (s.curse ? 1 - s.roll : s.roll)); }
+
 function rivenCheckCard(c, where) {
   const r = c.read, good = (r.stats || []).filter(s => !s.curse && s.roll != null);
   const mean = good.length ? Math.round(100 * good.reduce((t, s) => t + s.roll, 0) / good.length) : null;
   const row = s => el('tr', {}, el('td', {}, s.label + (s.curse ? ' (curse)' : '')), el('td', {}, rivenCheckNumber(s.kind, s.number)),
-    el('td', {}, s.roll == null ? 'not clear' : el('span', { class: 'rc-roll' }, el('span', { class: 'rc-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + Math.round(100 * s.roll) + '%' })), String(Math.round(100 * s.roll)))),
+    el('td', {}, s.roll == null ? 'not clear' : el('span', { class: 'rc-roll' }, el('span', { class: 'rc-bar', 'aria-hidden': 'true' }, el('span', { style: 'width:' + rivenCheckRoll(s) + '%' })), String(rivenCheckRoll(s)))),
     el('td', { class: 'dim' }, s.least == null ? '' : rivenCheckNumber(s.kind, s.least) + ' to ' + rivenCheckNumber(s.kind, s.most)));
   const ranks = r.ranks || [];
   return el('div', { class: 'rc-card' }, el('h3', {}, (where ? where + ': ' : '') + (r.weapon + ' ' + (r.word || '')).trim(), c.sure ? null : el('span', { class: 'dim' }, ' (reading it once more to be sure)')),
     el('table', { class: 'data' }, el('tr', {}, ...['Stat', 'On the card', 'Roll', 'Could have been'].map(h => el('th', {}, h))), ...(r.stats || []).map(row)),
-    el('p', {}, mean == null ? 'The numbers don\u2019t fit any rank, so one of them was probably read wrong.' : 'The good stats average ' + mean + ' of 100.',
-      ranks.length > 1 ? el('span', { class: 'dim' }, ' Worked out for rank ' + r.rank + '. The numbers would also fit rank ' + ranks.filter(k => k !== r.rank).join(' or ') + ', with other rolls.') : null));
+    el('p', {}, mean == null ? 'The numbers don\u2019t fit any rank, so one of them was probably read wrong.' : 'Roll: the good stats average ' + mean + ' of 100.',
+      ranks.length > 1 ? el('span', { class: 'dim' }, ' Worked out for rank ' + r.rank + '. The numbers would also fit rank ' + ranks.filter(k => k !== r.rank).join(' or ') + ', with other rolls.') : null),
+    typeof rivenSuitLine === 'function' ? rivenSuitLine(c) : null);
 }
 
 function rivenCheckBody() {
@@ -92,7 +98,7 @@ function rivenCheckBody() {
   if (s && s.error) out.push(el('p', { class: 'warn' }, s.error));
   const cards = (s && s.latest && s.latest.cards) || [];
   cards.forEach((c, i) => out.push(rivenCheckCard(c, cards.length > 1 ? rivenCheckSide(cards, i) : '')));
-  if (cards.length) out.push(el('p', { class: 'dim' }, 'A roll of 0 is the lowest this stat could have been on this Riven, 100 the highest. For a curse, 100 is the biggest one.'));
+  if (cards.length) out.push(el('p', { class: 'dim' }, 'A roll of 0 is the lowest this stat could have been on this Riven, 100 the highest. For a curse it is the other way round: 100 is the mildest it could have been.'));
   if (V.kept.length && typeof account !== 'undefined' && account && typeof gameScreenRow === 'function') {
     const a = rivenCheckAgainst(V.kept, account.rivens, t => { const row = gameScreenRow(t); return row && row.entry && row.entry.upgradeEntries; }), n = a.same + a.differ.length;
     out.push(el('p', {}, n ? 'Checked against your inventory: ' + a.same + ' of ' + n + ' read right.' : 'None of the Rivens read is in your inventory copy yet.',

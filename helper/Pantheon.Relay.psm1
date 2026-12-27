@@ -143,7 +143,9 @@ function Invoke-PantheonRelayRequest {
         Add-PantheonRelayNote ('calling ' + $Url + ($Path -split '\?')[0] + ': ' + $_.Exception.Message)
     } catch { $result.problem = 'the relay could not be reached'; Add-PantheonRelayNote ('calling ' + $Url + ($Path -split '\?')[0] + ' failed here: ' + $_.Exception.Message) }
     if ($worker) { $worker.request = $null }
-    if ($batch -and ($result.status -eq 0 -or $result.status -ge 500 -or $result.status -eq 429)) { $batch.down = $(if ($result.problem) { $result.problem } else { 'the relay answered ' + $result.status }) }
+    # (2026-12-27) A daily limit reached for one kind of call says nothing about the others: with no more mail to send
+    # today, the inbox and friends' feeds are still read.
+    if ($batch -and ($result.status -eq 0 -or $result.status -ge 500 -or ($result.status -eq 429 -and -not (Test-PantheonRelayDayLimit $result.status $result.text)))) { $batch.down = $(if ($result.problem) { $result.problem } else { 'the relay answered ' + $result.status }) }
     Write-PantheonRelayLog -Settings $Settings -Url ($Url + ($Path -split '\?')[0]) -Ok ($result.status -ge 200 -and $result.status -lt 400) -Bytes $bytesIn -Problem $result.problem
     return $result
 }
@@ -206,7 +208,7 @@ function Invoke-PantheonRelaySyncNow {
     param($Settings, [string[]]$Friends, [long]$NowMs)   # (Friends: not $Feeds, which the body uses for what came)
     Open-PantheonRelayBatch   # (stability) after the first failure the check's other relay calls are not made
     $sent = Send-PantheonRelayMail -Settings $Settings -NowMs $NowMs
-    $sync = [ordered]@{ ok = $false; sent = $sent.sent; unknown = $sent.unknown; waiting = $sent.waiting; added = 0; known = 0; bad = 0; skipped = 0; notices = 0; requests = 0; notModified = $false; problem = [string]$sent.problem }
+    $sync = [ordered]@{ ok = $false; sent = $sent.sent; unknown = $sent.unknown; waiting = $sent.waiting; limited = [bool]$sent.limited; added = 0; known = 0; bad = 0; skipped = 0; notices = 0; requests = 0; notModified = $false; problem = [string]$sent.problem }
     if ($sent.problem -ne 'auth_session') {
         $got = Receive-PantheonRelayMail -Settings $Settings -NowMs $NowMs
         $sync.notModified = $got.notModified; $sync.skipped = $got.skipped; $sync.notices = $got.notices; $sync.requests = $got.requests
@@ -224,7 +226,7 @@ function Invoke-PantheonRelaySyncNow {
         # names (POST { feeds: [fingerprint hex] }) read into the store; parts a friend deleted dropped.
         $feedOwners = @($Friends | Where-Object { $_ })
         $pub = Send-PantheonRelayFeed -Settings $Settings -NowMs $NowMs
-        $sync['published'] = $pub.published
+        $sync['published'] = $pub.published; if ($pub.limited) { $sync.limited = $true }
         if ($pub.problem -and -not $sync.problem) { $sync.problem = $pub.problem }
         $sync['feedParts'] = 0; $sync['feedsUnchanged'] = 0; $sync['feedDropped'] = 0
         if ($feedOwners.Count -and $pub.problem -ne 'auth_session') {
@@ -339,6 +341,12 @@ function Get-PantheonRelaySync {
     return [ordered]@{ state = 'idle'; ok = $false }
 }
 # (Stability) A mail check's calls as one batch: Open at its start, Close at its end (a batch left open lapses after 2 min).
+function Test-PantheonRelayDayLimit {
+    # True when an answer is the relay's own "over today's limit" (its JSON says error: limit), not a busy relay or the
+    # network in front of it, which answer 429 too.
+    param([int]$Status, [string]$Text)
+    return ($Status -eq 429 -and $Text -match '^\s*\{[^{}]*"error"\s*:\s*"limit"')
+}
 function Open-PantheonRelayBatch { $script:RelayBatch = @{ at = [Environment]::TickCount; down = '' } }
 function Close-PantheonRelayBatch { $script:RelayBatch = $null }
 
@@ -564,9 +572,10 @@ function Get-PantheonRelayMailState {
 }
 
 function Send-PantheonRelayMail {
-    # Sends the seal envelopes in social\out\ that have not gone yet. @{ sent; unknown; waiting; problem }.
+    # Sends the seal envelopes in social\out\ that have not gone yet. @{ sent; unknown; waiting; limited; problem }.
+    # limited: today's limit is reached; the rest waits in social\out\ and is no problem of the check.
     param($Settings, [long]$NowMs)
-    $result = [ordered]@{ sent = 0; unknown = 0; waiting = 0; problem = '' }
+    $result = [ordered]@{ sent = 0; unknown = 0; waiting = 0; limited = $false; problem = '' }
     if (-not (Test-PantheonRelaySession -Settings $Settings -NowMs $NowMs)) { $result.problem = 'auth_session'; return $result }
     $out = Join-Path (Join-Path $Settings.DataRoot 'social') 'out'
     $rec = Read-PantheonRelayMail -Settings $Settings
@@ -604,6 +613,7 @@ function Send-PantheonRelayMail {
             Add-PantheonRelayNote ('the relay refused ' + $batch.Count + ' envelope(s) to send: ' + ([string]$r.body).Substring(0, [Math]::Min(200, ([string]$r.body).Length)))
             continue
         }
+        if (Test-PantheonRelayDayLimit $r.status ([string]$r.body)) { $result.limited = $true; break }
         if (-not $r.ok) { $result.problem = $(if ($r.problem) { $r.problem } else { 'the relay answered ' + $r.status }); break }
         try { $answer = $js.DeserializeObject([string]$r.body) } catch { $answer = $null }
         $byId = @{}
@@ -747,7 +757,7 @@ function Send-PantheonRelayFeed {
     # Publishes the slotted scope envelopes in social\out\; each one published is removed from out\ (the relay holds
     # it now, and a newer one replaces it there). @{ published; problem }.
     param($Settings, [long]$NowMs)
-    $result = [ordered]@{ published = 0; problem = '' }
+    $result = [ordered]@{ published = 0; limited = $false; problem = '' }
     if (-not (Test-PantheonRelaySession -Settings $Settings -NowMs $NowMs)) { $result.problem = 'auth_session'; return $result }
     $out = Join-Path (Join-Path $Settings.DataRoot 'social') 'out'
     if (-not (Test-Path -LiteralPath $out)) { return $result }
@@ -768,6 +778,7 @@ function Send-PantheonRelayFeed {
         $body = '{"envs":[' + ((@($batch) | ForEach-Object { '{"env":' + $_.text + '}' }) -join ',') + ']}'
         $r = Invoke-PantheonRelayCall -Settings $Settings -NowMs $NowMs -Call ([pscustomobject]@{ method = 'POST'; path = '/v1/publish'; body = $body; session = $true })
         if ($r.status -eq 401) { $result.problem = 'auth_session'; break }
+        if (Test-PantheonRelayDayLimit $r.status ([string]$r.body)) { $result.limited = $true; break }
         if (-not $r.ok) {
             $result.problem = $(if ($r.problem) { $r.problem } else { 'the relay answered ' + $r.status })
             if ($r.status -eq 400) { Add-PantheonRelayNote ('the relay refused ' + $batch.Count + ' part(s) to publish: ' + ([string]$r.body).Substring(0, [Math]::Min(200, ([string]$r.body).Length))) }

@@ -23,7 +23,9 @@
     const one = words(state({ latest: { seq: 1, at: 1, sure: true, cards: [{ sure: true, read: read() }] } }));
     const two = words(state({ latest: { seq: 2, at: 1, sure: false, cards: [{ sure: true, read: read() }, { sure: false, read: read({ ranks: [7, 8] }) }] } }));
     const bad = words(state({ latest: { seq: 3, at: 1, sure: true, cards: [{ sure: true, read: read({ rank: null, ranks: [], stats: read().stats.map(s => Object.assign({}, s, { roll: null, least: null, most: null })) }) }] } }));
-    return /Madeup Rifle Saticron/.test(one) && /Zoom \(curse\)/.test(one) && /average 50 of 100/.test(one) && one.includes('+' + num('WeaponCritChanceMod', false, 0.75) + '%') && one.includes(' to +' + num('WeaponCritChanceMod', false, 1) + '%') &&
+    // (a curse's roll is shown the other way round: the strongest it could be is 0)
+    const curse = rivenCheckRoll({ curse: true, roll: 1 }) === 0 && rivenCheckRoll({ curse: true, roll: 0.15 }) === 85 && rivenCheckRoll({ curse: false, roll: 0.15 }) === 15 && rivenCheckRoll({ roll: null }) === null;
+    return curse && /100 is the mildest/.test(one) && /Madeup Rifle Saticron/.test(one) && /Zoom \(curse\)/.test(one) && /average 50 of 100/.test(one) && one.includes('+' + num('WeaponCritChanceMod', false, 0.75) + '%') && one.includes(' to +' + num('WeaponCritChanceMod', false, 1) + '%') &&
       /Old rolls: /.test(two) && /New rolls: /.test(two) && /once more to be sure/.test(two) && /also fit rank 7,/.test(two) && /read wrong/.test(bad) && !/undefined|null|NaN/.test(one + two + bad);
   });
 

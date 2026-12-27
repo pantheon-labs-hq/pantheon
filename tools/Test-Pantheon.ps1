@@ -3787,12 +3787,12 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $exFrames -eq 96 -and $exBad -eq 0 -and $exPart -ge 70 -and [Pantheon.TrailDraw]::Extent(648, [object[]]@(,@(0.0, 0.0, 0.0)), $null, 1.0).IsEmpty }
     # (2026-12-19, the owner's rule: nothing of Pantheon takes the foreground from the game) Every overlay window is a
     # ToastForm (shown without activation, WS_EX_NOACTIVATE, clicked through), the overlay never activates or focuses one,
-    # and the helper's window brought back when the tray stops is shown without being made the active window.
+    # and the console, once put away, is never shown again (2026-12-27).
     $nfOv = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1')); $nfHelper = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'))
-    Test-Check 'Overlay (2026-12-19, no focus taken): every overlay window is a no-activate, click-through ToastForm, none is activated or focused, and the helper window comes back after a tray stop without taking the foreground' {
+    Test-Check 'Overlay (2026-12-19, no focus taken): every overlay window is a no-activate, click-through ToastForm, none is activated or focused, and nothing brings the console back' {
         $forms = [regex]::Matches($nfOv, 'New-Object\s+(\S*Form)\b') | ForEach-Object { $_.Groups[1].Value }
         @($forms).Count -ge 12 -and @($forms | Where-Object { $_ -ne 'Pantheon.ToastForm' }).Count -eq 0 -and $nfOv -match 'ShowWithoutActivation \{ get \{ return true; \} \}' -and $nfOv -match 'p\.ExStyle \|= 0x08 \| 0x80 \| 0x80000 \| 0x20 \| 0x08000000' -and
-            $nfOv -notmatch '\.Activate\(|\.Focus\(|SetForegroundWindow|BringToFront' -and $nfHelper -match 'if \(\$State\.Tray\.Hidden\) \{ \[void\]\[Pantheon\.HelperWindow\]::Set\(\$true, \$false\) \}' }
+            $nfOv -notmatch '\.Activate\(|\.Focus\(|SetForegroundWindow|BringToFront' -and @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'helper') -File | Where-Object { $_.Extension -in '.psm1', '.ps1' -and [System.IO.File]::ReadAllText($_.FullName) -match 'HelperWindow\]::Set\(\$true|Show helper window' }).Count -eq 0 }
     # Fewer looks: the gap stays at the base while walking; twice it after a second standing still or with the map hidden,
     # two and a half times after five seconds hidden; back at once when the walk is found again.
     $gpT = New-Object Pantheon.TrailTracker; $gpT.Step = 1; $gpT.NewLevel('made-up'); $gpAt = 1000000; $gpWalk = @()
@@ -12242,7 +12242,11 @@ public static class PortauTestGlyphs {
             [void]$mfSlow.Add(@{ at = $mfNow + 30000; step = 'later'; ms = 2000; gen2 = 0 }); $mfC = Write-PantheonDevMemoryLine -State $mf -NowMs ($mfNow + 620001)
         } finally { $env:PANTHEON_DEV_MEMORY_MS = $was }
         $j = @([IO.File]::ReadAllLines((Join-Path $mfData 'dev-logwatch\memory.jsonl')) | ForEach-Object { $_ | ConvertFrom-Json })
-        $mfSaid = "$mfA $mfAsked $mfB $mfC | $((@($j[0].slow) | ForEach-Object { "$($_.step) $($_.ms)" }) -join ',') | $((@($j[1].slow) | ForEach-Object { $_.step }) -join ',') | $($null -ne $j[0].heapsMb -and $j[0].heapsMb -gt 0 -and $j[0].gcHandles -gt 0) | $(ConvertTo-Json -InputObject $j[0].logReadings -Compress)"
+        # (2026-12-27) Windows can stop offering these counters (seen on a PC in use: "Access is denied" in its event log). It is
+        # asked itself; then, and only then, the line is written without the figures, neither made up nor left out as a whole.
+        $mfGone = $(try { -not [Diagnostics.PerformanceCounterCategory]::Exists('.NET CLR Memory') } catch { $true })
+        if ($mfGone) { Write-Host '     (Windows offers no .NET memory counters right now: the line must do without them)' }
+        $mfSaid = "$mfA $mfAsked $mfB $mfC | $((@($j[0].slow) | ForEach-Object { "$($_.step) $($_.ms)" }) -join ',') | $((@($j[1].slow) | ForEach-Object { $_.step }) -join ',') | $(if ($mfGone) { $null -eq $j[0].heapsMb -and $null -eq $j[0].gcHandles } else { $null -ne $j[0].heapsMb -and $j[0].heapsMb -gt 0 -and $j[0].gcHandles -gt 0 }) | $(ConvertTo-Json -InputObject $j[0].logReadings -Compress)"
         if ($mfSaid -cne 'False True True True | the log 4700,the map 1200 | later | True | {"resumed||kept":7,"whole|none kept|kept":2}' -or $mfMs -gt 500) { Write-Host "      $mfSaid; asked in $mfMs ms, read in $([Pantheon.ClrFigures]::LastMs) ms"; $false } else { $true }
     }
     # (2026-12-25) What holds the memory, by part (PantheonHeapCount.cs): counted once after a game seen running has closed.
@@ -18320,7 +18324,7 @@ try {
     }
     # (Stability, 2026-12-20) A made-up relay that misbehaves: it takes a request and never answers, answers a byte at a
     # time, answers 503 or 429, or sends broken JSON. Raw TCP, so it can do what a real listener would not.
-    Test-Check 'relay (stability): a mail check ends at its first failure (no answer within 5 s, a 503, a 429) without calling the relay again for the other friends'' feeds, and the next call is made as usual; an answer that trickles in ends at the whole-answer limit; broken JSON, two values or text reach the page as no answer, and the helper''s own answer still reads; (background) while a check hangs the helper answers other routes at once, only one check runs, its summary is given once, and turning the relay off stops it at once' {
+    Test-Check 'relay (stability): a mail check ends at its first failure (no answer within 5 s, a 503, a busy 429; not a daily limit) without calling the relay again for the other friends'' feeds, and the next call is made as usual; an answer that trickles in ends at the whole-answer limit; broken JSON, two values or text reach the page as no answer, and the helper''s own answer still reads; (background) while a check hangs the helper answers other routes at once, only one check runs, its summary is given once, and turning the relay off stops it at once' {
         $box = [hashtable]::Synchronized(@{ mode = 'ok'; body = ''; seen = (New-Object System.Collections.ArrayList); stop = $false })
         $fake = [powershell]::Create()
         [void]$fake.AddScript({
@@ -18349,7 +18353,8 @@ try {
                                 $c.Close()
                             }
                             '503' { & $send 503 '{"error":"down"}'; $c.Close() }
-                            '429' { & $send 429 '{"error":"limit","what":"link_get"}'; $c.Close() }
+                            '429' { & $send 429 '{"error":"busy"}'; $c.Close() }
+                            'limit' { & $send 429 '{"error":"limit","message":"Over the limit.","what":"inbox"}'; $c.Close() }
                             'body' { & $send 200 $box.body; $c.Close() }
                             default { & $send 200 '{"ok":true}'; $c.Close() }
                         }
@@ -18376,6 +18381,9 @@ try {
                 $parts[$mode + ': quick'] = ($ms -lt $(if ($mode -eq 'drop') { 9000 } else { 3000 }))
                 if (-not $parts[$mode + ': one call'] -or -not $parts[$mode + ': quick']) { Write-Host ("      $mode took $ms ms; relay saw: " + ($new -join ' | ') + '; problem: ' + $r.problem) }
             }
+            # A daily limit reached for one kind of call: the check goes on with the others (the friends' feeds).
+            $box.mode = 'limit'; $before = $box.seen.Count; $r = & $sync; $new = @($box.seen | Select-Object -Skip $before)
+            $parts['limit: goes on'] = ($new.Count -gt 1 -and $new[0] -like 'GET /v1/inbox*' -and -not $r.ok)
             $box.mode = 'ok'; $before = $box.seen.Count
             $after = & $call @{ method = 'GET'; path = '/v1/me'; body = ''; session = $true }
             $parts['next call made'] = ($after.ok -and $box.seen.Count -eq $before + 1)
@@ -19800,7 +19808,8 @@ try {
         $ppMain = [IO.File]::ReadAllText((Join-Path $ppJs 'main.js'))
         $ppAll = (Get-ChildItem $ppJs -Filter '*.js' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
         $ppMain.Contains('function accountPending() {') -and $ppMain.Contains('accountPlayAsked = true;') -and
-            ([regex]::Matches($ppAll, "accountPending\(\) \? accountReadingLine\(\) : el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 6 -and
+            ([regex]::Matches($ppAll, "\bif \(accountPending\(\)\) return accountReadingLine\(\);")).Count -eq 1 -and
+            ([regex]::Matches($ppAll, "\bnoAccountLine\('")).Count -ge 12 -and
             ([regex]::Matches($ppAll, "(?m)^\s*if \(!account\)[^\r\n]*?\.push\(el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 0 -and
             ([regex]::Matches($ppMain, "accountPlay == null && !accountPlayAsked")).Count -eq 2
     }
@@ -20509,6 +20518,71 @@ try {
     # Session 6: icons and shortcuts (scratch shortcut folders only).
     Add-Type -AssemblyName System.Drawing
     $launcher = Join-Path $repoRoot 'Start-Pantheon.cmd'
+    # (2026-12-27, a new player's first start) The starter alone in a folder, as Windows unpacks it when it is double-clicked
+    # inside the zip; and beside a made-up helper that ends with a code: 3 is kept in the window (pause), 0 and 1 are not.
+    Test-Check 'Start-Pantheon.cmd: alone (started inside the zip) it says to extract the zip first; it waits for a key only where the helper said why it could not start' {
+        $fs = Join-Path $env:TEMP ('pantheon-starter-' + [guid]::NewGuid().ToString('N')); $keepQuiet = $env:PANTHEON_QUIET_START
+        try {
+            [void][IO.Directory]::CreateDirectory($fs); Copy-Item -LiteralPath $launcher -Destination $fs
+            $run = { $o = ('' | & "$env:SystemRoot\System32\cmd.exe" /c "`"$fs\Start-Pantheon.cmd`"" 2>&1 | Out-String); [pscustomobject]@{ text = $o; code = $LASTEXITCODE } }
+            $alone = & $run
+            [void][IO.Directory]::CreateDirectory((Join-Path $fs 'helper'))
+            $said = foreach ($c in 0, 1, 3) { [IO.File]::WriteAllText((Join-Path $fs 'helper\Start-Pantheon.ps1'), "Write-Host 'made-up helper'`r`nexit $c"); & $run }
+            $env:PANTHEON_QUIET_START = 'hidden'; $quiet = & $run
+            # pause's own words follow Windows' language: a window that waited says one line more than the helper did.
+            $lines = { param($r) @($r.text -split "`r?`n" | Where-Object { $_.Trim() }).Count }
+            $alone.code -eq 1 -and $alone.text -match 'extract the zip first' -and $said[0].code -eq 0 -and (& $lines $said[0]) -eq 1 -and (& $lines $said[1]) -eq 1 -and
+                (& $lines $said[2]) -eq 2 -and (& $lines $quiet) -eq 1 -and @($said | Where-Object { $_.text -match 'extract' }).Count -eq 0
+        } finally { $env:PANTHEON_QUIET_START = $keepQuiet; Remove-Item -LiteralPath $fs -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    # (2026-12-27) A real console window of its own, minimized: with click-to-select on and, where this Windows lets a program
+    # begin one, a selection going on. What the start does first turns both off, and gives the mode back at the end.
+    Test-Check 'a click in the helper''s console can''t hold Pantheon up: click-to-select goes off at the start, a selection already begun is ended, and the console gets its own mode back' {
+        $cw = Join-Path $env:TEMP ('pantheon-console-' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($cw)
+        try {
+            $code = @'
+param($Source, $Out)
+Add-Type -TypeDefinition ([IO.File]::ReadAllText($Source)) -Language CSharp
+Add-Type -Name Try -Namespace Made -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m); [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m); [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);'
+$in = [Made.Try]::GetStdHandle(-10); $m = [uint32]0
+[void][Made.Try]::GetConsoleMode($in, [ref]$m); [void][Made.Try]::SetConsoleMode($in, ($m -bor 0xC0)); [void][Made.Try]::GetConsoleMode($in, [ref]$m); $before = $m
+[void][Made.Try]::PostMessage([Made.Try]::GetConsoleWindow(), 0x111, [IntPtr]0xFFF2, [IntPtr]::Zero); Start-Sleep -Milliseconds 400   # the window menu's Mark
+$began = [Pantheon.HelperWindow]::Selecting()
+$kept = [Pantheon.HelperWindow]::NoClickToSelect(); [void][Made.Try]::GetConsoleMode($in, [ref]$m); $during = $m; $still = [Pantheon.HelperWindow]::Selecting()
+if (-not $still) { Write-Host 'written' }
+[Pantheon.HelperWindow]::GiveBack($kept); [void][Made.Try]::GetConsoleMode($in, [ref]$m)
+[IO.File]::WriteAllText($Out, "$before|$during|$m|$began|$still")
+'@
+            [IO.File]::WriteAllText((Join-Path $cw 'try.ps1'), $code)
+            $p = Start-Process powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f (Join-Path $cw 'try.ps1'), (Join-Path $repoRoot 'helper\PantheonWindow.cs'), (Join-Path $cw 'out.txt')) -WindowStyle Minimized -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the console stood still' }
+            $o = [IO.File]::ReadAllText((Join-Path $cw 'out.txt')).Split('|')
+            Write-Host "     (console modes $($o[0..2] -join ', '); a selection was begun: $($o[3]))"
+            ([int]$o[0] -band 0x40) -and -not ([int]$o[1] -band 0x40) -and ([int]$o[2] -band 0x40) -and $o[4] -eq 'False'
+        } finally { Remove-Item -LiteralPath $cw -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    # (2026-12-27; the owner: "a console associated with pantheon should never be visible") The real starter, minimized as a
+    # shortcut opens it, over a made-up helper that looks at its own console and at the note, then ends in each way.
+    Test-Check 'no console to be seen: the start puts it away before Pantheon loads, shows "Pantheon is starting" without the focus, and the note goes when Pantheon is there; a stand-in shows neither' {
+        $nc = Join-Path $env:TEMP ('pantheon-noconsole-' + [guid]::NewGuid().ToString('N')); $was = @{}; foreach ($k in 'PANTHEON_NO_BROWSER', 'PANTHEON_TRAY_HIDE', 'PANTHEON_TEST_OFFSCREEN', 'PANTHEON_QUIET_START') { $was[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $null) }
+        try {
+            [void][IO.Directory]::CreateDirectory((Join-Path $nc 'helper')); Copy-Item -LiteralPath $launcher -Destination $nc
+            foreach ($f in 'Start-Pantheon.ps1', 'PantheonWindow.cs', 'PantheonStartNote.cs') { Copy-Item -LiteralPath (Join-Path $repoRoot "helper\$f") -Destination (Join-Path $nc 'helper') }
+            [IO.File]::WriteAllText((Join-Path $nc 'helper\Pantheon.Helper.psm1'), @'
+Add-Type -Name Look -Namespace Made -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();'
+function Start-PantheonHelper {
+    $see = { $n = [Made.Look]::FindWindowW([NullString]::Value, 'Pantheon is starting'); "$([Made.Look]::IsWindowVisible([Made.Look]::GetConsoleWindow())),$($n -ne [IntPtr]::Zero),$($n -ne [IntPtr]::Zero -and $n -eq [Made.Look]::GetForegroundWindow())" }
+    Start-Sleep -Milliseconds 1200; $a = & $see; [Pantheon.StartNote]::Close(); Start-Sleep -Milliseconds 500; $b = & $see
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'saw.txt'), "$a|$b")
+    return 0
+}
+'@)
+            $go = { $saw = Join-Path $nc 'helper\saw.txt'; Remove-Item -LiteralPath $saw -ErrorAction SilentlyContinue; $p = Start-Process -FilePath (Join-Path $nc 'Start-Pantheon.cmd') -WindowStyle Minimized -PassThru; if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the starter did not end' }; [IO.File]::ReadAllText($saw) }
+            $real = & $go; $env:PANTHEON_QUIET_START = 'shown'; $quiet = & $go; $env:PANTHEON_QUIET_START = $null; $env:PANTHEON_NO_BROWSER = '1'; $stand = & $go
+            Write-Host "     (console seen, note there, note in front; then after it went: $real; quiet $quiet; stand-in $stand)"
+            $real -ceq 'False,True,False|False,False,False' -and $quiet -ceq 'False,False,False|False,False,False' -and $stand -match '^\w+,False,False\|'
+        } finally { foreach ($k in $was.Keys) { [Environment]::SetEnvironmentVariable($k, $was[$k]) }; Remove-Item -LiteralPath $nc -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     $wsh = New-Object -ComObject WScript.Shell
     # (s57) The suite runs from a development folder, so its shortcuts are "Pantheon (dev build)".
     $lnkDesk = Join-Path $env:PANTHEON_SHORTCUT_DESKTOP 'Pantheon (dev build).lnk'

@@ -89,6 +89,6 @@
     const codeBack = await S.fingerprint(back.vault.dl.id).then(C.friendCode);
     const okCard = (await S.verifyCard(back.card)).ok;
     return kaiFirst === 'arsenal,mods' && cassFirst === '' && plan.some(c => c.label === 'acct.arsenal' && c.rotate && c.drop.includes(kai.card.id))
-      && kaiSecond === 'mods' && cassSecond === 'arsenal,mods' && code === codeBack && okCard && back.vault.dl.seq === 2 || [kaiFirst, cassFirst, kaiSecond, cassSecond, code === codeBack, okCard].join(' / ');
+      && kaiSecond === 'mods' && cassSecond === 'arsenal,mods' && code === codeBack && okCard && back.vault.dl.seq > ana.vault.dl.seq || [kaiFirst, cassFirst, kaiSecond, cassSecond, code === codeBack, okCard].join(' / ');
   });
 })(window.PantheonTest);

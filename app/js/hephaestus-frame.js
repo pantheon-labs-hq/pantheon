@@ -935,7 +935,7 @@ function frameForgeDraw() {
         frameForge.message = notes.length ? 'Left out: ' + notes.join('; ') + '.' : '';
         redraw();
       } }, (cfg.name || 'Config ' + CONFIG_LETTERS[cfg.config]).toUpperCase()))
-      : [el('span', { class: 'dim' }, account ? 'Not in your arsenal: no configs of yours to open.' : 'Import your account (Muninn) to open your own configs here.')]));
+      : [el('span', { class: 'dim' }, account ? 'Not in your arsenal: no configs of yours to open.' : 'Load your account in Inventory to open your own configs here.')]));
   // Only what I own.
   const ownTick = el('input', { type: 'checkbox', 'aria-label': 'Only what I own' });
   ownTick.checked = ownedOnly; ownTick.disabled = !account;
@@ -1063,7 +1063,7 @@ function frameForgeDraw() {
     second && frameForge.aurab ? el('p', { class: 'dim' }, f.name + ' has two aura slots: both auras are counted.') : null,
     bodies ? el('p', { class: 'dim' }, 'Each brother has his own aura slot, and both benefit from both auras: ' + bodies[0] + '\'s and ' + bodies[1] + '\'s numbers each count the two. They share the Archon shards; arcanes and the Helminth ability are each brother\'s own.') : null,
     lacking.length ? el('p', {}, el('b', {}, 'You don\'t have: '), lacking.map(m => m.name + (m.have == null ? '' : ' (yours is rank ' + m.have + ', this wants ' + m.rank + ')')).join(', ') + '.') : null,
-    el('div', { class: 'row-actions' }, el('label', { 'aria-description': account ? 'On: the lists offer only the mods and arcanes you own, at your highest rank, and the Helminth abilities yours has. Off: everything, and what you lack is marked.' : 'Import your account (Muninn) to use this.' }, ownTick, ' Only what I own'),
+    el('div', { class: 'row-actions' }, el('label', { 'aria-description': account ? 'On: the lists offer only the mods and arcanes you own, at your highest rank, and the Helminth abilities yours has. Off: everything, and what you lack is marked.' : 'Load your account in Inventory to use this.' }, ownTick, ' Only what I own'),
       arrange, forma ? el('span', { class: 'dim' }, 'Giving every mod a slot of its own polarity would take ' + forma + ' Forma.') : el('span', { class: 'dim' }, 'Every mod sits on a slot of its own polarity.')),
     el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Helminth'), helmSel, slotSel),
     frameForge.helminth && typeof guardSubsumeNote === 'function' ? guardSubsumeNote(frameForge.helminth.ability) : null,

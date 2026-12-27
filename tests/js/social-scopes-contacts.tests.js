@@ -73,4 +73,15 @@
       && P.find(removed, 'K') === null && P.find(linked, 'K').linked === 'file-7' && P.cardOf(list, 'A').dev === 'a1' && P.find(list, 'A').state === 'pending'
       && P.add(list, card('A', 'Ana#456', 1, 'a1', dl('A', 1, ['a1'])), 'file', NOW).contact.state === 'friend';
   });
+
+  T('social contacts: a restore from an old kit, and a second one later, are taken by a friend who saw newer lists and cards', async () => {
+    const S = window.PantheonSocialCrypto, C = window.PantheonSocialCodes;
+    const made = await S.makeIdentity({ name: 'Kai#123', now: NOW, label: 'Desk' }), body = S.kitBody(made.vault, 'Kai#123', { list: [] });
+    const dl = await S.signDeviceList({ id: made.card.id, seq: 5, made: NOW, devs: made.vault.dl.devs }, C.fromB64u(body.rec));
+    const card = await S.signCard(Object.assign({}, made.card, { dl, seq: 9 }), C.fromB64u(made.vault.dev.pkcs8));
+    let list = P.add(P.empty(), card, 'link', NOW).list;
+    const first = await S.restore(body, { now: NOW + 60000 }), a = P.applyCard(list, first.card, NOW + 60000);
+    const second = await S.restore(body, { now: NOW + 86400000 }), b = P.applyCard(a.list, second.card, NOW + 86400000);
+    return (a.status === 'updated' && b.status === 'updated' && P.cardOf(b.list, made.card.id).box === second.card.box) || a.status + ' ' + b.status;
+  });
 })(window.PantheonTest);

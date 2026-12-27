@@ -58,7 +58,7 @@ function rankUpsLine(r) {
 function renderRankUps() {
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, V = rankUpsView;
   const box = el('section', { class: 'card section', 'aria-labelledby': 'ru-head' }, el('h2', { id: 'ru-head' }, 'Mods ranked up'));
-  if (!meta || !meta.key) { box.append(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.')); return [box]; }
+  if (!meta || !meta.key) { box.append(noAccountLine('No account loaded yet.')); return [box]; }
   if (V.stamp !== meta.key + '|' + meta.importedAt) rankUpsLoad(meta);
   rankUpsWatch();
   if (V.state === 'error') box.append(el('p', { class: 'warn', role: 'alert' }, 'Couldn\u2019t read your rank-ups (' + V.error + '). ', el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => rankUpsLoad(meta) }, 'Try again')));

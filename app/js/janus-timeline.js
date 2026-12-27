@@ -69,7 +69,7 @@ async function timelineLoad(key, more) {
 function renderJanusTimeline() {
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   const box = el('section', { class: 'card section', 'aria-labelledby': 'tl-head' }, el('h2', { id: 'tl-head' }, 'Timeline'));
-  if (!meta || !meta.key) { box.append(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.')); return [box]; }
+  if (!meta || !meta.key) { box.append(noAccountLine('No account loaded yet.')); return [box]; }
   if (janusTimeline.key !== meta.key) { timelineLoad(meta.key, false); box.append(el('p', { class: 'dim', role: 'status' }, 'Reading your account’s timeline…')); return [box]; }
   const pick = el('select', { 'aria-label': 'Show', onchange: ev => { janusTimeline.kind = ev.target.value; timelineLoad(meta.key, false); } },
     ...TIMELINE_KINDS.map(([id, label]) => el('option', { value: id, selected: janusTimeline.kind === id ? '' : null }, label)));

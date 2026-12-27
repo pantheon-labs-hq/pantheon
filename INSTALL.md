@@ -11,8 +11,8 @@ Pantheon needs no installer and no administrator rights. It runs with Windows' o
    The long code it prints must match the code in the `.sha256.txt` file. If it doesn't, don't use the zip; download both again.
 3. Right-click the zip, choose **Properties**, tick **Unblock** if it's there, then **OK**. (Windows marks downloaded files; unblocking stops it asking about every script.)
 4. Right-click the zip, **Extract All…**, and pick a folder you'll keep, for example `Documents\Pantheon`.
-5. In that folder, double-click **Start-Pantheon.cmd**. If Windows SmartScreen asks, choose **More info**, then **Run anyway**.
-6. A small console window opens for a moment (that is the helper; it puts itself away) and Pantheon opens in its own window. The first start downloads the game data, which takes a few seconds.
+5. In that folder, double-click **Start-Pantheon.cmd**. If Windows SmartScreen asks, choose **More info**, then **Run anyway**. If Windows 11 blocks it with no **Run anyway** (its Smart App Control does that to downloaded scripts), delete the folder, do step 3, and extract the zip again.
+6. A small window says **Pantheon is starting**, then Pantheon opens in its own window. (Started from this file, a console window can show for about a second first; from the shortcuts Pantheon makes, it doesn't.) The first start downloads the game data, which takes a few seconds.
 
 To stop Pantheon, close its window. (If you switched on "Keep Pantheon running in the background" in Settings, or Pantheon is open in your browser, choose **Quit Pantheon** at its icon near the clock.) Pantheon only listens on your own PC (`127.0.0.1`); nothing on your network can reach it.
 
@@ -35,7 +35,7 @@ Either way its shortcuts, the `pantheon://` link and the task that wakes the PC 
 Look in `docs/troubleshooting.md` or on [the website's help page](https://pantheon-labs-hq.com/help), ask on [Discord](https://pantheon-labs-hq.com/discord), or [report it](https://pantheon-labs-hq.com/report).
 
 ## AlecaFrame
-If you use AlecaFrame, Pantheon reads its inventory file automatically (read only). Without AlecaFrame, import an inventory JSON in **Muninn**. See `docs/security.md` for exactly what Pantheon reads and sends.
+If you use AlecaFrame, Pantheon reads its inventory file automatically (read only). Without it, **Inventory** in the sidebar has two more ways: your Warframe sign-in (Mastery Rank, lifetime stats and what you have equipped) or an inventory file. Builds, World and Look up need no account. See `docs/security.md` for exactly what Pantheon reads and sends.
 
 ## Tested on
 | System | Version | Hardware | What was tried |

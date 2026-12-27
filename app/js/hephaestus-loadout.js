@@ -645,7 +645,7 @@ function forgeLoadoutSide(idx) {
   }
   if (slot === 'focus') {
     const f = account && account.summary ? account.summary.focus : null, own = forgeLoadout.lo.focus;
-    if (!f && !own) return el('div', { class: 'lo-side' }, el('h3', {}, 'Focus school'), el('p', { class: 'dim' }, 'Your Focus school comes from your account. Load it in Muninn.'));
+    if (!f && !own) return el('div', { class: 'lo-side' }, el('h3', {}, 'Focus school'), el('p', { class: 'dim' }, 'Your Focus school comes from your account. Load it in Inventory.'));
     const pts = ((f && f.points) || []).filter(p => p.points > 0).sort((a, b) => b.points - a.points);
     return el('div', { class: 'lo-side' }, el('h3', {}, 'Focus school'),
       el('p', {}, own ? 'This loadout uses ' + own + '.' : f.active ? 'The school you have on is ' + f.active + '.' : 'No school is chosen.', f ? ' ' + f.waysUnlocked + PantheonFormat.word(f.waysUnlocked, ' way', ' ways') + ' unlocked in all.' : ''),
@@ -766,7 +766,7 @@ function forgeLoadoutListPicker() {
   const S = forgeLoadoutPick;
   if (pantheonLoadouts === null) { pantheonLoadouts = []; loadPantheonLoadouts().then(forgeLoadoutRedraw); }
   const all = forgeLoadoutPickEntries();
-  if (!all.length) return el('div', { class: 'lo-list' }, el('p', { class: 'dim' }, !account ? 'Your in-game loadouts come from your account. Load it in Muninn; until then you can fill the slots by hand and save them as a Pantheon loadout.'
+  if (!all.length) return el('div', { class: 'lo-list' }, el('p', { class: 'dim' }, !account ? 'Your in-game loadouts come from your account. Load it in Inventory; until then you can fill the slots by hand and save them as a Pantheon loadout.'
     : 'Your account has no saved loadouts, and you have made none in Pantheon. Fill the slots, give the loadout a name and save it.'));
   const shown = PantheonLoadout.pickOrder(all, S.sort, S.query);
   const use = e => {
@@ -829,7 +829,7 @@ function forgeLoadoutCountText(shown, all) {
 }
 function forgeLoadoutList() {
   const presets = (account && account.presets) || [];
-  if (!account) return el('div', { class: 'lo-list' }, el('p', { class: 'dim' }, 'Your in-game loadouts come from your account. Load it in Muninn; until then you can fill the slots by hand.'));
+  if (!account) return el('div', { class: 'lo-list' }, el('p', { class: 'dim' }, 'Your in-game loadouts come from your account. Load it in Inventory; until then you can fill the slots by hand.'));
   if (!presets.length) return el('div', { class: 'lo-list' }, el('p', { class: 'dim' }, 'Your account has no saved loadouts.'));
   const rows = presets.slice().sort((a, b) => Number(!!b.active) - Number(!!a.active)).map(p => {
     const names = ['frame', 'primary', 'secondary', 'melee'].map(s => { const o = forgeLoadoutOwn(p.items[s]); return o ? o.name : ''; }).filter(Boolean);
@@ -937,7 +937,7 @@ function forgeLoadoutLast() {
 // puts it on the Operator tab (its numbers and its artifact screen).
 function forgeLoadoutOperator() {
   const A = typeof PantheonAmp !== 'undefined' ? PantheonAmp : null, op = account && account.summary ? account.summary.operator : null;
-  if (!A || !op) return [el('p', { class: 'dim lo-tab-note' }, 'Import your account (Muninn) to see your Operator\'s Amp, Tektolyst Artifact and arcanes here.')];
+  if (!A || !op) return [el('p', { class: 'dim lo-tab-note' }, 'Load your account in Inventory to see your Operator\'s Amp, Tektolyst Artifact and arcanes here.')];
   const table = typeof wiki !== 'undefined' && wiki && wiki.abilities ? wiki.abilities : {}, amps = table.amps || {}, arcTable = table.operatorArcanes || {};
   const ampItem = op.amp ? ((account.arsenal || []).find(a => a.source === 'OperatorAmps' && a.id === op.amp) || null) : null;
   const amp = ampItem && Object.keys(amps).length ? A.fromOwned(amps, ampItem.parts || [], ampItem.name) : null;

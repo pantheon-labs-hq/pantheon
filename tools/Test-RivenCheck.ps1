@@ -89,7 +89,7 @@ try {
         $t = New-PantheonRivenTrack -NowMs 0; $a = @(Read-PantheonRivenLines -Engine $engine -Lines $old)
         [void](Update-PantheonRivenTrack -Track $t -Cards $a -Whole -NowMs 1); [void](Update-PantheonRivenTrack -Track $t -Cards $a -NowMs 2); $o1 = Format-PantheonRivenOverlay -Latest $t.latest -NowMs 1000
         [void](Update-PantheonRivenTrack -Track $t -Cards $a -NowMs 3); $o2 = Format-PantheonRivenOverlay -Latest $t.latest -NowMs 1000
-        $o1.rows[0].unsure -and $o2.title -eq 'Riven: Braton Prime Saticron' -and $o2.rows.Count -eq 4 -and $o2.rows[0].name -eq 'Critical Chance' -and $o2.rows[0].value -match '^\+222\.7%   \d{1,3}$' -and $o2.rows[2].name -eq 'Zoom (curse)' -and $o2.rows[2].value -match '^-34\.2%' -and
+        $o1.rows[0].unsure -and $o2.title -eq 'Riven: Braton Prime Saticron' -and $o2.rows.Count -eq 4 -and $o2.rows[0].name -eq 'Critical Chance' -and $o2.rows[0].value -match '^\+222\.7%   \d{1,3}$' -and $o2.rows[2].name -eq 'Zoom (curse)' -and $o2.rows[2].value -match '^-34\.2%   (\d{1,3})$' -and [Math]::Abs([int]$Matches[1] - 100 * (1 - [double]$t.latest.cards[0].read.stats[2].roll)) -le 0.51 -and $o2.foot -match 'For a curse, 100 is the mildest' -and
             $o2.rows[3].pick -and -not $o2.rows[0].unsure -and $o2.until -eq 21000 -and $o2.riven -and (& (Get-Module Pantheon.RivenScreen) { (Format-PantheonRivenNumber faction 1.4) + ' ' + (Format-PantheonRivenNumber flat 2.7) }) -eq 'x1.40 +2.7'
     }
     Test-Riven 'what the page is told: nothing before the first start; the kept readings only with a reading it does not have; it survives JSON' {

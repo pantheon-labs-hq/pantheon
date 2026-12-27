@@ -99,6 +99,7 @@ const requestsBlockLocal = socialBlock, requestsUnblockLocal = socialUnblock;
 // A block (from anywhere on the page) also refuses the key on the relay when connected; otherwise at the next check.
 socialBlock = async function (id) {
   await requestsBlockLocal(id);
+  if (typeof helpForget === 'function') helpForget();   // what they shared leaves this PC
   if (social.me.requests) { social.me = Object.assign({}, social.me, { requests: PantheonRequests.dropOut(PantheonRequests.dropIn(social.me.requests, id), id) }); await socialSaveMe(); }
   try { await requestsRefuseSync(); } catch (e) { }
   try { if (typeof relayAccessSync === 'function') await relayAccessSync(); } catch (e) { /* the next mail check */ }
@@ -167,6 +168,9 @@ async function requestsSend(card, note, quiet, prove) {
 const requestsAddLocal = socialAddFriend;
 socialAddFriend = async function (card, how) {
   const r = await requestsAddLocal(card, how);
+  // A new friend has none of my keys, also one who was a friend before: they dropped them when they removed me, or their
+  // mailbox refused them while I was blocked. So nothing counts as already given to them.
+  if (r.status === 'added' && typeof relayKeysAgain === 'function') await relayKeysAgain(card.id);
   if (r.status === 'added' && (how === 'link' || how === 'qr') && typeof relayOn === 'function' && relayOn() && requestsConductAgreed()) requestsSend(card, '', true).catch(() => null);
   return r;
 };
@@ -239,7 +243,8 @@ async function requestsRead() {
     const known = asked || asker;
     if (!asked && requestsAskers() === 'nobody') { if (!asker) { drop.push(m.id); continue; } }   // (piece 8) unopened
     if (known) {
-      const o = await X.open(json, social.ring, id => (id === known.id ? Object.assign({}, known.card, { dl: known.card.dl, oldBoxes: [] }) : null), now);
+      let o;
+      try { o = await X.open(json, social.ring, id => (id === known.id ? Object.assign({}, known.card, { dl: known.card.dl, oldBoxes: [] }) : null), now); } catch (e) { o = { ok: false }; }
       if (o.ok && asked && (o.kind === 'req.ok' || o.kind === 'req')) {
         const card = o.data.card;   // their answer (or their own request, crossing mine) carries their newest card
         const c = card && card.id === asked.id ? await socialCheckCard(card) : { ok: false };
@@ -269,7 +274,8 @@ async function requestsRead() {
     // (Security review, 2026-12-25) From the relay, but not passed on as a request: a changed Pantheon could leave the mark
     // off to get past the relay's daily limit and "Nobody". Not opened (it may be a new friend's mail, a step early).
     if (m.mark === 'mail') { requestsTried.add(m.id); continue; }
-    const q = await R.openRequest(json, social.ring, now);
+    let q;
+    try { q = await R.openRequest(json, social.ring, now); } catch (e) { q = { ok: false }; }   // one that can't be read never keeps the rest from being read
     if (!q.ok) { requestsTried.add(m.id); continue; }
     const contact = PantheonContacts.find(social.contacts, q.from);
     if (contact && contact.state === 'blocked') { drop.push(m.id); continue; }
@@ -314,11 +320,32 @@ async function requestsWhisperIn(id, typed) {
   }
   return { status: t.status, name, left: R.WHISPER_TRIES - (t.check.tries || 0) };
 }
+// A friend who is on my list asks again: they had removed or blocked me, or lost their list. I never took them off, so
+// it is answered at once with my card, and they get my keys again. At most 3 times a day for one friend: each answer
+// costs mail from my daily limit at the relay. Returns true when the contact changed.
+const REQUESTS_AGAIN_MAX = 3, REQUESTS_AGAIN_MS = 24 * 3600 * 1000;
+async function requestsFriendAsks(c, r) {
+  const now = Date.now(), again = (Array.isArray(c.again) ? c.again : []).filter(t => t > now - REQUESTS_AGAIN_MS && t <= now);
+  if (again.length >= REQUESTS_AGAIN_MAX || !r.data.card || r.data.card.id !== c.id) return false;
+  const checked = await socialCheckCard(r.data.card);
+  if (!checked.ok) return false;
+  const step = PantheonContacts.applyCard(social.contacts, r.data.card, now);
+  if (step.status === 'conflict' || step.status === 'blocked') return false;
+  const patch = Object.assign({ again: again.concat([now]) }, r.data.glyph ? { glyph: String(r.data.glyph) } : {});
+  social.contacts = { v: 1, list: (step.list.list || []).map(x => (x.id === c.id ? Object.assign({}, x, patch) : x)) };
+  const card = PantheonContacts.find(social.contacts, c.id).card;
+  await socialPost('/api/social/out', [await requestsSeal('req.ok', Object.assign({ card: social.me.card }, requestsGlyph() ? { glyph: requestsGlyph() } : {}), card, now + PantheonRequests.REQ_MS)]);
+  if (typeof relayKeysAgain === 'function') await relayKeysAgain(c.id);
+  requestsShareSoon();
+  requestsCheckSoon();
+  return true;
+}
 // What a friend sent that is not their shared parts (social.js's reading of the store hands it here): a name check to
 // answer, the answer to mine. Returns true when the contacts changed (social.js saves them).
 async function requestsOnFriendContent(r) {
   const c = PantheonContacts.find(social.contacts, r.from);
   if (!c || c.state !== 'friend') return false;
+  if (r.kind === 'req') return requestsFriendAsks(c, r);
   if (r.kind === 'presence') return typeof presenceTake === 'function' ? presenceTake(r) : false;   // (piece 7) presence.js
   if (typeof helpOnFriendContent === 'function') { const h = await helpOnFriendContent(r); if (h !== undefined) return h; }   // (step 3) help.js
   const patch = c2 => { social.contacts = { v: 1, list: (social.contacts.list || []).map(x => (x.id === c.id ? Object.assign({}, x, c2) : x)) }; return true; };

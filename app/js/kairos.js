@@ -204,7 +204,7 @@ function kairosNightwave(world, now) {
 // One line under the checklist: where the game ticks come from and how fresh they are.
 function kairosGameLine(now) {
   const facts = typeof account !== 'undefined' && account ? account.kairos : null;
-  if (!facts) return 'Connect AlecaFrame in Muninn and Pantheon ticks what it can see you did in the game. The rest you tick yourself.';
+  if (!facts) return 'Load your account in Inventory and Pantheon ticks what it can see you did in the game. The rest you tick yourself.';
   if (!facts.known) return 'Pantheon will tick what you did in the game after it next reads your inventory (when AlecaFrame saves it). The rest you tick yourself.';
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   const at = meta && (Number(meta.sourceTime) || Number(meta.importedAt));
@@ -432,7 +432,7 @@ function renderKairos() {
         kairosRedraw();
       });
       return el('p', {}, el('label', { class: 'sec-toggle' }, cb, " Also tell me when a rotating shop (Baro Ki'Teer, Varzia, Teshin's weekly offer, Acrithis, an operation) has wares I do not have"),
-        el('br'), el('span', { class: 'dim' }, 'Once per rotation: "Baro Ki\'Teer: 12 wares on sale now, 9 you do not have." Needs your account (Muninn).'));
+        el('br'), el('span', { class: 'dim' }, 'Once per rotation: "Baro Ki\'Teer: 12 wares on sale now, 9 you do not have." Needs your account (Inventory).'));
     })(),
     // (s57) Foundry items ready to claim (the boosters icon's red pip, on the phone): off unless ticked.
     (() => {

@@ -99,9 +99,10 @@
   });
 
   T('Lugh > Breadth: the section shows the counts, what is worth a look first and every system with its wiki line; without an account it asks for one', () => {
-    const had = { account: window.account, pd: window.plainDetails };
+    const had = { account: window.account, pd: window.plainDetails, line: window.noAccountLine };
     try {
       if (typeof window.plainDetails !== 'function') window.plainDetails = (k, s, ...kids) => el('details', {}, el('summary', {}, s), ...kids);
+      window.noAccountLine = words => el('p', { role: 'status' }, words);   // (the page's own: first-start.tests.js)
       window.account = MID;
       const box = el('div', {}, ...lughBreadthSection());
       const rows = box.querySelectorAll('table.data tr').length - 1;
@@ -111,6 +112,7 @@
         && /Not used yet/.test(box.textContent) && /needs your account/.test(none.textContent) && !none.querySelector('table');
     } finally {
       window.account = had.account; if (had.pd === undefined) delete window.plainDetails;
+      if (had.line === undefined) delete window.noAccountLine; else window.noAccountLine = had.line;
     }
   });
 })(window.PantheonTest);

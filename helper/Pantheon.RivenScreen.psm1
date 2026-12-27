@@ -350,7 +350,7 @@ function Format-PantheonRivenNumber {
 
 function Format-PantheonRivenOverlay {
     # The overlay's piece for a reading (Box.Relic, drawn by Pantheon.Overlay.psm1 like the relic rewards): one row a stat with
-    # its value and its roll from 0 (the least it could have been) to 100 (the most). Two cards: both, left
+    # its value and its roll from 0 to 100 (the best it could have been: the most, for a curse the mildest). Two cards: both, left
     # first; of one weapon they are a cycle's, and the game has the old rolls at the left whichever is picked.
     param($Latest, [long]$NowMs)
     $rows = @(); $cards = @($Latest.cards); $ranks = @()
@@ -360,13 +360,13 @@ function Format-PantheonRivenOverlay {
         if ($cards.Count -gt 1) { $rows += @{ name = $(if ([string]$cards[0].read.weapon -eq [string]$cards[1].read.weapon) { if ($i) { 'New rolls' } else { 'Old rolls' } } elseif ($i) { 'Right card' } else { 'Left card' }); value = $(if ($null -ne $mean) { "average $mean" } else { '' }); pick = $true; unsure = $false } }
         foreach ($s in @($r.stats)) {
             $v = Format-PantheonRivenNumber -Kind $s.kind -Number $s.number
-            if ($null -ne $s.roll) { $v += '   ' + [int][math]::Round(100 * [double]$s.roll) }
+            if ($null -ne $s.roll) { $v += '   ' + [int][math]::Round(100 * $(if ($s.curse) { 1 - [double]$s.roll } else { [double]$s.roll })) }
             $rows += @{ name = [string]$s.label + $(if ($s.curse) { ' (curse)' } else { '' }); value = $v; pick = $false; unsure = (-not $cards[$i].sure -or $null -eq $s.roll) }
         }
         if ($cards.Count -eq 1 -and $null -ne $mean) { $rows += @{ name = 'Average of the good stats'; value = "$mean"; pick = $true; unsure = $false } }
         if (@($r.ranks).Count -gt 1 -and $ranks -notcontains $r.rank) { $ranks += $r.rank }
     }
-    $foot = $(if (-not $Latest.sure) { 'Reading it once more to be sure.' } else { 'Rolls from 0 (lowest) to 100 (highest).' + $(if ($ranks.Count) { " Worked out for rank $($ranks -join ' and ')." } else { '' }) })
+    $foot = $(if (-not $Latest.sure) { 'Reading it once more to be sure.' } else { 'Rolls from 0 to 100 (best).' + $(if (@($cards | Where-Object { @($_.read.stats | Where-Object { $_.curse }).Count }).Count) { ' For a curse, 100 is the mildest.' } else { '' }) + $(if ($ranks.Count) { " Worked out for rank $($ranks -join ' and ')." } else { '' }) })
     $first = $cards[0].read
     return @{ title = 'Riven: ' + (([string]$first.weapon + ' ' + $(if ($cards.Count -eq 1) { [string]$first.word } else { '' })).Trim()); rows = $rows; foot = $foot; until = ($NowMs + $script:RivenShowMs); riven = $true }
 }

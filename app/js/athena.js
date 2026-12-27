@@ -265,7 +265,7 @@ function athenaFrameRun(idx, key) {
 function athenaFrameSection(idx) {
   const title = el('h2', {}, 'Your Warframes, role by role');
   if (typeof PantheonFramePlanner === 'undefined' || typeof framePlannerFrames !== 'function' || typeof framePlannerCtx !== 'function' || !wiki || !wiki.abilities) return null;
-  if (!account) return el('section', { class: 'section' }, title, el('p', { class: 'dim' }, 'Load your account in Muninn to see your Warframe configs here.'));
+  if (!account) return el('section', { class: 'section' }, title, el('p', { class: 'dim' }, 'Load your account in Inventory to see your Warframe configs here.'));
   const F = PantheonFramePlanner;
   const key = [catalogueBuild, account.mods.length + '/' + account.arsenal.length, JSON.stringify(framePlanner.scoring), framePlanner.squad].join('|');
   if (athenaFrames.key !== key) athenaFrameRun(idx, key);
@@ -318,7 +318,7 @@ function renderAthena() {
     'Each enemy is its Eximus: larger health and shields, and ' + Math.round(PantheonAthena.eximusOverguard(athenaState.level)).toLocaleString(PantheonFormat.locale()) + ' Overguard at level ' + athenaState.level + ' (the same for every Eximus; the Steel Path does not raise it). The Overguard goes first, worn down by the weapon\'s damage without armour or type modifiers, Void doing half again as much (WARFRAME Wiki, Overguard and Enemy Level Scaling). Not counted: Magnetic\'s extra damage to Overguard and damage over time on it.'));
 
   if (!list.length) {
-    parts.push(el('p', { role: 'status' }, account ? 'No builds to measure yet. Save a build in Hephaestus, or fit mods on a weapon in the game.' : 'No builds to measure yet. Save a build in Hephaestus, or load your account in Muninn: the configs on your own weapons are measured here.'));
+    parts.push(el('p', { role: 'status' }, account ? 'No builds to measure yet. Save one on the Build page, or fit mods on a weapon in the game.' : 'No builds to measure yet. Save one on the Build page, or load your account in Inventory: the configs on your own weapons are measured here.'));
     return parts;
   }
   const modBox = athenaModifierSection();

@@ -239,7 +239,7 @@ function updateDraw(r, versions) {
     if (gone.length) out.push(el('ul', {}, ...gone.slice(0, 50).map(m => el('li', {}, m.label + ' — no longer in the game data: ' + m.missing.join(', ')))));
     if (changed.length) out.push(el('ul', {}, ...changed.slice(0, 60).map(m => el('li', {}, el('b', {}, m.label), el('div', { class: 'dim' }, m.changes.slice(0, 5).map(c => c.label + ' ' + updateNumber(c.from) + ' → ' + updateNumber(c.to) + ' (' + U.changeText(c) + ')').join(' · '))))),
       changed.length > 60 ? el('p', { class: 'dim' }, '…and ' + (changed.length - 60) + ' more.') : '');
-  } else if (haveBefore) out.push(el('h4', {}, 'Your builds'), el('p', { class: 'dim' }, 'No builds to compare. Save a build in Hephaestus, or load your account.'));
+  } else if (haveBefore) out.push(el('h4', {}, 'Your builds'), el('p', { class: 'dim' }, 'No builds to compare. Save one on the Build page, or load your account.'));
 
   out.push(plainDetails('mimir.update.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'Pantheon keeps the game data of the version before the last update, and one version more when you ask it to ("Keep this version to compare with later"). Everything here compares that older version with the current one, on this PC.'),

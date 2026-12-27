@@ -125,7 +125,7 @@ function looksFriendTab(data, who) {
   return [picBlock, el('section', { class: 'section looks' },
     el('p', { class: 'dim' }, (items.some(i => i.equipped) ? 'The looks ' + who + ' shared: what they have equipped first (from their public profile), then every saved appearance config on what they shared.'
       : 'The looks ' + who + ' saved on what they shared: every saved appearance config, since their file doesn\u2019t say which one each item wears.') +
-      (mine ? ' Parts you don\u2019t have are marked.' : ' Load your account in Muninn to see which parts you have.')),
+      (mine ? ' Parts you don\u2019t have are marked.' : ' Load your account in Inventory to see which parts you have.')),
     el('div', { class: 'row-actions' }, select), slot)].filter(Boolean);
 }
 
@@ -166,7 +166,7 @@ function looksKindOfList(key) {
 function looksDraw(box, own) {
   const say = (state, text) => box.replaceChildren(panelState({ state, text }));
   if (typeof PantheonLooks === 'undefined') { say('error', 'The Look panel isn’t loaded.'); return; }
-  if (typeof account === 'undefined' || !account) { say('empty', 'Load your account in Muninn to see the looks saved on your gear.'); return; }
+  if (typeof account === 'undefined' || !account) { say('empty', 'Load your account in Inventory to see the looks saved on your gear.'); return; }
   if (typeof accountInventory === 'undefined' || !accountInventory) { say('loading', 'Reading your account…'); return; }
   if (!own) { say('empty', 'You don’t own this, so it has no saved look.'); return; }
   if (typeof catalogue === 'undefined' || !catalogue) {
@@ -420,7 +420,7 @@ function looksPasteBox() {
     const named = looksNameOf(d.item), what = named ? named.name : 'a ' + d.thing;
     const head = el('p', {}, 'A look for ', typeof itemPageName === 'function' && named ? itemPageName(d.item, named.name) : what, '.');
     const kids = [head];
-    if (!inv) kids.push(el('p', { class: 'dim' }, 'Load your account in Muninn to see which parts and palettes you have.'));
+    if (!inv) kids.push(el('p', { class: 'dim' }, 'Load your account in Inventory to see which parts and palettes you have.'));
     if (d.unshared) kids.push(el('p', { class: 'dim' }, PantheonFormat.plural(d.unshared, 'part') + ' of it couldn\u2019t be put in the code.'));
     kids.push(...looksConfig(c, { owned: inv ? PantheonLookCode.ownedSkins(inv) : null, kind: d.kind }));
     kids.push(el('p', { class: 'dim' }, 'Pantheon can\u2019t change your looks in the game: set it by hand in the Arsenal.'));

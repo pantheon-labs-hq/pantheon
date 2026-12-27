@@ -215,7 +215,7 @@ const TODAY_WIDGETS = {
       timeline.length ? todayTimeline(timeline, now) : null);
   },
   account: () => {
-    if (!account) return todayTile('muninn', 'Your account', 'Not loaded', 'Load it in Muninn');
+    if (!account) return todayTile('muninn', 'Your account', 'Not loaded', 'Press to load it');
     // (s57, the owner's choice) The account card shows the glyph the player has chosen in the game, and the
     // Mastery Rank insignia beside the rank (app/img/mastery, from the wiki: tools/data/update_mastery_insignia.py).
     // Without a glyph (an account read before 0.1.22), the Warframe with the most affinity, named as such.
@@ -280,7 +280,7 @@ const TODAY_WIDGETS = {
       dot(!!(s && s.worldOk), s && s.worldOk ? 'World state read' : 'World state not read', s ? (s.worldOk ? 'From ' + formatLocal(s.worldAt) : (s.problem || 'no answer')) : ''),
       // (2026-12-19, polish pass) "Game data out of date", in the form of the others; it read "Game data: Out of date".
       dot(!!(dataStatus && dataStatus.current), 'Game data ' + dataSummary().value.toLowerCase(), dataSummary().note),
-      dot(!!account, account ? 'Account read' : 'No account', account ? 'Imported ' + formatLocal((currentAccountMeta() || {}).importedAt) : 'Open Muninn'),
+      dot(!!account, account ? 'Account read' : 'No account', account ? 'Imported ' + formatLocal((currentAccountMeta() || {}).importedAt) : 'Load it in Inventory'),
       el('span', { class: 'today-state today-version' }, 'Pantheon ' + (s ? s.version : '-') + (s && s.gameBuild ? ' · game ' + s.gameBuild : '')));
   },
   // Kairos's own cycles: day and night on the open worlds, the Zariman's side, Duviri's mood.
@@ -439,6 +439,28 @@ function todayDragWire(cell, item) {
   });
 }
 
+// ---------- The first steps (2026-12-27, a new player's first start) ----------
+// While no account is loaded, Home starts with what to do first: the game data, the account and the missions, each with
+// its button, and what works without an account. "Hide this" is kept in this browser; then one line stays.
+const TODAY_START_KEY = 'pantheon.start.hidden';
+function todayStartHidden() { try { return localStorage.getItem(TODAY_START_KEY) === '1'; } catch (e) { return false; } }
+function todayStart() {
+  const step = (done, title, text, ...kids) => el('li', { class: 'start-step', 'data-done': done ? '1' : '0' },
+    el('b', {}, title, done ? el('span', { class: 'start-done' }, ' \u2713 done') : null), text ? el('p', { class: 'dim' }, text) : null, ...kids);
+  const to = (page, words, tab) => el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { if (tab && typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab(page, tab); show(page); } }, words);
+  const data = !!(dataStatus && dataStatus.current), half = accountProfileOnly(), tracking = !!accountPlay && accountPlay.setting === 'on';
+  return el('section', { class: 'card start-card', 'aria-label': 'Start here', 'data-no-account': '1' },
+    el('div', { class: 'start-head' }, el('h2', {}, 'Start here'),
+      el('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { try { localStorage.setItem(TODAY_START_KEY, '1'); } catch (e) { /* shown again next time */ } todayRedraw(); } }, 'Hide this')),
+    el('ol', { class: 'start-steps' },
+      step(data, 'Get the game data', data ? '' : 'Every item, mod and Warframe. Pantheon downloads it by itself on the first start.', data ? null : gameDataWaiting()),
+      step(false, half ? 'Load your inventory' : 'Load your account', half ? 'Your public profile is loaded. To mark what you own, Pantheon needs your inventory too.' : 'Then Pantheon marks what you own and counts what you still need.',
+        el('button', { class: 'btn btn-main', type: 'button', onclick: () => show('muninn') }, half ? 'Load your inventory' : 'Load your account')),
+      step(tracking, 'Keep your missions', tracking ? '' : 'Pantheon can read the game\'s log on this PC and keep what you played and earned. It never changes the game.', tracking ? null : missionTrackingOnButton())),
+    el('p', {}, 'No account at hand? These work without one:'),
+    el('div', { class: 'row-actions' }, to('hephaestus', 'Try a weapon build', 'build'), to('kairos', 'See what is on now'), to('mimir', 'Look up an item', 'search')));
+}
+
 function renderToday() {
   const H = PantheonHomeLayout, again = () => { if (current === 'home') show('home'); };
   if (!todayArrange.focus) todayArrange.focus = todayFocusNow();
@@ -457,7 +479,7 @@ function renderToday() {
       el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'reset', disabled: H.same(layout, H.fresh()) ? '' : null, onclick: todayReset }, 'Reset to default'),
       el('button', { class: 'btn btn-main btn-small', type: 'button', 'data-ctl': 'done', onclick: () => { todayArrangeOff('Arranging is off.'); todayArrange.focus = ['', 'arrange']; todayRedraw(); } }, 'Done'))
       : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'arrange', 'aria-pressed': 'false', 'aria-description': 'Move, resize, hide and add the parts of this page', onclick: () => { todayArrange.on = true; todayArrange.said = 'Arranging Home. Move a part with its handle and the arrow keys, or drag it.'; todayArrange.focus = ['', 'done']; todayRedraw(); } }, 'Arrange')));
-  if (!account) out.push(accountPending() ? accountReadingLine() : el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
+  if (!account) out.push(accountPending() ? accountReadingLine() : todayStartHidden() ? noAccountLine('No account loaded, so the pages cannot show what you own.') : todayStart());
   if (editing) out.push(el('p', { class: 'dim home-hint' }, 'Drag a part by its handle, or put the keyboard on the handle and use the arrow keys (Home and End for first and last). Escape or Done when finished. Changes are kept at once.'));
 
   // The widgets shown, each drawn only now (a hidden one is never asked).

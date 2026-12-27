@@ -761,12 +761,39 @@ async function apiKeptAsk(path) {
 
 // What a page shows while it has no game data (s48 audit: every page said "still loading" even when nothing had
 // been downloaded yet, which never ends by itself): not downloaded yet, with a way to Mimir; downloading; or loading.
+// (2026-12-27, a new player's first start) The line is marked, so refreshData draws the page again once the data is in
+// (Goals, Enemies and Mastery said "this page fills in" and never did), counts the files in place, and starts the
+// download itself where it stands.
 function gameDataWaiting() {
-  const d = dataStatus;
-  if (d && !d.current && !d.running) return el('p', {}, 'The game data isn\'t downloaded yet, and this page needs it. ',
-    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => show('mimir') }, 'Open Mímir to get it'));
-  if (d && d.running) return el('p', { class: 'dim' }, 'Pantheon is downloading the game data. This page fills in when it is done.');
-  return el('p', { class: 'dim' }, 'Pantheon is still loading game data. If this stays, check Mímir.');
+  const d = dataStatus, p = d && d.progress, box = (...kids) => el('div', { class: 'data-wait', role: 'status', 'data-waits-data': '1' }, ...kids);
+  if (d && d.running) {
+    const fill = el('i', {});
+    fill.style.width = (p && p.total ? Math.round(100 * p.done / p.total) : 0) + '%';
+    return box(el('p', {}, 'Pantheon is downloading the game data' + (p && p.total ? ' (' + p.done + ' of ' + p.total + ')' : '') + '. This page fills in by itself when it is done.'), el('div', { class: 'progress' }, fill));
+  }
+  if (d && !d.current) {
+    const failed = !!p && p.state === 'failed';
+    const go = el('button', { class: 'btn btn-main', type: 'button', onclick: () => { go.disabled = true; gameDataUpdateNow(); } }, failed ? 'Try again' : 'Download it now');
+    return box(el('p', { title: failed && p.step ? 'Details: ' + p.step : null }, failed ? 'The game data could not be downloaded, and this page needs it. Check your internet connection.' : 'The game data isn\'t downloaded yet, and this page needs it.'), el('div', { class: 'row-actions' }, go));
+  }
+  if (d && catalogue && gameFiles && catalogueBuild === d.current.build) {   // read, and still not enough for this page: a file of it is missing
+    const again = el('button', { class: 'btn btn-main', type: 'button', onclick: () => { again.disabled = true; gameDataUpdateNow(); } }, 'Download it again');
+    return box(el('p', {}, 'A part of the game data that this page needs is missing.'), el('div', { class: 'row-actions' }, again));
+  }
+  // Downloaded, not yet read into the page: only an account's reading asked for it, so without one Goals waited for good.
+  if (d) setTimeout(gameDataWaitingDraw, 0);
+  return box(el('p', { class: 'dim' }, 'Pantheon is loading the game data\u2026'));
+}
+// The waiting lines on the page after each look at the game data: counted on, or their page drawn with the data.
+function gameDataWaitingDraw() {
+  const lines = [...document.querySelectorAll('#main [data-waits-data]')];
+  if (!lines.length) return;
+  if (!dataStatus || !dataStatus.current) { for (const n of lines) if (!n.contains(document.activeElement)) n.replaceWith(gameDataWaiting()); return; }
+  if (catalogue && gameFiles && catalogueBuild === dataStatus.current.build && lines.every(n => n.querySelector('button'))) return;   // a file is missing: said, with its button
+  const page = current;
+  loadCatalogue().then(() => { if (current === page && lines.some(n => n.isConnected)) show(page); }, e => {
+    for (const n of lines) if (n.isConnected) n.replaceChildren(el('p', { title: 'Details: ' + ((e && e.message) || e) }, 'The game data could not be read. Pantheon tries again in a minute.'));
+  });
 }
 
 // (2026-12-19, polish pass 3) A date and time to the minute ("12/19/2026, 7:53 AM") wherever a record is dated: the
@@ -1238,7 +1265,7 @@ function dataSummary() {
   const d = dataStatus;
   if (!d) return { value: 'Checking', note: '' };
   if (d.running && d.progress) return { value: 'Downloading', note: (d.progress.step || '') + ' (' + d.progress.done + '/' + d.progress.total + ')' };
-  if (!d.current) return { value: 'Not downloaded', note: 'Open Mímir to download it' };
+  if (!d.current) return { value: 'Not downloaded', note: 'Look up, Game data has the button that downloads it' };
   if (d.needsUpdate) return { value: 'Out of date', note: 'The game has been updated since ' + formatLocal(d.current.at) };
   const entries = d.files.reduce((sum, f) => sum + (f.entries || 0), 0);
   return { value: 'Up to date', note: entries.toLocaleString(PantheonFormat.locale()) + ' entries, downloaded ' + formatLocal(d.current.at) };
@@ -1261,6 +1288,7 @@ async function refreshData() {
   // (Bug hunt 2, BH2-001) On the desktop every open window waiting for the game data is drawn again, not only this one.
   if (typeof deskActive === 'function' && deskActive()) deskDataChanged(false);
   else if (current === 'home' || current === 'mimir') show(current);
+  else gameDataWaitingDraw();
 }
 
 let wiki = null;      // { damage, enemies, sources } snapshot tables shipped with Pantheon
@@ -1717,7 +1745,19 @@ let muninnView = { tab: 'Warframes', filter: '', look: 'grid' };   // look: the 
 function accountPending() {
   if (accountsStatus === null) return true;
   const meta = currentAccountMeta();
-  return !!meta && !account && !accountProblem;
+  return !!meta && !account && !accountProblem && !accountProfileOnly();
+}
+// (2026-12-27) Whether the account chosen is only DE's public profile (Mastery Rank, lifetime stats, what is equipped):
+// there is no inventory to read, so the pages say that instead of "Reading your account..." for good.
+function accountProfileOnly() { const m = currentAccountMeta(); return !!m && m.source === 'de-profile'; }
+// (2026-12-27, a new player's first start) What a page says while there is no account, with the button that leads to
+// loading one: the line named a page ("Muninn") the sidebar calls Inventory, and left the player to find it.
+function noAccountLine(words, without) {
+  if (accountPending()) return accountReadingLine();
+  const half = accountProfileOnly();
+  return el('div', { class: 'no-account', role: 'status', 'data-no-account': '1' },
+    el('p', {}, half ? 'Only your public profile is loaded, so Pantheon doesn\'t know what you own.' : words, without ? ' ' + without : null),
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => show('muninn') }, half ? 'Load your inventory' : 'Load your account'));
 }
 function accountReadingLine() { return el('p', { role: 'status', 'data-account-reading': '1' }, 'Reading your account\u2026'); }
 function currentAccountMeta() {
@@ -1781,7 +1821,8 @@ async function refreshAccountsNow() {
   const meta = currentAccountMeta();
   if (meta) { try { accountBaseline = await apiKept('/api/account/baseline?key=' + meta.key); } catch (e) { accountBaseline = null; } baselineAgainReset(meta.key); }   // (2026-12-23) a new ask: the tries start again
   else { accountBaseline = null; }
-  if (meta && dataStatus && dataStatus.current) {
+  if (accountProfileOnly()) { account = null; accountInventory = null; accountInventoryNow = null; accountRecord = null; accountLoadedFor = null; accountProblem = ''; }
+  else if (meta && dataStatus && dataStatus.current) {
     // (s59, plan 43) What EE.log saw since the copy (the baseline's eelogSince) is laid over it: rebuilt when it grows.
     const ee = accountBaseline && accountBaseline.eelogSince ? accountBaseline.eelogSince : null;
     // (2026-12-25) What was bought or traded since: each purchase with the count its price was settled with, if it was.
@@ -1949,14 +1990,14 @@ function accountBar() {
     const doneBtn = el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
       connectStatus.textContent = 'Reading your account id…';
       let f; try { f = await connectPost('/api/connect/finish'); } catch (e) { connectStatus.textContent = 'Couldn\'t read your account id. Try again.'; connectStatus.title = 'Details: ' + e.message; resetConnectRow(); return; }
-      if (f.ok) { idInput.value = f.accountId; connectStatus.textContent = 'Account id filled in. Pick your platform and press Look up.'; }
+      if (f.ok) { idInput.value = f.accountId; connectStatus.textContent = 'Signed in.'; lookUpProfile(); }   // (2026-12-27) looked up at once, on the platform picked above
       else { connectStatus.textContent = f.problem || 'No account id found.'; }
       resetConnectRow();
-    } }, 'I’ve signed in — get my id');
-    const cancelBtn = el('button', { class: 'btn btn-quiet', type: 'button', onclick: async () => { try { await connectPost('/api/connect/cancel'); } catch (e) { } connectStatus.textContent = 'Cancelled.'; resetConnectRow(); } }, 'Cancel');
+    } }, 'I’ve signed in, read my profile');
+    const cancelBtn = el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { try { await connectPost('/api/connect/cancel'); } catch (e) { } connectStatus.textContent = 'Cancelled.'; resetConnectRow(); } }, 'Cancel');
     connectRow.replaceChildren(doneBtn, cancelBtn, connectStatus);
-    connectStatus.textContent = 'A window opened on warframe.com. Sign in there (' + (r.browser || 'your browser') + '), then come back and press “get my id”. Pantheon never sees your password.';
-  } }, 'Log in to fetch my id');
+    connectStatus.textContent = 'A window opened on warframe.com. Sign in there (' + (r.browser || 'your browser') + '), then come back and press the button here. Pantheon never sees your password.';
+  } }, 'Sign in to Warframe');
   resetConnectRow();
   const howTo = el('details', { class: 'diff' }, el('summary', {}, 'Find your account id by hand'),
     el('p', { class: 'dim' }, 'Sign in at warframe.com in your browser, press F12, open Application (Storage in Firefox) → Cookies → https://www.warframe.com, and look at the cookie named user-info: your account id is the 24-character code of digits and letters a-f inside it. Pantheon never reads your browser for you; you copy it once and Pantheon keeps it with the account.'),
@@ -1971,7 +2012,7 @@ function accountBar() {
   const play = accountPlay || {};
   const eeOn = play.setting === 'on';
   let eeLine = eeOn ? (play.found ? 'Mission tracking is on: Pantheon reads the game\'s log to record your missions. It never changes the game.' : 'Mission tracking is on, but the game\'s log isn\'t on this PC yet. Start the game once, or choose the log in Settings, Data and sites.')
-                    : 'Mission tracking is off. Turn it on to record your missions, play time and trades for Lachesis.';
+                    : 'Mission tracking is off. Turn it on to record your missions, play time and trades.';
   if (eeOn && play.reading) eeLine += ' Reading now…';
   const lastSession = (play.sessions || [])[0];
   if (eeOn && lastSession) eeLine += ' Last session: ' + formatLocal(lastSession.startedAt) + ', ' + playMissionCount(lastSession) + PantheonFormat.word(playMissionCount(lastSession), ' mission', ' missions') + ', ' + (lastSession.trades || []).length + PantheonFormat.word((lastSession.trades || []).length, ' trade.', ' trades.');
@@ -1984,13 +2025,10 @@ function accountBar() {
   const other = plainDetails('muninn.other', 'Other ways to load your account',
     el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Import an inventory file (JSON):'), fileInput, fileStatus),
     profileRow, connectRow, howTo);
-  if (!meta && !(plainOpen['muninn.other'] === false)) other.open = true;   // nothing loaded yet: show the ways in
   const parts = [status, controls, eeRow, other];
+  if (!meta) return accountWays({ aleca, status, controls, eeRow, fileInput, fileStatus, idInput, platformSelect, lookupBtn, profileStatus, connectRow, howTo }, (s.accounts || []).length > 0);
   if ((s.accounts || []).length > 1) {
-    const select = el('select', { class: 'field', 'aria-label': 'Account' });
-    for (const a of s.accounts) select.append(el('option', Object.assign({ value: a.key }, a.key === s.current ? { selected: 'selected' } : {}), a.name));
-    select.addEventListener('change', () => saveSettings({ account: select.value }).then(refreshAccounts));
-    parts.unshift(el('div', { class: 'row-actions' }, el('span', {}, 'Account:'), select));
+    parts.unshift(accountPick());
   }
   if (meta) {
     const rename = el('button', { class: 'btn btn-quiet', type: 'button', onclick: async () => {
@@ -2001,9 +2039,51 @@ function accountBar() {
     } }, 'Rename');
     // (after 0.1.92) a stand-in entry (the account's own files could not be read): said so, with no source or time
     if (meta.source === 'unreadable') parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { class: 'warn' }, ' · this account\u2019s files could not be read just now; Pantheon reads them again at its next start or import'), ' ', rename));
-    else parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { 'aria-description': formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
+    else parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { 'aria-description': formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : meta.source === 'de-profile' ? 'your public profile' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
   }
   return el('section', { class: 'card' }, ...parts);
+}
+
+// (2026-12-27, a new player's first start) With no account yet: the ways to load one side by side, each with what it
+// shows and what it needs, in plain words. Before, the first thing here was a button for a program the player may never
+// have heard of, and the way without it was folded under it. n: the controls accountBar made. kept: accounts are on file
+// but none is chosen, so the list to choose from comes first.
+function accountWays(n, kept) {
+  const way = (title, shows, ...kids) => el('section', { class: 'figure account-way' }, el('h3', {}, title), el('p', { class: 'dim' }, shows), ...kids);
+  const chooseNote = el('span', { class: 'dim', role: 'status' }, '');
+  const choose = el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
+    chooseNote.textContent = 'Choose the file in the window that opened.';
+    await loadGameFiles('/api/gamefiles/choose', { kind: 'aleca' });
+    while (gameLogFiles && gameLogFiles.picking) await new Promise(done => setTimeout(done, 1000));
+    const note = gameLogFiles && gameLogFiles.note && gameLogFiles.note.kind === 'aleca' ? gameLogFiles.note : null;
+    chooseNote.textContent = note ? note.text : '';
+    if (!note || note.ok !== false) accountReadNow();
+  } }, 'Choose its file');
+  const off = n.aleca.setting === 'off';
+  const aleca = off || n.aleca.found ? [n.status, n.controls]
+    : [el('ol', {}, el('li', {}, 'Install AlecaFrame from ', el('a', { href: 'https://alecaframe.com', target: '_blank', rel: 'noopener noreferrer' }, 'alecaframe.com'), ', if you don\'t have it.'),
+        el('li', {}, 'Start it and Warframe once.')),
+      el('p', {}, 'Pantheon then finds its file by itself.'),
+      el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-main', type: 'button', onclick: () => { chooseNote.textContent = 'Looking\u2026'; accountReadNow().then(() => setTimeout(() => { chooseNote.textContent = 'Not there yet.'; }, 4000)); } }, 'Look for it now'), choose, chooseNote)];
+  return el('section', { class: 'card account-ways' }, el('h2', {}, kept ? 'Choose or load your account' : 'Load your account'),
+    kept ? accountPick() : null,
+    el('p', {}, 'With your account, Pantheon marks what you own and counts what you still need. Pick one way. You can also go on without it: builds, World and Look up all work.'),
+    el('div', { class: 'account-ways-row' },
+      way('With AlecaFrame', 'Shows everything you own, and keeps itself up to date. AlecaFrame is a separate companion app that saves your inventory on this PC; Pantheon only reads that file.', ...aleca),
+      way('With your Warframe sign-in', 'Shows your Mastery Rank, lifetime stats and what you have equipped, not everything you own. Needs no other app.',
+        el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'You play on'), n.platformSelect), n.connectRow, n.profileStatus,
+        plainDetails('muninn.byid', 'Use my account id instead', el('div', { class: 'row-actions' }, n.idInput, n.lookupBtn), n.howTo)),
+      way('With an inventory file', 'For a JSON file of your inventory that you saved from another tool.', n.fileInput, n.fileStatus)),
+    n.eeRow);
+}
+// The accounts on file, to choose one from; with none chosen the list starts on a line that is no account.
+function accountPick() {
+  const s = accountsStatus || { accounts: [] };
+  const select = el('select', { class: 'field', 'aria-label': 'Account' });
+  if (!currentAccountMeta()) select.append(el('option', { value: '' }, 'Choose an account'));
+  for (const a of s.accounts || []) select.append(el('option', Object.assign({ value: a.key }, a.key === s.current ? { selected: 'selected' } : {}), a.name));
+  select.addEventListener('change', () => { if (select.value) saveSettings({ account: select.value }).then(refreshAccounts); });
+  return el('div', { class: 'row-actions' }, el('span', {}, 'Account:'), select);
 }
 
 // ---------- Source provenance (Auto merge) ----------
@@ -2288,17 +2368,17 @@ function helminthPanel(h) {
 }
 
 function renderMuninn() {
-  const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own, read from AlecaFrame. Nothing is sent anywhere.'), accountBar()];
+  const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own. Nothing is sent anywhere.'), accountBar()];
   if (!dataStatus || !dataStatus.current) { parts.push(gameDataWaiting()); return parts; }
   if (!account) {
     const b = accountBaseline;
     if (currentAccountMeta() && b && (b.masteryRank || b.equippedLoadout || b.lifetimeStats)) {
-      parts.push(el('p', { class: 'dim' }, 'Public profile only: Mastery Rank, lifetime stats and what\'s equipped. Start AlecaFrame and the game once for your full arsenal.'));
+      parts.push(el('p', { class: 'dim' }, 'This is your public profile: Mastery Rank, lifetime stats and what\'s equipped. For everything you own, Pantheon needs AlecaFrame or an inventory file.'));
       const sl = sourcesLine(); if (sl) parts.push(sl);
       parts.push(...baselinePanel());
       return parts;
     }
-    parts.push(el('p', { class: 'dim' }, currentAccountMeta() ? 'Loading your account…' : 'No account yet. Start AlecaFrame and the game once, or use one of the other ways above.'));
+    if (currentAccountMeta()) parts.push(el('p', { class: 'dim' }, 'Loading your account…'));   // (with none, the card above says how to load one)
     return parts;
   }
   const s = account.summary;
@@ -2609,7 +2689,7 @@ function nornsTabs() {
   // (s54, the owner's pick of 2026-11-30) The glance list stays at the side and jumps to a read; "Find" leaves only
   // the reads an item is in, and the Show buttons leave one kind of change. "Where you played" is a tab of its own.
   const changed = [];
-  if (!account) changed.push(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.'));
+  if (!account) changed.push(noAccountLine('No account loaded yet.'));
   // (bug hunt 4) While the history is read (or when it could not be), not "no history yet".
   else if (!accountHistory.length && lazyState('history', historyNow()) === 'failed') changed.push(el('p', { class: 'dim', role: 'status' }, 'Couldn\'t read your account history. It is tried again when you open this page.'));
   else if (!accountHistory.length && lazyState('history', historyNow()) !== 'ready') changed.push(el('p', { class: 'dim', role: 'status' }, 'Reading your account history…'));
@@ -3081,7 +3161,7 @@ function renderLachesis() {
   const raw = accountMissions || [];
   const all = correctedMissions(raw);   // R146: gains the drop tables place elsewhere are not the missions'
   // (s53, audit N8) Missions are kept for the account that played them.
-  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded. Missions are kept for the account that played them: load your account in Muninn.'));
+  if (!account) parts.push(noAccountLine('No account loaded. Missions are kept for the account that played them.'));
   if (!all.length) {
     // (2026-12-19, polish pass) With tracking off, its switch is here too (Muninn's, the same setting), not only named.
     // (2026-12-19, polish pass 3) Before the helper has said whether tracking is on, neither "off" nor "nothing yet".
@@ -4257,7 +4337,7 @@ function renderMimir() {
     checks.push(almanac);
     dataTab.push(plainDetails('mimir.checks', 'Checks on Pantheon\'s data', ...checks));
   }
-  const noData = () => [el('p', { class: 'dim' }, 'The game data isn\'t downloaded yet. Open the Game data tab to download it.')];
+  const noData = () => [gameDataWaiting()];
   parts.push(subTabs('mimir', [
     { id: 'search', label: 'Search', draw: () => (haveData ? mimirSearchTab() : noData()) },
     { id: 'tags', label: 'Warframes by tag', draw: () => tagSection },

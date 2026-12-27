@@ -463,7 +463,7 @@ function forgeIncarnonCostBox(w, redraw) {
   const canGoal = account && h.short.some(r => r.id) && typeof ganeshaNewId === 'function';
   return plainDetails('forge.incarnon', 'What its Incarnon costs',
     el('div', { class: 'table-wrap' }, t),
-    el('p', {}, !account ? 'Load your account in Muninn to see what you have.' : h.ready ? 'You have everything to install it.' : h.short.length ? 'You are short of ' + h.short.length + PantheonFormat.word(h.short.length, ' thing.', ' things.') : '',
+    el('p', {}, !account ? 'Load your account in Inventory to see what you have.' : h.ready ? 'You have everything to install it.' : h.short.length ? 'You are short of ' + h.short.length + PantheonFormat.word(h.short.length, ' thing.', ' things.') : '',
       h.unknown ? ' ' + h.unknown + PantheonFormat.word(h.unknown, ' name is', ' names are') + ' not in the game data Pantheon has, so not counted.' : ''),
     canGoal ? el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary', type: 'button', 'data-incarnon-goals': '1', onclick: toGoals }, 'Add what is short to your goals'), el('span', { class: 'dim', role: 'status' }, forgeIncarnonNote)) : forgeIncarnonNote ? el('p', { class: 'dim', role: 'status' }, forgeIncarnonNote) : null,
     c.platinum ? el('p', { class: 'dim' }, 'Or ' + c.platinum + ' platinum once from Cavalero, with those resources included.') : null,
@@ -1599,6 +1599,7 @@ function forgeAccountPending() {
   if (typeof accountsStatus === 'undefined' || typeof account === 'undefined') return false;
   if (accountsStatus === null) return true;   // the helper has not said yet whether there is one
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (typeof accountProfileOnly === 'function' && accountProfileOnly()) return false;   // DE's public profile alone: no inventory is on its way
   return !!meta && !account && !(typeof accountProblem !== 'undefined' && accountProblem);
 }
 function forgeWaitInFront(node) {
@@ -1659,7 +1660,7 @@ function renderHephaestus() {
   const parts = [el('h1', {}, 'Hephaestus'), el('p', { class: 'lead' }, 'Try a weapon or Warframe build and see what it does: damage and time to kill for a weapon, survival and ability uptime for a Warframe.')];
   // (s53, audit N8) Said once at the top: without an account nothing here is marked as yours.
   // (Not while an account on file is still being read: the page draws again when it is in.)
-  if (typeof account !== 'undefined' && !account && !forgeAccountPending()) parts.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so nothing here is marked as yours and your own loadouts are missing. You can still build with anything in the game. Load your account in Muninn.'));
+  if (typeof account !== 'undefined' && !account && !forgeAccountPending()) parts.push(noAccountLine('No account loaded: you can build with anything in the game, but nothing is marked as yours.'));
   if (!dataStatus || !dataStatus.current) { const wait = gameDataWaiting(); forgeWaitForData(wait); parts.push(wait); return parts; }
   if (!gameFiles || catalogueBuild !== dataStatus.current.build) {
     const wait = el('p', { class: 'dim' }, 'Loading game data…');
@@ -2143,7 +2144,7 @@ function renderHephaestus() {
           redrawForge();
           if (notes.length) setTimeout(() => { const m = document.getElementById('forgeLoadMsg'); if (m) m.textContent = 'Left out: ' + notes.join('; ') + '.'; }, 0);
         } }, (cfg.name || 'Config ' + CONFIG_LETTERS[cfg.config]).toUpperCase()))
-        : [el('span', { class: 'dim' }, owned ? 'No configs of yours to open for this weapon.' : account ? 'Not in your arsenal: no configs of yours to open.' : 'Import your account (Muninn) to open your own configs here.')]));
+        : [el('span', { class: 'dim' }, owned ? 'No configs of yours to open for this weapon.' : account ? 'Not in your arsenal: no configs of yours to open.' : 'Load your account in Inventory to open your own configs here.')]));
     // The title says what is fitted to your copy of the weapon: Forma by kind, the Exilus and arcane adapters, the lens.
     const kindOf = melee ? 'melee' : w.productCategory === 'Pistols' ? 'secondary' : 'primary';
     const title = el('div', { class: 'bench-title' }, el('span', { class: 'bench-name' }, 'UPGRADES / ' + w.name.toUpperCase(), el('span', { class: 'bench-rank-tag', title: owned ? 'Its rank, from your arsenal.' : 'Not yours: taken at rank 30.' }, '[' + (owned ? owned.rank : 30) + ']')), clearSelection('heph-weapon'), owned ? fittingsStrip(owned, kindOf, { incarnon: forgeIncarnonAdapter(w) }) : null,

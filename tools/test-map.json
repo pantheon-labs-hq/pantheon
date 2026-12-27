@@ -55,7 +55,7 @@
     { "files": ["helper/Pantheon.SiteBrowser.psm1", "helper/PantheonCover.cs", "helper/webview2/**"], "tags": ["sitebrowser"] },
     { "files": ["helper/PantheonOffscreenForm.cs", "helper/PantheonBehindForm.cs"], "tags": ["sitebrowser"] },
     { "files": ["helper/PantheonFormThreadGuard.cs", "helper/Pantheon.UpdaterPanel.psm1", "helper/Pantheon.Tray.psm1", "helper/Pantheon.Overlay.psm1"], "tags": ["sitebrowser"] },
-    { "files": ["helper/Pantheon.Window.psm1", "helper/PantheonWindow.cs"], "tags": ["sitebrowser", "install", "vision"] },
+    { "files": ["helper/Pantheon.Window.psm1", "helper/PantheonWindow.cs", "helper/PantheonStartNote.cs"], "tags": ["sitebrowser", "install", "vision"] },
     { "files": ["helper/Pantheon.Videos.psm1"], "tags": ["videos"] },
     { "files": ["helper/Pantheon.Tiles.psm1", "helper/PantheonTiles.cs"], "tags": ["tiles"] },
     { "files": ["helper/Pantheon.Watch.psm1"], "tags": ["watch", "retry", "install"] },

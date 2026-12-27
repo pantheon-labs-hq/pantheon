@@ -163,6 +163,7 @@ async function makePeer(name) {
     relaySync: async () => null
   });
   ctx.social.vault.scopes = ctx.social.vault.scopes || {};
+  vm.runInContext(source('app/js/relay.js').match(/async function relayKeysAgain[\s\S]*?\n}\r?\n/)[0], ctx, { filename: 'app/js/relay.js (relayKeysAgain)' });
   vm.runInContext(source('app/js/requests.js'), ctx, { filename: 'app/js/requests.js' });
   vm.runInContext(source('app/js/presence.js'), ctx, { filename: 'app/js/presence.js' });
   vm.runInContext(source('app/js/help.js'), ctx, { filename: 'app/js/help.js' });
@@ -775,6 +776,116 @@ T('groups: a burst of edits goes as one merged update per member after a quiet m
   const waiting = !!ps[0].ctx.groupsFind(g.meta.id).pending && ps[0].outbox.length === 0;
   await round(...ps);
   return waiting && relay.sent.length - before === 1 && JSON.parse(planOf(ps[1], g.meta.id)).notes === 'edit 4' && !ps[0].ctx.groupsFind(g.meta.id).pending;
+});
+
+// ---- (2026-12-27) friends again after a removal or a block ----
+// As social.js removes a friend, with what help.js keeps of them.
+const unfriend = async (a, b) => { a.ctx.social.contacts = a.ctx.PantheonContacts.remove(a.ctx.social.contacts, idOf(b)); await a.ctx.socialDropFrom(idOf(b)); a.ctx.helpForget(); };
+const keysFor = (a, b) => a.ctx.social.me.relay.keys.filter(k => k.startsWith(idOf(b).slice(0, 11) + '|')).length;
+T('asked again by someone still on my list: answered at once, friends on both sides, and they get my keys again', async () => {
+  const [ada, ben] = [await makePeer('Ada'), await makePeer('Ben')]; ada.agree(); ben.agree();
+  await befriend(ada, ben);
+  ben.ctx.social.me.sharing = { picks: {}, squads: { to: 'all' } }; await ben.ctx.socialPrepareScopes(); await ben.ctx.relayShare();
+  const had = keysFor(ben, ada);
+  await unfriend(ada, ben); ben.outbox.length = 0;   // the keys sent before are lost with the removal
+  await ada.ctx.requestsSend(ben.card(), '', false, false);
+  await ben.check(); const answered = await ben.readFriends(), again = keysFor(ben, ada);
+  await ben.check(); const q = await ada.check();
+  return (had > 0 && answered === 1 && again === 0 && q.accepted.join() === 'Ben' && ada.friend(ben) && ben.friend(ada) && !ada.lists().out.length && !ben.lists().in.length) || JSON.stringify([had, answered, again, q, ada.friend(ben)]);
+});
+T('a friend who asks over and over is answered 3 times a day; a request with someone else\'s card is not answered', async () => {
+  const [ada, ben, cyd] = [await makePeer('Ada2'), await makePeer('Ben2'), await makePeer('Cyd2')];
+  await befriend(ada, ben);
+  const ask = async card => { await deliver(ada, [{ env: await ada.ctx.requestsSeal('req', { card }, ben.card(), Date.now() + 1e6), req: true }]); return ben.readFriends(); };
+  const wrong = await ask(cyd.card()), got = [];
+  for (let i = 0; i < 5; i++) got.push(await ask(ada.card()));
+  return (wrong === 0 && got.join() === '1,1,1,0,0' && ben.outbox.filter(e => e.cls === 'seal').length === 3) || JSON.stringify([wrong, got, ben.outbox.length]);
+});
+T('unblocked and friends again: keys that the block kept away are sent anew', async () => {
+  const [ada, ben] = [await makePeer('Ada3'), await makePeer('Ben3')]; ada.agree(); ben.agree();
+  await befriend(ada, ben);
+  ben.ctx.social.me.relay.keys = [idOf(ada).slice(0, 11) + '|made-up|1', 'someoneelse|made-up|1'];
+  await ada.ctx.socialBlock(idOf(ben)); await ada.ctx.socialUnblock(idOf(ben)); await unfriend(ben, ada);
+  await ben.ctx.requestsSend(ada.card(), '', false, false); await ada.check();
+  await ada.ctx.requestsAccept(idOf(ben)); await ada.check(); await ben.check();
+  return (ben.friend(ada) && ada.friend(ben) && ben.ctx.social.me.relay.keys.join() === 'someoneelse|made-up|1') || JSON.stringify(ben.ctx.social.me.relay.keys);
+});
+T('a removed or blocked friend\'s posts, lists and presence leave this PC; what other friends sent stays', async () => {
+  const [ada, ben, cyd, dov] = [await makePeer('Ada4'), await makePeer('Ben4'), await makePeer('Cyd4'), await makePeer('Dov4')];
+  for (const p of [ben, cyd, dov]) await befriend(ada, p);
+  const help = vm.runInContext('help', ada.ctx), pres = vm.runInContext('presence', ada.ctx);
+  help.friends = {}; for (const p of [ben, cyd, dov]) { help.friends[idOf(p)] = { posts: { x: 1 } }; pres.friends[idOf(p)] = { t: 1, data: {} }; }
+  ada.ctx.helpKeep();
+  await unfriend(ada, ben); await ada.ctx.socialBlock(idOf(cyd));
+  const kept = [Object.keys(help.friends), Object.keys(pres.friends), Object.keys(JSON.parse(ada.ctx.localStorage.getItem(ada.ctx.helpStoreName())))];
+  return kept.every(k => k.join() === idOf(dov)) || JSON.stringify(kept);
+});
+T('the clearing at the start takes what a player who is no friend left, but nothing while the friend list is empty (a damaged one is read so)', async () => {
+  const [ada, ben] = [await makePeer('Ada9'), await makePeer('Ben9')]; await befriend(ada, ben);
+  const help = vm.runInContext('help', ada.ctx), full = ada.ctx.social.contacts;
+  const start = async contacts => {
+    ada.ctx.social.contacts = contacts; help.swept = false; help.friends = { [idOf(ben)]: { posts: { x: 1 } }, 'made-up': { posts: { y: 1 } } };
+    help.busy = true; try { await ada.ctx.helpTick(); } finally { help.busy = false; }   // (busy: the sweep alone, nothing is published)
+    return Object.keys(help.friends).length;
+  };
+  const got = [await start(Object.assign({}, full, { list: [] })), await start(full)];
+  return got.join() === '2,1' || got.join();
+});
+
+// ---- (2026-12-27) after a restore, and at the daily limit: functions of relay.js, run as they are ----
+const relayPart = (ctx, name) => vm.runInContext(source('app/js/relay.js').match(new RegExp('(?:const RELAY_CARD_MS[^\\n]*\\r?\\n)?(?:async )?function ' + name + '\\([\\s\\S]*?\\n}\\r?\\n'))[0], ctx, { filename: 'app/js/relay.js (' + name + ')' });   // (its const line too)
+T('a friend restored on a new PC: their mail opens after one look at their card on the relay; a card that is not theirs changes nothing', async () => {
+  const [ada, ben, cyd] = [await makePeer('Ada5'), await makePeer('Ben5'), await makePeer('Cyd5')], S = ada.ctx.PantheonSocialCrypto, C = ben.ctx.PantheonContacts;
+  await befriend(ada, ben); relayPart(ben.ctx, 'relayFreshCard');
+  const rec = ada.ctx.social.vault.rec, back = await S.restore({ v: 1, name: 'Ada5', rec: rec.pkcs8 || rec, idPub: idOf(ada), dl: ada.ctx.social.vault.dl }, { now: Date.now(), label: 'New PC' });
+  const ring = await S.keyring(back.vault), p = await S.packContent('acct.stats', { stats: {} });
+  const mail = await S.seal({ padded: p.padded, z: p.z, from: idOf(ada), myBox: ring.boxes[0], toBox: ben.card().box, t: Date.now() });
+  const open = () => S.open(mail, ben.ctx.social.ring, id => C.cardOf(ben.ctx.social.contacts, id), Date.now());
+  ben.ctx.social.me.relay.keys = [idOf(ada).slice(0, 11) + '|made-up|1'];
+  const real = ben.ctx.relayCall; let asked = 0, answer = { ok: false, status: 0 };
+  ben.ctx.relayCall = async (m, path) => { if (path.startsWith('/v1/card/')) { asked++; return answer; } return real(m, path); };
+  const before = await open(), later = await ben.ctx.relayFreshCard(idOf(ada));
+  answer = { ok: true, status: 200, body: { cards: [{ card: cyd.card() }] } }; const wrong = await ben.ctx.relayFreshCard(idOf(ada));
+  const soon = await ben.ctx.relayFreshCard(idOf(ada)), n = asked;
+  vm.runInContext('relayCardAsked.clear()', ben.ctx);
+  answer = { ok: true, status: 200, body: { cards: [{ card: back.card }] } }; const got = await ben.ctx.relayFreshCard(idOf(ada)), after = await open();
+  ben.ctx.relayCall = real;
+  return (!before.ok && later === 'later' && wrong === 'same' && soon === 'same' && n === 2 && got === 'updated' && after.ok && ben.contact(ada).note.kind === 'restored' && !ben.ctx.social.me.relay.keys.length) || JSON.stringify([before.error, later, wrong, soon, n, got, after.error]);
+});
+T('connecting after an older restore: my card is signed again past the relay\'s number, but a second PC with the same mailbox key is left alone', async () => {
+  const ada = await makePeer('Ada6'), ctx = ada.ctx, mine = ctx.social.me.card, sent = [];
+  relayPart(ctx, 'relayCardAhead');
+  let held = Object.assign({}, mine, { seq: 7 });
+  const real = [ctx.relayCall, ctx.socialSignCard];
+  ctx.relayCall = async (m, path, body) => { if (m === 'GET') return { ok: true, status: 200, body: { cards: [{ card: held }] } }; sent.push(body.card.seq); return { ok: true, status: 200, body: {} }; };
+  ctx.socialSignCard = async c => { ctx.social.me.card = Object.assign({}, ctx.social.me.card, c); };
+  await ctx.relayCardAhead(); const same = sent.length;
+  held = Object.assign({}, held, { box: 'a-newer-box', boxSince: mine.boxSince + 1 }); await ctx.relayCardAhead(); const newer = sent.length;
+  held = Object.assign({}, held, { box: 'an-older-box', boxSince: mine.boxSince - 1 }); await ctx.relayCardAhead();
+  [ctx.relayCall, ctx.socialSignCard] = real;
+  return (same === 0 && newer === 0 && sent.join() === '8') || JSON.stringify([same, newer, sent]);
+});
+T('the mail checks start with Pantheon: what relay.js looks for is in the page as served; no script looks for its own tag (scripts are served joined)', async () => {
+  const looks = (source('app/js/relay.js').match(/document\.querySelector\('([^']+)'\)\) \{\r?\n\s*window\.addEventListener\('load', \(\) => setTimeout\(relayStart/) || [])[1];
+  const own = fs.readdirSync(path.join(root, 'app/js')).filter(f => f.endsWith('.js') && /querySelector\('script\[src/.test(source('app/js/' + f)));
+  return (looks === 'meta[name="pantheon-token"]' && source('app/index.html').includes('<meta name="pantheon-token"') && !source('tests/js/engine-tests.html').includes('pantheon-token') && !own.length) || JSON.stringify([looks, own]);
+});
+
+// ---- (2026-12-27) one message that can't be read ----
+T('a message of a kind no Pantheon has, from a stranger or a friend, does not keep the requests after it from being read', async () => {
+  const eva = await makePeer('Eva'), odd = await makePeer('Odd'), fay = await makePeer('Fay');
+  fay.agree();
+  const S = odd.ctx.PantheonSocialCrypto;
+  for (const kind of ['constructor', 'made.up']) {
+    const p = await S.packContent(kind, {});
+    await deliver(odd, [{ req: true, env: await S.seal({ padded: p.padded, z: p.z, from: idOf(odd), myBox: odd.ctx.social.ring.boxes[0], toBox: eva.card().box, t: Date.now() - 60000 }) }]);
+  }
+  await fay.ctx.requestsSend(eva.card(), 'Hello');
+  const said = await fails(() => eva.check()), got = eva.lists().in.map(x => x.name).join();
+  // From a friend: handed on to the pages that take friends' mail, where nothing happens.
+  const none = await eva.ctx.requestsOnFriendContent({ kind: 'constructor', known: false, data: null, from: idOf(eva) });
+  const handed = await eva.ctx.helpOnFriendContent({ kind: 'constructor', known: false, data: null, from: idOf(odd) });
+  return (said === '' && got === 'Fay' && !none && handed === undefined) || JSON.stringify([said, got, none, handed]);
 });
 
 // (2026-12-20, soak) The made-up players and relay are used by tests/soak/make-social-fixture.node.js too: the tests

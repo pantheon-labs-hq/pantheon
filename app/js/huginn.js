@@ -195,7 +195,7 @@ function huginnDropBox() {
 
 function renderHuginnForYou(r) {
   const list = huginnForYou(r);
-  if (!list) return [el('p', { class: 'dim' }, 'Load your account in Muninn to see what this update changes for you.')];
+  if (!list) return [el('p', { class: 'dim' }, 'Load your account in Inventory to see what this update changes for you.')];
   const parts = [huginnDropBox(), el('p', { class: 'dim' }, 'Changes that touch your gear and goals, most relevant first.'),
     plainDetails('huginn.foryou', 'How we worked it out', el('p', { class: 'dim' }, 'Pantheon looks for what the notes name that you took on recorded missions (Lachesis), own, have fitted or infused, or that your Ganesha goals hold or still need, and puts the closest first. It uses its own rules over the notes, no AI. Drop tables are compared copy by copy, not by update, so read them beside the notes.'))];
   if (!list.length) return parts.concat(el('p', {}, 'Nothing in this update touches your gear, mods or goals.'));

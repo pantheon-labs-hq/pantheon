@@ -325,7 +325,7 @@ function friendsFigures(facts) {
 // The Compare tab: the friend's figures beside yours, then what one has and the other does not, for the parts shared.
 function friendsCompare(o) {
   const mine = account, out = [];
-  if (!mine) return [el('p', { class: 'dim' }, 'Load your own account in Muninn to compare.')];
+  if (!mine) return [el('p', { class: 'dim' }, 'Load your own account in Inventory to compare.')];
   const me = friendsProgress(mine), them = o.account, picks = o.file.picks, who = o.file.name || 'Your friend';
   const rows = [];
   const row = (label, a, b) => rows.push(el('tr', {}, el('td', {}, label), friendsTd(a), friendsTd(b)));

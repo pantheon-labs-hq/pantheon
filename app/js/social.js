@@ -262,6 +262,7 @@ async function socialRemoveFriend(id) {
   social.contacts = PantheonContacts.remove(social.contacts, id);
   await socialSaveContacts();
   await socialDropFrom(id);
+  if (typeof helpForget === 'function') helpForget();   // (help.js) their posts, lists and presence
   if (c && c.linked) { try { await postJson('/api/friends/delete', { id: c.linked }); } catch (e) { } friendView.list = null; }
   if (typeof socialAfterRemove === 'function') await socialAfterRemove(id);
 }
@@ -389,7 +390,15 @@ async function socialReadStore() {
   let read = 0, vaultChanged = false, contactsChanged = false;
   for (const g of got) {
     if (g.json.cls === 'scope' && vaultChanged) { await socialSaveVault(); vaultChanged = false; }
-    const r = await X.open(g.json, social.ring, cardOf, now);
+    let r;
+    try { r = await X.open(g.json, social.ring, cardOf, now); } catch (e) { continue; }   // (2026-12-27) one that can't be read never keeps the rest from being read
+    // A friend who restored their identity on another PC seals with a new key: their newest card is asked for once, and
+    // the envelope opened again. While the relay can't be asked the envelope waits.
+    if (!r.ok && /not in the sender's card/.test(r.error) && typeof relayFreshCard === 'function') {
+      const fresh = await relayFreshCard(byFolder[g.m.sender]);
+      if (fresh === 'later') continue;
+      if (fresh === 'updated') { contactsChanged = true; try { r = await X.open(g.json, social.ring, cardOf, now); } catch (e) { continue; } }
+    }
     if (!r.ok) {
       if (/no key for this part/.test(r.error)) continue;            // a key may come with a later file
       seen.add(g.m.id); drop.push(g.m.id); continue;

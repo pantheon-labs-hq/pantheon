@@ -117,7 +117,7 @@ foreach ($lateF in $script:LateModules) {
     foreach ($lateN in (Get-PantheonLateCommands -File $lateF)) { $script:LateFile[$lateN] = $lateF; Set-Item -Path "function:script:$lateN" -Value $script:LateStandIn }
 }
 
-$script:PantheonVersion = '0.1.95'
+$script:PantheonVersion = '0.1.96'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -550,6 +550,17 @@ function Get-PantheonPackageInfo {
     $path = Join-Path $Settings.RepoRoot 'manifest.json'
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     try { return ([System.IO.File]::ReadAllText($path, $script:Utf8NoBom) | ConvertFrom-Json) } catch { return $null }
+}
+
+function Test-PantheonAccountToChoose {
+    # (2026-12-27) Whether an account just read in becomes the chosen one: when none is chosen; and an inventory
+    # (-Inventory) also in place of an account that is only DE's public profile, which shows nothing the player owns.
+    param($State, [string]$Chosen, [string]$Key, [switch]$Inventory)
+    if (-not $Key -or $Chosen -eq $Key) { return $false }
+    if (-not $Chosen) { return $true }
+    if (-not $Inventory) { return $false }
+    $now = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { $_ -and [string]$_.key -eq $Chosen })
+    return [bool]($now.Count -and [string]$now[0].source -eq 'de-profile')
 }
 
 function Test-PantheonIntegrity {
@@ -1887,7 +1898,7 @@ function Update-PantheonAlecaWatch {
         if ($res -and $res.ok) {
             Set-PantheonGcDue -State $State   # (0.1.89) the import's garbage collected at the next quiet moment
             $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
-            if (-not $user.account) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ account = $res.key } }
+            if (Test-PantheonAccountToChoose -State $State -Chosen ([string]$user.account) -Key ([string]$res.key) -Inventory) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ account = $res.key } }
         }
     }
     try { [void](Start-PantheonLedgerJob -State $State) } catch { Write-PantheonStepError -State $State -Step 'Mission ledger after an import' -Err $_ }
@@ -4419,16 +4430,20 @@ function Start-PantheonOverframeJob {
     return $true
 }
 
+$script:InUseIdleMs = 300000   # no key or mouse for this long: nobody is using Pantheon (Test-PantheonInUse)
+
 function Test-PantheonUpdateMoment {
     # (2026-12-26, the owner asked why Warframe had to be closed for updates) Whether Pantheon may update itself and start
-    # again now. With Warframe closed: yes. While it runs: only between missions, on the ship or in a hub, where a restart
+    # again now. With Warframe closed: yes, unless Pantheon is being used (Test-PantheonInUse) or an import runs
+    # (2026-12-27, a real update: it closed the window the owner was working in). While it runs: only between missions, on the ship or in a hub, where a restart
     # loses nothing: 45 s after arriving, 2 minutes after a mission's end (its map and card are finished by then), and
     # not during a game of Portau or a trade, in the Simulacrum, while an import runs, or while Pantheon's own window or
     # site browser is being used. Where the log does not say (live reading off, not caught up): no, it waits for the game
-    # to close. -GameRuns (the tests) stands for the process check.
-    param($State, $GameRuns = $null, [long]$NowMs = 0)
+    # to close. -GameRuns and -IdleMs (the tests) stand for the process check and Windows' last key or mouse move.
+    param($State, $GameRuns = $null, [long]$NowMs = 0, $IdleMs = $null)
     if ($null -eq $GameRuns) { $GameRuns = Test-PantheonEeGameOn }
-    if (-not $GameRuns) { return $true }
+    if ($State.PSObject.Properties['AccountJob'] -and $State.AccountJob -and -not $State.AccountJob.Handle.IsCompleted) { return $false }
+    if (-not $GameRuns) { return (-not (Test-PantheonInUse -State $State -IdleMs $IdleMs)) }
     if ($NowMs -le 0) { $NowMs = Get-PantheonNowMs }
     $live = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
     if (-not $live -or -not $live.activity -or [long]$live.offset -lt [long]$live.fileLength) { return $false }
@@ -4437,10 +4452,23 @@ function Test-PantheonUpdateMoment {
     if (($NowMs - [long]$a.startedAt) -lt 45000) { return $false }
     if ($live.previous -and [string]$live.previous.kind -eq 'mission' -and ($NowMs - [long]$live.previous.endedAt) -lt 120000) { return $false }
     if ($live.tradeOpen -or (Test-PantheonPortauOn -State $State)) { return $false }
-    if ($State.PSObject.Properties['AccountJob'] -and $State.AccountJob -and -not $State.AccountJob.Handle.IsCompleted) { return $false }
     if ($State.PSObject.Properties['SiteBrowser'] -and $State.SiteBrowser) { return $false }
     if ($State.PSObject.Properties['Window'] -and $State.Window -and $State.Window.Box['Front']) { return $false }
     return $true
+}
+
+function Test-PantheonInUse {
+    # Whether someone is using Pantheon now: its window is in front, its site browser is open, or it runs in the browser
+    # (where it can't be told whether its page is the one in front), and a key or the mouse was used in the last 5 minutes. A
+    # window left in front of an empty chair does not keep updates away for good.
+    param($State, $IdleMs = $null)
+    $window = $(if ($State.PSObject.Properties['Window']) { $State.Window } else { $null })
+    $sites = $State.PSObject.Properties['SiteBrowser'] -and $State.SiteBrowser
+    if ($window -and -not $window.Box['Front'] -and -not $sites) { return $false }
+    if ($null -eq $IdleMs) { $IdleMs = $(if ('Pantheon.HelperWindow' -as [type]) { [Pantheon.HelperWindow]::IdleMs() } else { -1 }) }
+    # (not known how long: then only a window known to be in front, or an open site browser, counts as used)
+    if ([long]$IdleMs -lt 0) { return [bool]($window -or $sites) }
+    return ([long]$IdleMs -lt $script:InUseIdleMs)
 }
 
 function Get-PantheonQuietStart {
@@ -4456,12 +4484,14 @@ function Get-PantheonQuietStart {
 }
 
 function Start-PantheonLauncherAgain {
-    # Starts a launcher after an update. -Quiet (Get-PantheonQuietStart): its console window comes minimized and leaves the
-    # focus where it is (7; Start-Process's own Minimized takes it), until the tray puts it away as at any start, and the
+    # Starts a launcher after an update, its console minimized: never a console on the screen (the owner, 2026-12-27). Pressed
+    # for: it may take the focus, so that Pantheon's window comes to the front.
+    # -Quiet (Get-PantheonQuietStart): its console comes minimized and leaves the
+    # focus where it is (7; Start-Process's own Minimized takes it), until the start puts it away, and the
     # new Pantheon is told to take no focus from the game. The word goes by the environment, which only the process
     # started here gets. Not hidden: Pantheon starts no hidden PowerShell.
     param([string]$Launcher, [string]$Folder, [string]$Quiet = '')
-    if (-not $Quiet) { Start-Process -FilePath $Launcher -WorkingDirectory $Folder | Out-Null; return }
+    if (-not $Quiet) { Start-Process -FilePath $Launcher -WorkingDirectory $Folder -WindowStyle Minimized | Out-Null; return }
     $env:PANTHEON_QUIET_START = $Quiet
     try { [void](New-Object -ComObject WScript.Shell).Run('"' + $Launcher + '"', 7, $false) }
     finally { Remove-Item Env:PANTHEON_QUIET_START -ErrorAction SilentlyContinue }
@@ -5243,7 +5273,7 @@ function Update-PantheonTrayState {
     # From the helper's loop: acts on what was chosen in the tray (Quit, Phone alerts) and keeps its tip current.
     param($State)
     $box = $State.Tray.Box
-    if ($box.Ended) { if ($box.Error) { Write-PantheonStepError -State $State -Step 'Tray icon stopped' -Err $box.Error }; if ($State.Tray.Hidden) { [void][Pantheon.HelperWindow]::Set($true, $false) }; $State.Tray = $null; return }
+    if ($box.Ended) { if ($box.Error) { Write-PantheonStepError -State $State -Step 'Tray icon stopped' -Err $box.Error }; $State.Tray = $null; return }   # (the console stays away: Settings and a second start still reach Pantheon)
     if ($box.Quit) { Write-Host 'Quit was chosen in the tray: stopping.'; $State.Running = $false; return }
     $now = Get-PantheonNowMs
     $toggle = [bool]$box.ToggleAlerts
@@ -5878,7 +5908,7 @@ function Invoke-PantheonApi {
             $result = Import-PantheonInventory -Settings $State.Settings -Text $text -Source 'json'
             if ($result.ok) {
                 $user = Get-PantheonUserSettings -Settings $State.Settings
-                if (-not $user.account) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ account = $result.key } }
+                if (Test-PantheonAccountToChoose -State $State -Chosen ([string]$user.account) -Key ([string]$result.key) -Inventory) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ account = $result.key } }
             }
             # (2026-12-23) Busy (AlecaFrame's import held the accounts): 503 and the reason, nothing written; the page may send it again.
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif (($null -ne $result.PSObject.Properties['busy'] -and $result.busy) -or ($null -ne $result.PSObject.Properties['held'] -and $result.held)) { 503 } else { 400 }) -Data $result
@@ -5896,6 +5926,12 @@ function Invoke-PantheonApi {
             $refKey = $(if ($names -contains 'key') { [string](Get-PantheonBodyField $body 'key') } else { '' })
             if ($refKey) { $result = Import-PantheonProfile -Settings $State.Settings -Key $refKey }
             else { $result = Import-PantheonProfile -Settings $State.Settings -AccountId $acctId -Platform $plat }
+            # (2026-12-27, a new player's first start) The first account of a player without AlecaFrame is chosen, as an import
+            # is: it was kept but never chosen, so the page said "Public profile read" and still had no account.
+            if ($result.ok -and $result.key) {
+                $user = Get-PantheonUserSettings -Settings $State.Settings
+                if (Test-PantheonAccountToChoose -State $State -Chosen ([string]$user.account) -Key ([string]$result.key)) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ account = $result.key } }
+            }
             if ($result.network -and $result.url) { Write-PantheonRequestLog -Settings $State.Settings -Url $result.url -Ok $result.ok -Bytes $result.bytes -Problem $result.problem }
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
@@ -7850,7 +7886,10 @@ function Start-PantheonHelper {
             return 0
         }
         Write-Host "Pantheon could not start: port $($settings.Port) is in use or blocked. ($($_.Exception.Message))"
-        return 1
+        Write-Host 'Restarting the PC usually helps. If it does not, see pantheon-labs-hq.com/help or ask on Discord.'
+        # Told in a message, since the console is not to be seen; without one (tests, development) the console waits for a key.
+        if (('Pantheon.StartNote' -as [type]) -and [Pantheon.StartNote]::Tell("Pantheon can't start: port $($settings.Port) on this PC is in use or blocked by another program.`n`nRestarting the PC usually helps. If it doesn't, see pantheon-labs-hq.com/help or ask on Discord.")) { return 1 }
+        return 3   # Start-Pantheon.cmd keeps its window open for this one, so the reason can be read
     }
     # (2026-12-18, the owner: "a full performance, speed, efficiency, and stability pass") A request whose body stops
     # arriving is dropped after 15 s. The helper answers one request at a time, and it read the body until Windows'
@@ -7878,7 +7917,7 @@ function Start-PantheonHelper {
                 $currentData = Get-PantheonCurrentData -Settings $settings
                 $startStatus = Get-PantheonDataStatus -State $state
                 if ($startStatus.needsUpdate) {
-                    Write-Host 'Game data is older than the game: downloading in the background.'
+                    Write-Host $(if ($currentData) { 'Game data is older than the game: downloading in the background.' } else { 'First start: downloading the game data in the background.' })
                     [void](Start-PantheonDataJob -State $state -BuildLabel $startWorld.buildLabel)
                 }
                 elseif ($currentData -and $currentData.build -and -not (Read-PantheonCatalogueCache -DataRoot $settings.DataRoot -Build ([string]$currentData.build))) {
@@ -7888,7 +7927,7 @@ function Start-PantheonHelper {
         }
         if ($startWorld -and $startWorld.ok) { $state.Watch.worldAt = [long]$startWorld.fetchedAt; $state.Watch.dataTriedAt = Get-PantheonNowMs }
         try { $state.ShowEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, $showEventName) } catch { Write-Host "Open-again signal: $($_.Exception.Message)" }
-        # R143: a tray icon (Open, phone alerts, the helper window, Quit); the helper window hides once it is up.
+        # R143: a tray icon (Open, phone alerts, Quit). The console is away already (Start-Pantheon.ps1).
         $startUser = Get-PantheonUserSettings -Settings $settings
         # (2026-12-26) Started again by an update nobody pressed for (Start-PantheonLauncherAgain): nothing takes the focus.
         # Read once and let go, so nothing this Pantheon starts later is quiet too.
@@ -7913,6 +7952,7 @@ function Start-PantheonHelper {
             }
         } elseif ($state.WindowPlan.why) { Write-Host "Opening in the browser: $($state.WindowPlan.why)" }
         if ($state.WindowPlan.mode -eq 'browser' -and -not $quietStart) { Start-Process $url }   # (a page left open in the browser finds the new Pantheon by itself)
+        if ('Pantheon.StartNote' -as [type]) { [Pantheon.StartNote]::Close() }   # Pantheon is there: "Pantheon is starting" goes
         # Session 6: the Desktop and Start menu shortcuts, once (Settings has a button to make them again).
         try { [void](Invoke-PantheonFirstShortcuts -State $state) } catch { Write-Host "Shortcuts: $($_.Exception.Message)" }
         try { Update-PantheonGameFilesWatch -State $state -Force } catch { Write-Host "Game files: $($_.Exception.Message)" }   # (plan 62) before the first look at either file

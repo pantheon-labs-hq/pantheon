@@ -758,7 +758,7 @@ function renderHeimdall() {
   }
   const d = heimdallData;
   if (!d) { parts.push(el('p', { role: 'status' }, 'Asking the helper…')); return parts; }
-  if (d.setting !== 'on') { parts.push(el('p', { role: 'status' }, 'Mission tracking is off. Turn it on in Muninn (Account), beside your account, to follow your missions live.')); return parts; }
+  if (d.setting !== 'on') { parts.push(el('p', { role: 'status' }, 'Mission tracking is off. With it on, Pantheon reads the game\'s log and follows your missions live. It never changes the game. ', missionTrackingOnButton())); return parts; }
   const live = d.live;
   if (!live || !live.found) { parts.push(el('p', { role: 'status' }, 'The game\'s log was not found yet. Start Warframe and this page fills in.')); return parts; }
   const now = Date.now();

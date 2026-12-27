@@ -230,9 +230,12 @@
     if (id !== recPubCheck) throw new Error('The kit\'s recovery key does not match its identity.');
     const dev = await newKeyPair('Ed25519'), box = await newKeyPair('X25519'), now = o.now;
     const kept = (o.keep && body.dl ? body.dl.devs.filter(d => o.keep.includes(d.k)) : []);
-    const seq = Math.max(body.dl ? body.dl.seq : 0, o.seenSeq || 0) + 1;
+    // The kit doesn't know how far the numbers went since it was made (a second PC, a new name, an earlier restore), and
+    // the relay and friends refuse a list or card whose number is not higher. So a restore counts in minutes, which is
+    // always ahead of the plain counting up.
+    const ahead = Math.floor(now / 60000), seq = Math.max((body.dl ? body.dl.seq : 0) + 1, (o.seenSeq || 0) + 1, ahead);
     const dl = await signDeviceList({ id, seq, made: now, devs: [{ k: b64(dev.pub), label: o.label || 'This PC', since: now }].concat(kept) }, rec.pkcs8);
-    const card = await signCard({ id, dl, dev: b64(dev.pub), box: b64(box.pub), boxSince: now, seq: (o.cardSeq || 0) + 1, name: o.name || body.name || '', routes: [], made: now }, dev.pkcs8);
+    const card = await signCard({ id, dl, dev: b64(dev.pub), box: b64(box.pub), boxSince: now, seq: Math.max((o.cardSeq || 0) + 1, ahead), name: o.name || body.name || '', routes: [], made: now }, dev.pkcs8);
     const vault = { v: 1, rec: null, dev: { pkcs8: b64(dev.pkcs8), pub: b64(dev.pub) }, dl, box: [{ pkcs8: b64(box.pkcs8), pub: b64(box.pub), since: now, until: null }],
       scopes: {}, held: {}, retire: body.retire || null, nostr: null, admin: null, restoredAt: now };
     return { vault, card };

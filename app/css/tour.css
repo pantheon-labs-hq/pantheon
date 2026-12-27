@@ -32,7 +32,8 @@
 .tour-text { margin: 6px 0; line-height: 1.45; }
 .tour-note { margin: 0 0 6px; font-size: var(--fs-0); }
 .tour-note:empty { display: none; }
-.tour-buttons { display: flex; gap: 6px; justify-content: flex-end; }
+.tour-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.tour-buttons .btn { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
 /* The mute button sits where the assistant sits: bottom corner, 48px up (above the taskbar). */
 .tour-mute { position: fixed; bottom: 48px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--accent-hot);
   background: var(--panel-solid); color: var(--accent); font-size: 18px; line-height: 1; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
@@ -52,7 +53,7 @@ html[data-tour="on"] #cephalonRoot { z-index: 9001; }
 /* The first-run offer: the guide's mark in the assistant's corner with a box above it. */
 .tour-offer { position: fixed; bottom: 48px; z-index: 9000; display: flex; flex-direction: column; gap: 10px; }
 .tour-offer.tour-right { right: 16px; align-items: flex-end; } .tour-offer.tour-left { left: 16px; align-items: flex-start; }
-.tour-offer .tour-box { position: static; }
+.tour-offer .tour-box { position: static; width: 380px; }
 .tour-offer .tour-mark { position: static; transition: none; }
 /* With the assistant on, the offer sits beside its mark (44px and a gap), not on it; while its panel is open the offer
    steps aside, so the question box and its Ask button can be used (bug hunt 3, BH3-017). */

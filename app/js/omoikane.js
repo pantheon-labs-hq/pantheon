@@ -85,7 +85,7 @@ function omoikaneLadderSection() {
   const idx = buildForgeIndex();
   const list = omoikaneBuildList(idx);
   kids.push(el('p', { class: 'dim' }, lead));
-  if (!list.length) { kids.push(el('p', { class: 'dim' }, 'No builds yet: save one in Hephaestus, or load your account in Muninn to use the builds on your own weapons.')); return el('section', { class: 'section' }, ...kids); }
+  if (!list.length) { kids.push(el('p', { class: 'dim' }, 'No builds yet: save one in Hephaestus, or load your account in Inventory to use the builds on your own weapons.')); return el('section', { class: 'section' }, ...kids); }
   const pickBuild = el('select', { class: 'field', 'aria-label': 'The build to make a ladder for' }, el('option', { value: '' }, 'Choose a build (' + list.length + ')'), ...list.map(b => el('option', { value: b.key }, b.label)));
   pickBuild.value = list.some(b => b.key === omoikaneBuild) ? omoikaneBuild : '';
   pickBuild.addEventListener('change', () => { omoikaneBuild = pickBuild.value; omoikaneRedraw(); });
@@ -232,7 +232,7 @@ function omoikaneCompareSection() {
   const idx = buildForgeIndex(), list = omoikaneBuildList(idx), C = omoikaneCompare;
   omoikaneAskBuilds();
   kids.push(el('p', { class: 'dim' }, 'Put two to four of your weapon builds side by side: builds saved in Hephaestus and the configs on your own weapons. The best number of each row is marked.'));
-  if (list.length < 2) { kids.push(el('p', { role: 'status' }, 'You need at least two builds to compare. Save builds in Hephaestus, or load your account in Muninn.')); return wrap(); }
+  if (list.length < 2) { kids.push(el('p', { role: 'status' }, 'You need at least two builds to compare. Save builds in Hephaestus, or load your account in Inventory.')); return wrap(); }
   C.picks = C.picks.filter(k => list.some(e => e.key === k)).slice(0, OMOIKANE_COMPARE_MAX);
   const redraw = () => { C.key = ''; omoikaneRedraw(); };
   const add = el('select', { class: 'field', 'aria-label': 'Add a build to compare' }, el('option', { value: '' }, C.picks.length >= OMOIKANE_COMPARE_MAX ? 'Four builds is the most' : 'Add a build\u2026'),
@@ -393,7 +393,7 @@ function renderOmoikane() {
 
   const now = Date.now(), index = ganeshaIndex;
   const active = ganeshaGoals.filter(g => !g.done), finished = ganeshaGoals.filter(g => g.done);
-  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
+  if (!account) parts.push(noAccountLine('No account loaded, so Pantheon counts everything as missing.'));
   if (omoikaneMessage) parts.push(plainStatus(omoikaneMessage));
   // Plan 22 step 4: the page is sub-tabs (Do next, Goals, the two planners, Rank up next, Synergies). The sections
   // pushed from here on are taken off again by omoikaneTabs and shown by their tab; only the open tab is built.

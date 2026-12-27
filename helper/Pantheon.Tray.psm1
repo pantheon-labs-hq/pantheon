@@ -1,7 +1,7 @@
 # Pantheon tray icon (R143). Windows PowerShell 5.1.
 #
 # While the helper runs, an icon in the Windows notification area: Open Pantheon (also a double-click), Phone alerts
-# (on or off, once a topic is set in Kairos), Show / Hide helper window, Quit Pantheon. Its picture is the icon style chosen in\n# Settings (Box.IconPath; the helper changes it when the setting changes). With the icon up, the helper's
+# (on or off, once a topic is set in Kairos), Quit Pantheon. Its picture is the icon style chosen in\n# Settings (Box.IconPath; the helper changes it when the setting changes). With the icon up, the helper's
 # own console window is put away (PANTHEON_TRAY_HIDE=0 keeps it); Quit stops everything.
 # The icon runs on its own thread (a runspace in single-thread apartment mode, as Windows Forms needs) and talks to
 # the helper only through a synchronized table: it sets Quit or ToggleAlerts, the helper's loop acts on them and
@@ -62,9 +62,6 @@ $script:TrayScript = {
         $alerts = New-Object System.Windows.Forms.ToolStripMenuItem 'Phone alerts'
         $alerts.add_Click({ $Box.ToggleAlerts = $true })
         [void]$menu.Items.Add($alerts)
-        $window = New-Object System.Windows.Forms.ToolStripMenuItem 'Show helper window'
-        $window.add_Click({ [void][Pantheon.HelperWindow]::Set(-not [Pantheon.HelperWindow]::Visible()) })
-        [void]$menu.Items.Add($window)
         [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
         $quit = $menu.Items.Add('Quit ' + $appName)
         $quit.add_Click({ $Box.Quit = $true; $tray.Text = $appName + ': stopping' })
@@ -72,8 +69,6 @@ $script:TrayScript = {
             $alerts.Checked = [bool]$Box.AlertsOn
             $alerts.Enabled = [bool]$Box.AlertsReady
             $alerts.Text = $(if ($Box.AlertsReady) { 'Phone alerts' } else { 'Phone alerts (set a topic in Kairos first)' })
-            $window.Visible = [Pantheon.HelperWindow]::Has()
-            $window.Text = $(if ([Pantheon.HelperWindow]::Visible()) { 'Hide helper window' } else { 'Show helper window' })
         })
         $tray.ContextMenuStrip = $menu
         $tray.add_DoubleClick({ if ($Box.WindowMode) { $Box.OpenWindow = $true } else { Start-Process $Box.Url } })
@@ -138,7 +133,7 @@ function Start-PantheonTray {
     $hidden = $false
     if ($HideConsole -and [Pantheon.HelperWindow]::Has()) {
         $hidden = [Pantheon.HelperWindow]::Set($false)
-        if ($hidden -and -not $Quiet) { $box.Balloon = 'The helper window is put away. Right-click the Pantheon icon here to open Pantheon, show the window or quit.' }
+        if ($hidden -and -not $Quiet) { $box.Balloon = 'Right-click the Pantheon icon here to open or quit Pantheon.' }
     }
     return [pscustomobject]@{ Box = $box; Shell = $shell; Runspace = $runspace; Handle = $handle; Hidden = $hidden }
 }

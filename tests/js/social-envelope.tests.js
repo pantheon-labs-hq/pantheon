@@ -81,4 +81,7 @@
     try { await E.inflate(z); } catch (e) { standard = e.message; }
     return z.length <= E.MAX_CONTENT && /more than Pantheon takes/.test(said) && said === standard && (await E.inflate(fits, most)).length === most && E.MAX_UNPACKED >= 32 * most;
   });
+
+  T('social envelope: a kind no Pantheon has is left unread, whatever its name; it never stops the reading', () =>
+    ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'made.up'].every(k => { const r = E.readContent(E.utf8(JSON.stringify({ k, kv: 1, d: {} }))); return r.ok && r.known === false && r.data === null; }));
 })(window.PantheonTest);

@@ -1,5 +1,40 @@
 # Version history
 
+## 0.1.96
+In short (every change is listed below):
+- **An easier first start.** Home begins with **Start here**, and **Inventory** shows three ways to load your account. If you don't use AlecaFrame, signing in to Warframe now really loads your account: in 0.1.95 every page went on saying that none was loaded.
+- **Goals, Enemies and Mastery fill in by themselves** after the first download. They could stay on "This page fills in when it is done".
+- **Updates wait while you use Pantheon.** With **Install updates by themselves** on and Warframe closed, an update could close the window you were working in.
+- **No more black console window.** Pantheon says that it is starting in a small window of its own, and says why in a message when it can't start.
+- **Started from inside the zip**, Pantheon says to extract it first. Its window just closed before.
+- **Riven check: does it suit the weapon?** A second mark, from 0 to 100, for how well a Riven's stats suit its weapon, beside how high each number is. A curse's roll now counts the other way: 100 is the mildest.
+- **Friends** (Mitra): asking a removed or blocked friend again works, and what they shared leaves your PC when you remove or block them. It was hidden, but stayed stored.
+- **Friends' news arrives by itself.** Mitra starts with Pantheon again when you are connected, its daily limit no longer stops what friends send you, and friends hear from you again after a restore on a new PC.
+
+Good to know:
+- Tested on made-up data and Rivens. The starter and the sign-in still need a try on a real new PC, and the Riven check's new mark hasn't been tried in the game.
+
+Every change:
+- **An easier first start.** Home begins with **Start here** until an account is loaded: the game data coming in, loading your account, keeping your missions, and three things that work without an account.
+- **Inventory** shows the three ways to load an account side by side, with what each one shows and needs. Signing in to Warframe now reads your profile at once. Before, you had to look it up yourself afterwards.
+- Without AlecaFrame, the public profile you looked up was kept but never used, and every page still said no account was loaded. It is chosen now, and an inventory read later takes its place.
+- Goals, Enemies and Mastery fill in by themselves when the first download of the game data ends. They stayed on "This page fills in when it is done". Pages that wait count the files, and have a button when a download failed.
+- Pages that need an account have a button that leads to loading one. They named a page the sidebar calls something else.
+- **Start-Pantheon.cmd** started from inside the zip says to extract the zip first, and when Pantheon can't start, a message says why. The window just closed at once before.
+- With **Install updates by themselves** on and Warframe closed, Pantheon no longer starts again while you use it. An update waits until its window isn't the one in front, or until no key or mouse was used for 5 minutes. It also waits for an account import to end. In a browser Pantheon can't tell whether you use its page, so there it always waits for those 5 minutes.
+- Pantheon's console window is never on the screen when you start it from its shortcuts or when it starts again after an update. Started with **Start-Pantheon.cmd** by hand, it can show for about a second. A small window says **Pantheon is starting** instead. **Show helper window** is gone from the menu of the icon near the clock.
+- A click in that console window can't stop Pantheon any more. Windows starts selecting text there at a click and holds the program until that ends, so a click while Pantheon started left it standing still, with no window.
+- The Riven check has a second mark: how well a Riven's stats suit its weapon, from 0 to 100. The roll says how high each number is; this says whether those are the right stats. It uses Hephaestus' damage calculation: the Riven goes into your own config of that weapon (or a standard damage build if you have none), and its damage is compared with the best combination of stats Pantheon finds for that weapon. It also says what each stat does to the damage, which stats add none, and what the best combination is. Compared on 28 weapons with a list of good rolls that players keep (44bananas' sheet, read only to compare; nothing of it is in Pantheon): in a trial with the game's real mods, the rolls it recommends beat 93 of 100 random ones on average. It marks melee builds for heavy attacks or Melee Influence lower than players do. Not tried in the game yet. It is on the page only, not over the game.
+- In the Riven check a curse's roll now runs the other way round: 100 is the mildest curse, so 100 is always the best. Before, 100 was the biggest one. The page and the box over the game both say so.
+- Mitra: asking someone to be friends again works after you removed them, or after a block. When they still had you on their list, your request was lost without a word, and you waited for an answer that never came. You are friends again at once now, and both get each other's keys anew, so posts and shared parts can be read again.
+- Mitra: when you remove or block a friend, their posts, shared lists and online state leave your PC, as the guide says. They were hidden, but stayed stored. What older versions left behind is cleared at the next start.
+- Mitra starts with Pantheon when you are connected. Friends' posts, requests, squads and online state came in only after you opened Mitra's You tab, every time Pantheon started.
+- Mitra: after a restore the relay and your friends took your new key for an old one, because the kit doesn't know what happened since it was made. A restore's numbers are always newer now, a friend's Pantheon asks the relay for your new card when your mail comes with a new key, and both send each other their keys again. If you restored with an older version, connect once more on the You tab.
+- Mitra: the relay takes 75 sealed messages a day from a player in their first week, and 300 after. At that limit Pantheon also stopped receiving until the next day. Now only what you send waits: the message says so, and when it goes.
+- Mitra: a share that fails after a new friend was added is tried again after the next mail check. Before, the friend could stay unable to read you.
+- Mitra: what friends sent stays on your PC when a power cut damaged your friend list.
+- Mitra: one message that Pantheon can't read no longer keeps the messages after it from being read, from a friend or in a friend request.
+
 ## 0.1.95
 In short (every change is listed below):
 - **One window with a sidebar.** Every page is one click away, listed by what it is for: World, Shops, Inventory, Missions. The desktop of windows is still there under **Settings > Desktop**. The default look is clearer, and pages show the most useful part first.

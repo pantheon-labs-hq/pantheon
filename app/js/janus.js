@@ -123,7 +123,7 @@ function janusSpan(kind) {
 function renderJanus() {
   const parts = [el('h1', {}, 'Janus'), el('p', { class: 'lead' }, 'Your week, month, year and all time, and what changed in your account.')];
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  if (!account || !meta) { parts.push(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.')); return parts; }
+  if (!account || !meta) { parts.push(noAccountLine('This page shows your own numbers, so it needs your account.')); return parts; }
   if (janusData.for === null) { janusLoad(meta); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your records\u2026')); return parts; }
   janusLoad(meta);   // (read again after a new import; kept otherwise)
   const n = nornsTabs();

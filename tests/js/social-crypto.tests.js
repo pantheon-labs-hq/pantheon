@@ -112,13 +112,13 @@
     return o.ok && E.fromUtf8(E.unpad(o.padded)) === 'made by Ana' && json.sig === '';
   });
 
-  T('social crypto: a new identity checks, its kit opens, and a restore keeps the code with a new device and list seq + 1; the old device is gone', async () => {
+  T('social crypto: a new identity checks, its kit opens, and a restore keeps the code with a new device and higher numbers; the old device is gone', async () => {
     const made = await S.makeIdentity({ name: 'Kai#123', now: NOW, label: 'Desk' });
     const code = new Uint8Array(20).fill(3), body = S.kitBody(made.vault, 'Kai#123', { list: [] });
     const kit = await S.makeKit(body, code, NOW, made.vault.rec.pub), opened = await S.openKit(kit, code);
     const r = await S.restore(opened.body, { now: NOW + 1000, label: 'Laptop', cardSeq: made.card.seq });
     const fp1 = C.friendCode(await S.fingerprint(made.card.id)), fp2 = C.friendCode(await S.fingerprint(r.card.id));
-    return (await S.verifyCard(made.card)).ok && (await S.verifyCard(r.card)).ok && fp1 === fp2 && r.card.dl.seq === 2 && r.card.dl.devs.length === 1
+    return (await S.verifyCard(made.card)).ok && (await S.verifyCard(r.card)).ok && fp1 === fp2 && r.card.dl.seq === Math.floor((NOW + 1000) / 60000) && r.card.seq === r.card.dl.seq && r.card.dl.devs.length === 1
       && r.card.dl.devs[0].k !== made.card.dev && r.vault.rec === null && r.vault.restoredAt === NOW + 1000 && made.vault.rec.pub === made.card.id && await S.verifyRetire(made.vault.retire);
   });
 

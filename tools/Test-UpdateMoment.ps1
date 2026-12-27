@@ -31,10 +31,17 @@ try {
         . $Set
         $s
     }
-    $may = { param([scriptblock]$Set = {}, $Runs = $true) $s = & $state $Set; & $helper { param($s, $r, $n) Test-PantheonUpdateMoment -State $s -GameRuns $r -NowMs $n } $s $Runs $now }
+    $may = { param([scriptblock]$Set = {}, $Runs = $true, $Idle = 0) $s = & $state $Set; & $helper { param($s, $r, $n, $i) Test-PantheonUpdateMoment -State $s -GameRuns $r -NowMs $n -IdleMs $i } $s $Runs $now $Idle }
 
-    Test-Moment 'an update goes in on the ship or in a hub, and always with Warframe closed' {
-        (& $may) -and (& $may { $live.activity.name = 'Cetus' }) -and (& $may { $live.previous = $null }) -and (& $may { $s.Live = $null } $false) -and (& $may { $live.activity.kind = 'mission' } $false) }
+    Test-Moment 'an update goes in on the ship or in a hub, and with Warframe closed when Pantheon''s window is not the one in use' {
+        (& $may) -and (& $may { $live.activity.name = 'Cetus' }) -and (& $may { $live.previous = $null }) -and (& $may { $s.Live = $null; $s.Window = @{ Box = @{ Front = $false } } } $false) -and
+            (& $may { $live.activity.kind = 'mission'; $s.Window = @{ Box = @{ Front = $false; Hidden = $true } } } $false) }
+    # (2026-12-27, a real update closed the window its player was working in, with Warframe closed)
+    Test-Moment 'with Warframe closed, not while Pantheon is used: its window in front, its site browser open, or in the browser, until nobody has touched the PC for 5 minutes; and never during an import' {
+        $front = { $s.Window = @{ Box = @{ Front = $true } } }; $sites = { $s.Window = @{ Box = @{ Front = $false } }; $s.SiteBrowser = @{ Box = @{} } }
+        @($front, $sites, {} | Where-Object { (& $may $_ $false 0) -or (& $may $_ $false 299000) -or -not (& $may $_ $false 300000) }).Count -eq 0 -and
+            -not (& $may $front $false -1) -and -not (& $may $sites $false -1) -and (& $may {} $false -1) -and
+            -not (& $may { $s.Window = @{ Box = @{ Front = $false } }; $s.AccountJob = @{ Handle = @{ IsCompleted = $false } } } $false 900000) }
     Test-Moment 'never during a mission: loading, played, or over with its results still up' {
         @('loading', 'playing', 'ended' | Where-Object { $mode = $_; & $may { $live.activity.kind = 'mission'; $live.activity.state = $mode } }).Count -eq 0 }
     Test-Moment 'never where the log does not say: live reading off, no place known yet, or the log not read to its end' {
@@ -58,8 +65,8 @@ try {
         function script:New-Object { param($ComObject) [pscustomobject]@{} | Add-Member -MemberType ScriptMethod -Name Run -Value { param($what, $how, $wait) $script:umSaw = "$what|$how|$wait|$env:PANTHEON_QUIET_START"; 0 } -PassThru }
     }
     $start = { param($q) & $helper { param($q) Start-PantheonLauncherAgain -Launcher 'made-up.cmd' -Folder 'x' -Quiet $q; $script:umSaw } $q }
-    Test-Moment 'a quiet start is minimized without the focus, never hidden, and passes its word on to that start alone' {
-        (& $start 'shown') -ceq '"made-up.cmd"|7|False|shown' -and -not $env:PANTHEON_QUIET_START -and (& $start '') -ceq 'made-up.cmd||' }
+    Test-Moment 'every start after an update is minimized, never hidden; a quiet one without the focus, and it passes its word on to that start alone' {
+        (& $start 'shown') -ceq '"made-up.cmd"|7|False|shown' -and -not $env:PANTHEON_QUIET_START -and (& $start '') -ceq 'made-up.cmd|Minimized|' }
 } catch {
     $script:umBad++; $script:umRun++
     Write-Output ('FAIL the checks stopped (' + $_.Exception.Message + ' at line ' + $_.InvocationInfo.ScriptLineNumber + ')')

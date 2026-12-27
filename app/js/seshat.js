@@ -167,7 +167,7 @@ function renderSeshat() {
   const index = seshatIndex, now = Date.now();
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (meta && seshatHistoryFor !== meta.key + '|' + meta.importedAt) loadSeshatHistory(meta).then(seshatRedraw);
-  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
+  if (!account) parts.push(noAccountLine('No account loaded, so Pantheon counts everything as missing.'));
 
   // The same plan Ganesha shows: goals in order against one stock.
   const active = ganeshaGoals.filter(g => !g.done);
@@ -410,8 +410,8 @@ function renderSeshat() {
     const ayaList = ((account && account.ayatans) || []).concat(((account && account.resources) || []).filter(r => /Ayatan (Amber|Cyan) Star/i.test(r.name)));
     const aya = S.ayatanWorth(ayaList);
     const endoParts = [el('h2', {}, 'Endo from Ayatan treasures')];
-    if (!account) endoParts.push(el('p', { class: 'dim' }, 'Load your account in Muninn to see what your Ayatan sculptures and stars are worth in Endo.'));
-    else if (!account.ayatans) endoParts.push(el('p', { class: 'dim' }, 'The account copy was read before Pantheon kept Ayatan sculptures. Read AlecaFrame again (Muninn) to see them.'));
+    if (!account) endoParts.push(el('p', { class: 'dim' }, 'Load your account in Inventory to see what your Ayatan sculptures and stars are worth in Endo.'));
+    else if (!account.ayatans) endoParts.push(el('p', { class: 'dim' }, 'The account copy was read before Pantheon kept Ayatan sculptures. Read AlecaFrame again (Inventory) to see them.'));
     else if (!aya.rows.length) endoParts.push(el('p', { class: 'dim' }, 'You hold no Ayatan sculptures or stars.'));
     else {
       const endo = (lo, hi) => ganeshaNumber(lo) + (hi > lo ? ' to ' + ganeshaNumber(hi) : '') + ' Endo';

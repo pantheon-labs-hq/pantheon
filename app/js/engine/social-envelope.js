@@ -246,7 +246,7 @@
     try { o = JSON.parse(fromUtf8(bytes)); } catch (e) { return { ok: false, error: 'the content is not JSON' }; }
     if (!OBJ(o) || typeof o.k !== 'string' || o.k.length > 40 || !INT(o.kv, 1) || !OBJ(o.d)) return { ok: false, error: 'the content has no kind' };
     const re = B64(o.re, 16) ? o.re : '';
-    const spec = KINDS[o.k];
+    const spec = Object.prototype.hasOwnProperty.call(KINDS, o.k) ? KINDS[o.k] : null;
     if (!spec) return { ok: true, kind: o.k, known: false, data: null, re };
     const data = {};
     for (const f of spec.fields) if (o.d[f] !== undefined) data[f] = o.d[f];

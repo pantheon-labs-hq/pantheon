@@ -268,7 +268,7 @@ let mimirCopyNote = '';       // what the last Set as a goal did, shown once
 function mimirYourCopy(rowIn) {
   const row = rowIn && typeof rowIn === 'object' ? rowIn : { id: '', name: 'Unknown item' };
   const box = el('section', { class: 'section mimir-copy', 'data-your-copy': '1' }, el('h3', {}, 'Your copy'));
-  if (typeof account === 'undefined' || !account) { box.append(el('p', { class: 'dim' }, 'Load your account in Muninn to see your copy here.')); return box; }
+  if (typeof account === 'undefined' || !account) { box.append(el('p', { class: 'dim' }, 'Load your account in Inventory to see your copy here.')); return box; }
   const P = typeof PantheonProgress !== 'undefined' ? PantheonProgress : null;
   const c = P && P.copyOf ? P.copyOf(account, row.id, row) : null;
   const facts = [];
