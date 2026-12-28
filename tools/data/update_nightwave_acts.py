@@ -55,19 +55,35 @@ def rows(raw):
 
 
 NAMES = "https://raw.githubusercontent.com/WFCD/warframe-worldstate-data/master/data/languages.json"
-NAMES_NOTE = ("Nightwave act names and words by their game path: WFCD's warframe-worldstate-data (data/languages.json, "
-              "MIT licence, https://github.com/WFCD/warframe-worldstate-data).")
+GAME = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-plus/senpai/%s.json"
+NAMES_NOTE = ("Nightwave act names, words, targets and standing by their game path: warframe-public-export-plus, read from the "
+              "game's files (https://github.com/calamity-inc/warframe-public-export-plus, MIT License: Copyright (c) 2024-2026 "
+              "Calamity, Inc.; the notice is kept in app/data/game/LICENSE-public-export-plus.txt); acts the game no longer "
+              "hands out from WFCD's warframe-worldstate-data (data/languages.json, MIT licence, "
+              "https://github.com/WFCD/warframe-worldstate-data).")
 
 
 def by_path():
-    """(s57) { "seasondailydeployairsupport": { name, task } }: each Nightwave act by the last part of its game path,
-    from WFCD's warframe-worldstate-data. The wiki's table has no game paths, and DE's Nightwave export is not always in
-    its index (it was not on 2026-12-06): this is what names the acts the world state lists."""
+    """(s57) { "seasondailydeployairsupport": { name, task, required, standing } }: each Nightwave act by the last part of
+    its game path. The wiki's table has no game paths, and DE's Nightwave export is not always in its index (it was not on
+    2026-12-06): this is what names the acts the world state lists.
+    (2026-12-27) From the game's own files, with the act's target and standing. WFCD's list, used alone before, lacked 35
+    acts and gave the old target of some 20 (Earth Fisher: 6 fish, the game asks 3). It still names the older acts, which
+    have no target of their own: the page reads it from the words."""
     data = json.loads(get(NAMES))
     out = {}
     for key, v in data.items():
         if "/challenges/seasons/" in key and isinstance(v, dict) and v.get("value"):
-            out[key.rsplit("/", 1)[-1]] = {"name": str(v["value"]).strip(), "task": str(v.get("desc") or "").strip()}
+            out[key.rsplit("/", 1)[-1].lower()] = {"name": str(v["value"]).strip(), "task": str(v.get("desc") or "").strip()}
+    words = json.loads(get(GAME % "dict.en"))
+    for path, act in json.loads(get(GAME % "ExportNightwave"))["challenges"].items():
+        name, task = words.get(act["name"]), words.get(act.get("description"), "")
+        if not name:
+            continue
+        need = int(act.get("required") or 1)
+        task = re.sub(r"<[^>]+>\s*", "", task.replace("|COUNT|", "{:,}".format(need)))
+        out[path.rsplit("/", 1)[-1].lower()] = {"name": name.strip(), "task": re.sub(r"\s+", " ", task).strip(),
+                                                "required": need, "standing": act.get("standing")}
     return dict(sorted(out.items()))
 
 
@@ -84,7 +100,8 @@ def add_names():
     src = os.path.join(OUT, "sources.json")
     with open(src, encoding="utf-8") as f:
         old = json.load(f)
-    entry = {"table": "nightwave-acts-names", "page": "WFCD warframe-worldstate-data, data/languages.json (MIT)", "url": NAMES,
+    entry = {"table": "nightwave-acts-names", "page": "warframe-public-export-plus, ExportNightwave.json and dict.en.json (MIT); "
+             "older acts: WFCD warframe-worldstate-data, data/languages.json (MIT)", "url": GAME % "ExportNightwave",
              "readAt": int(time.time() * 1000), "entries": len(doc["byPath"])}
     old["sources"] = [s for s in old.get("sources", []) if s.get("table") != "nightwave-acts-names"] + [entry]
     with open(src, "w", encoding="utf-8") as f:

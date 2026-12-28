@@ -83,7 +83,7 @@ const HERMES_TABLES = {
   'weapon-rates': ['Charge times', 'How long a charged weapon takes to charge, and which attack charges (Hephaestus).'],
   'weapon-traits': ['Weapon unique traits', 'What a weapon does of its own, shown as its Unique Trait on the mod screen: the game\'s words where they were read in the game, else the wiki\'s (Hephaestus).'],
   'nightwave-acts': ['Nightwave acts', 'What each Nightwave act asks for and the standing it gives (Kairos).'],
-  'nightwave-acts-names': ['Nightwave act names', 'The names and words of Nightwave acts the wiki\'s list lacks (Kairos).'],
+  'nightwave-acts-names': ['Nightwave act names', 'The names, words and targets of Nightwave acts, from the game\'s own files (Kairos).'],
   'helminth-feed': ['Helminth feeding', 'Which secretion each resource gives the Helminth, and how much (Kairos, Helminth).'],
   'condition-overload': ['Condition Overload', 'How bonuses for each status on an enemy count, attack by attack (Hephaestus).'],
   'conclave': ['Conclave mods', 'Which mods belong to the Conclave, so they stay out of builds (Hephaestus).'],
@@ -158,8 +158,8 @@ function renderHermes() {
   row(t1, 'The game\'s public export (Digital Extremes)', 'Every item, mod, arcane, recipe, quest and star chart node, with its game id. The base of everything else.',
     d && d.current ? okFiles.length + ' files read' : 'not downloaded yet', (d && d.current ? 'Game version ' + String(d.current.buildLabel || d.current.build).split('/')[0] + '. ' : '') + (d && d.current && d.current.downloadedAt ? hermesAge(d.current.downloadedAt) : 'See Mímir.'), d && d.current ? d.current.downloadedAt : null);
   const has = k => files.some(f => f.key === k && f.ok);
-  row(t1, 'Drop tables (community list)', 'Where things drop and how often: missions, relics, bounties, enemies (Mímir, Ganesha).', has('Drops') ? 'read' : 'not read', 'with the game data');
-  row(t1, 'Drop tables (Digital Extremes\' own page)', 'The same, from the game\'s maker; used to check the community list (Lachesis reward audit).', has('DeDrops') ? 'read' : 'not read', 'with the game data');
+  row(t1, 'Drop tables (community list)', 'What the syndicates offer, and where things drop when the official page below isn\'t there (Mímir, Ganesha).', has('Drops') ? 'read' : 'not read', 'with the game data');
+  row(t1, 'Drop tables (Digital Extremes\' own page)', 'Where things drop and how often, from the game\'s maker: missions, relics, bounties, enemies (Mímir, Ganesha), and the check of your rewards (Lachesis).', has('DeDrops') ? 'read' : 'not read', 'with the game data');
   const st = hermesStatus || null;
   row(t1, 'Live game info (world state, Digital Extremes)', 'What is live right now: the game version, Baro Ki\'Teer\'s visit and stock (Ganesha), timers.', st ? (st.worldOk ? 'read' + (st.worldSource === 'file' ? ' from a file' : '') : 'not read' + (st.problem ? ': ' + st.problem : '')) : 'not known', st && st.worldAt ? hermesAge(st.worldAt) : 'not known');
   // s47: the arbitration and Steel Path incursion schedules (the header's tabs), from the community site browse.wf.

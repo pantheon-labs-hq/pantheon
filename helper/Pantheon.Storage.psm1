@@ -91,6 +91,29 @@ function Get-PantheonKindFiles {
     return , $out
 }
 
+function Remove-PantheonLeftovers {
+    # (2026-12-27) At the helper's start: the .part and .tmp files of saves that never ended (a stop by force, a power cut).
+    # Each left one for good beside the file it was for. Only in the folders of the player's own files, the accounts, the
+    # kept world state and the news, never deeper (the EE.log sessions' parts\ folder holds finished files of that name),
+    # and only those an hour old, so a save another copy of Pantheon is making is left alone. Returns how many went.
+    param($Settings, [int]$OlderThanMin = 60)
+    $dirs = New-Object System.Collections.Generic.List[string]
+    foreach ($root in ([string]$Settings.DataRoot), ([string]$Settings.ConfigRoot)) {
+        if (-not $root -or -not [IO.Directory]::Exists($root)) { continue }
+        $dirs.Add($root)
+        foreach ($n in 'accounts', 'cache', 'news') { $d = Join-Path $root $n; if ([IO.Directory]::Exists($d)) { $dirs.Add($d) } }
+        $acc = Join-Path $root 'accounts'
+        if ([IO.Directory]::Exists($acc)) { foreach ($d in [IO.Directory]::GetDirectories($acc)) { $dirs.Add($d); foreach ($n in 'events', 'history') { $e = Join-Path $d $n; if ([IO.Directory]::Exists($e)) { $dirs.Add($e) } } } }
+    }
+    $before = [DateTime]::UtcNow.AddMinutes(-$OlderThanMin); $gone = 0
+    foreach ($d in $dirs) {
+        foreach ($f in (New-Object IO.DirectoryInfo $d).GetFiles()) {
+            if ($f.Name -match '\.(part|tmp)$' -and $f.LastWriteTimeUtc -lt $before) { try { $f.Delete(); $gone++ } catch { Write-Verbose 'an unfinished file is still held' } }
+        }
+    }
+    return $gone
+}
+
 function Limit-PantheonDataLogs {
     # At the helper's start, before anything writes: a log ("tail") past its limit keeps its newest half, whole lines.
     # Returns the bytes let go.
@@ -173,4 +196,4 @@ function ConvertTo-PantheonDataTable {
     return ($lines -join "`n").TrimEnd()
 }
 
-Export-ModuleMember -Function Get-PantheonDataKinds, Get-PantheonPlainFiles, Find-PantheonDataKind, Measure-PantheonData, Limit-PantheonDataLogs, Limit-PantheonDataFiles, ConvertTo-PantheonDataTable
+Export-ModuleMember -Function Get-PantheonDataKinds, Get-PantheonPlainFiles, Find-PantheonDataKind, Measure-PantheonData, Limit-PantheonDataLogs, Remove-PantheonLeftovers, Limit-PantheonDataFiles, ConvertTo-PantheonDataTable

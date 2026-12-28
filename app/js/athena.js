@@ -90,7 +90,7 @@ function athenaReach(idx, entry, name) {
 // a mark of what the build was made of, so a later visit measures only the builds that are new or changed. All of
 // it is thrown away when the game data, Pantheon's version, the level, the mode or the picked modifiers change.
 // Bump ATHENA_MEMO_VERSION when the weapon maths changes in a way a version number does not show.
-const ATHENA_MEMO_KEY = 'pantheon.athena.times', ATHENA_MEMO_VERSION = 2;   // 2 (s54): the level is the one the game shows; Steel Path no longer adds 100 to it
+const ATHENA_MEMO_KEY = 'pantheon.athena.times', ATHENA_MEMO_VERSION = 3;   // 3 (2026-12-27): the damage check and negative riven stats; 2 (s54): the level is the one the game shows; Steel Path no longer adds 100 to it
 if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { athenaMemo = null; });   // (2026-12-19) one per account
 let athenaMemo = null;   // { settings, times: { <the build's key>: [mark, seconds or null for each enemy] } }
 function athenaHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
@@ -182,6 +182,8 @@ function athenaBriefRun(idx, list, missions, key) {
   setTimeout(step, 0);
 }
 function athenaBriefSection(idx, list) {
+  // (2026-12-27) The live info not read is not a week without missions.
+  if (typeof boosterState !== 'undefined' && !boosterState.world) return el('section', { class: 'section' }, el('h2', {}, 'This week\'s missions'), el('p', { class: 'dim' }, 'The game\'s live info hasn\'t been read yet. This week\'s Sortie and Archon Hunt show here once it has.'));
   const missions = athenaMissions();
   if (!missions.length) return el('section', { class: 'section' }, el('h2', {}, 'This week\'s missions'), el('p', { class: 'dim' }, 'The game\'s live info shows no Sortie or Archon Hunt right now.'));
   const key = [athenaState.key, missions.map(m => m.title + m.n + m.node + m.modifier + m.to).join(',')].join('|');
@@ -267,7 +269,7 @@ function athenaFrameSection(idx) {
   if (typeof PantheonFramePlanner === 'undefined' || typeof framePlannerFrames !== 'function' || typeof framePlannerCtx !== 'function' || !wiki || !wiki.abilities) return null;
   if (!account) return el('section', { class: 'section' }, title, el('p', { class: 'dim' }, 'Load your account in Inventory to see your Warframe configs here.'));
   const F = PantheonFramePlanner;
-  const key = [catalogueBuild, account.mods.length + '/' + account.arsenal.length, JSON.stringify(framePlanner.scoring), framePlanner.squad].join('|');
+  const key = [catalogueBuild, omoikaneAccountMark(), JSON.stringify(framePlanner.scoring), framePlanner.squad].join('|');
   if (athenaFrames.key !== key) athenaFrameRun(idx, key);
   if (athenaFrames.running) return el('section', { class: 'section' }, title, el('p', { id: 'athena-frames-progress', class: 'dim', role: 'status' }, 'Measuring your Warframe configs\u2026'));
   const rows = athenaFrames.rows || [];
@@ -317,13 +319,14 @@ function renderAthena() {
   if (athenaState.eximus && typeof PantheonAthena !== 'undefined') parts.push(el('p', { class: 'dim', 'data-athena-overguard': String(Math.round(PantheonAthena.eximusOverguard(athenaState.level))) },
     'Each enemy is its Eximus: larger health and shields, and ' + Math.round(PantheonAthena.eximusOverguard(athenaState.level)).toLocaleString(PantheonFormat.locale()) + ' Overguard at level ' + athenaState.level + ' (the same for every Eximus; the Steel Path does not raise it). The Overguard goes first, worn down by the weapon\'s damage without armour or type modifiers, Void doing half again as much (WARFRAME Wiki, Overguard and Enemy Level Scaling). Not counted: Magnetic\'s extra damage to Overguard and damage over time on it.'));
 
+  if (forgeBuilds === null && readFailed('forgeBuilds')) parts.push(el('p', { class: 'dim', role: 'status' }, 'The builds you saved in Hephaestus ' + READ_FAILED_WORDS));
   if (!list.length) {
     parts.push(el('p', { role: 'status' }, account ? 'No builds to measure yet. Save one on the Build page, or fit mods on a weapon in the game.' : 'No builds to measure yet. Save one on the Build page, or load your account in Inventory: the configs on your own weapons are measured here.'));
     return parts;
   }
   const modBox = athenaModifierSection();
   if (modBox) parts.push(modBox);
-  const key = [catalogueBuild, athenaState.level, athenaState.steelPath ? 'sp' : '', athenaState.status ? 'st' : '', athenaState.eximus ? 'ex' : '', athenaState.mods.slice().sort().join('+'), account ? account.mods.length + '/' + account.arsenal.length : 'none', list.map(e => e.key).join(',')].join('|');
+  const key = [catalogueBuild, athenaState.level, athenaState.steelPath ? 'sp' : '', athenaState.status ? 'st' : '', athenaState.eximus ? 'ex' : '', athenaState.mods.slice().sort().join('+'), omoikaneBuildsMark(list)].join('|');
   if (athenaState.key !== key) athenaRun(idx, list, targets, key);
   if (athenaState.running) { parts.push(el('p', { id: 'athena-progress', role: 'status' }, 'Measuring your builds: ' + athenaState.running.done + ' of ' + athenaState.running.total + '…')); return parts; }
   const rows = athenaState.rows || [];

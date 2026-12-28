@@ -14,6 +14,7 @@
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:PicUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:PicMaxBytes = 4MB
@@ -97,7 +98,7 @@ function Get-PantheonPictureBytes {
     # A URL or a local file (tests) as bytes, at most $Max. Throws on failure.
     param([string]$Source, [long]$Max, [int]$TimeoutSec = 20)
     if ($Source -match '^https?://') {
-        $answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec
+        $answer = Invoke-PantheonWebRead -Uri $Source -TimeoutSec $TimeoutSec -MaxBytes $Max
         $bytes = $answer.RawContentStream.ToArray()
     } else {
         if ((Get-Item -LiteralPath $Source).Length -gt $Max) { throw "Larger than $Max bytes" }
@@ -347,7 +348,7 @@ function Get-PantheonWikiIcon {
     $bytes = $null; $problem = ''; $noAnswer = $false
     try {
         if ($source -match '^https://') {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon/1.0'
+            $answer = Invoke-PantheonWebRead -Uri $source -TimeoutSec 20 -UserAgent 'Pantheon/1.0' -MaxBytes $script:WikiIconMaxBytes
             $bytes = $answer.RawContentStream.ToArray()
         } else { $bytes = [System.IO.File]::ReadAllBytes($source) }
         if ($bytes.Length -gt $script:WikiIconMaxBytes) { throw 'Larger than 2 MB' }

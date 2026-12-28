@@ -58,6 +58,7 @@ Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # Read/Write-PantheonJsonFile, accounts
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.ArchimedeaWeeks.psm1')   # (2026-12-28) a session's Archimedea setups, kept when the session goes
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.LineKinds.psm1') -Force   # (2026-12-18, update readiness 2) the kinds of line counted after each read
 Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Save-PantheonMissionLedgerText)
 
@@ -160,6 +161,9 @@ $script:EeLineRx = '(?m)^\s*!?(\d+\.\d+)\s(?:' +
         '|.*?PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/[A-Za-z0-9_/]+)' +
         '|.*?Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?:(?<pcur>[^\r\n?]{1,40}?) x |(?<picon>[^ -~\r\n?]{1,3}))(?<pamt>[0-9,]{1,9})\?' +
         '|.*?description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)' +
+        # (parser 35) A gift from the Market: "Are you sure you want to give a <item> x 3 for <icon>20 each to <player>?", then "GiftSuccess".
+        '|.*?Dialog::CreateOkCancel\(description=Are you sure you want to give an? (?<gwhat>[^\r\n?]{1,80}?)(?: x (?<gnum>\d{1,5}))? for (?<gicon>[^ -~\r\n?]{1,3})(?<geach>[0-9,]{1,9})(?: each)? to ' +
+        '|.*?description=/Lotus/Language/Menu/(?<gdone>GiftSuccess)' +
         '|.*?Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf' +
         # the shop's list loading names the shop: "Resloader 0x... (/Lotus/Syndicates/SteelMeridianManifest) starting"
         '|.*?Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting' +
@@ -1099,7 +1103,7 @@ $script:EeCheckpointRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?CommitInventoryCheckpoint
 $script:EeActRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?NotifyWorldStateChallengeCompleted for [^\r\n]*?/(Season[A-Za-z0-9_]+)(?![A-Za-z0-9_/])'   # (the key, not the folder Seasons before it)
 $script:EeTauRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:TauBattleMission\.lua: (?<tauinit>MasterInit)!|TauBattleMission\.lua: ModeState = (?<taustate>[A-Z_]+) \(TauMission\)|TauBattleMission\.lua: Objective started: (?<tauobj>/[A-Za-z0-9_/]+)|TauBattleMission\.lua: (?<taudone>Objective Complete)|TauBattleMission\.lua: NetVar FocusUpgradesRewarded set to (?<taufocus>\d+)|TauBattleMission\.lua: Added focus upgrade (?<tauupg>/Lotus/Upgrades/Tau/[A-Za-z0-9_]+) to |TauBattleMissionFinale, selected boss battle tag: (?<taufin>[A-Za-z0-9_]+)|(?<tauarenas>[A-Za-z]+)ArenaScript\.lua: New Arena State: +(?<tauarena>[A-Z0-9][A-Z0-9 ]*[A-Z0-9])|OnAgentCreated /Npc/(?<tauprime>[A-Za-z]+Prime)(?<tauprimek>TMW|Boss)Agent\d+)'
 $script:EeJobRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:Active jobId set to (?<jobid>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+)|EidolonMissions\.lua - Starting job (?<jobname>[^\r\n]+?)\s*$|EidolonMissions\.lua -- (?<jobstage>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+) Job primed|ENCMGR: Encounter (?<jobenc>/Lotus/Types/Gameplay/[A-Za-z0-9_/]*Dynamic[A-Za-z0-9_]*) started at [^\r\n]*parent hint|ENCMGR: PrimedMission status change on hint \S+ to status (?<jobst>ES_[A-Z_]+)|QualifiedForBountyBonus = (?<jobbonus>true|false)|SyndicateXP base for mission: (?<synd>\d+)|EndOfMatch\.lua: Mission (?<outcome>Succeeded|Failed|Aborted))'
-$script:EePurchaseRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))|Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf|ItemBrowsing\.lua: DBG: HudVis (?<vmark>\d+)|GenericVendor\.lua: DBG: HudVis (?<vgen>\d+)|PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/[A-Za-z0-9_/]+)|Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?:(?<pcur>[^\r\n?]{1,40}?) x |(?<picon>[^ -~\r\n?]{1,3}))(?<pamt>[0-9,]{1,9})\?|description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)|Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf|Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting|(?:EventVendor\.lua: Queuing new transmission: \w*\d|VoidTrader\.lua: Queuing new transmission: \w*?(?=Baro\s*$))(?<vwho>[A-Z][A-Za-z]{2,30})(?=\s*$))'
+$script:EePurchaseRx = '(?m)^\s*!?(\d+\.\d+)[^\r\n]*?(?:Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))|Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf|ItemBrowsing\.lua: DBG: HudVis (?<vmark>\d+)|GenericVendor\.lua: DBG: HudVis (?<vgen>\d+)|PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/[A-Za-z0-9_/]+)|Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?:(?<pcur>[^\r\n?]{1,40}?) x |(?<picon>[^ -~\r\n?]{1,3}))(?<pamt>[0-9,]{1,9})\?|description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)|Dialog::CreateOkCancel\(description=Are you sure you want to give an? (?<gwhat>[^\r\n?]{1,80}?)(?: x (?<gnum>\d{1,5}))? for (?<gicon>[^ -~\r\n?]{1,3})(?<geach>[0-9,]{1,9})(?: each)? to |description=/Lotus/Language/Menu/(?<gdone>GiftSuccess)|Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf|Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting|(?:EventVendor\.lua: Queuing new transmission: \w*\d|VoidTrader\.lua: Queuing new transmission: \w*?(?=Baro\s*$))(?<vwho>[A-Z][A-Za-z]{2,30})(?=\s*$))'
 $script:EeTradeOutWords = @('The trade was successful', 'The trade failed', 'The trade was cancelled', 'The trade was canceled', 'accept this trade?')
 
 # (2026-12-25, the reader's memory) Which lines of the log a reading keeps. A reading took the whole log as text: on a
@@ -1481,7 +1485,10 @@ function ConvertFrom-PantheonEePurchases {
     # confirming is no purchase. The vendor (`via`) is whichever came last before it: a conversation option (a game
     # path, as /Lotus/Language/CircleOfHell/BrowseCosmetics, or the option's own words, as the Tau vendors write them:
     # "Trade for Fornax Alliance Portau Cards", parser 15) or a shop's list loading (/Lotus/Syndicates/<X>Manifest).
+    # (parser 35, 2026-12-27) A gift: the question names the item, how many and the price of one, "GiftSuccess" that it was
+    # sent. Gifts are sold for platinum only. Kept with gift = $true; whom it went to is not kept.
     $purchases = [System.Collections.ArrayList]::new()
+    $gift = $null
     $pRx = $script:EePurchaseRx
     # (2026-12-25) `vendor` is who spoke as the shop opened, for shops whose option names nobody (Kaya's
     # "OstronCrafting/Crafting_Favors", Hunhow's "JS2MHunhowShop"); $null when the log does not say.
@@ -1504,6 +1511,10 @@ function ConvertFrom-PantheonEePurchases {
         if ($m.Groups['vman'].Success) { $list = [string]$m.Groups['vman'].Value; $listAt = $pt; if (-not $market) { $conv = $list }; $cards = $null; continue }   # a shop list also loads in the background (Nightwave's RadioLegionVendorScreenLauncher whenever the market opens): it closes no window
         if ($m.Groups['vwho'].Success) { $vendor = [string]$m.Groups['vwho'].Value; if ($open -and -not $open.confirmedAt) { $open.vendor = $vendor }; continue }
         if ($m.Groups['vscreen'].Success) { $screen = [string]$m.Groups['vscreen'].Value; continue }
+        # (2026-12-27) The Market's window for a ware with a blueprint names both within some ms, the ware first
+        # (a Gravimag given as a gift: the game's question named the ware): the blueprint's line opens no window of its own.
+        # (No new parser version: a session read again would put such a purchase into the event log a second time.)
+        if ($m.Groups['pitem'].Success -and $open -and $open.item -and -not $open.confirmedAt -and ($pt - $open.at) -le 100 -and $m.Groups['pitem'].Value -match '/Recipes/\w+(?:/\w+)*Blueprint$') { continue }
         if ($m.Groups['pitem'].Success -or $m.Groups['pask'].Success) {
             $cards = $null
             if ($open -and $open.confirmedAt) { & $close $open 'unconfirmed' }
@@ -1512,6 +1523,11 @@ function ConvertFrom-PantheonEePurchases {
             else { $open.name = $m.Groups['pask'].Value.Trim(); $open.priceCurrency = $(if ($m.Groups['pcur'].Success) { $m.Groups['pcur'].Value.Trim() } elseif ($open.name -match ' config slot ') { 'Platinum' } else { $null }); $open.priceAmount = [long]($m.Groups['pamt'].Value -replace ',', '') }
             continue
         }
+        if ($m.Groups['gwhat'].Success) {
+            $gift = [ordered]@{ at = $pt; item = $null; name = $m.Groups['gwhat'].Value.Trim(); priceCurrency = 'Platinum'; priceAmount = [long]($m.Groups['geach'].Value -replace ',', ''); count = $(if ($m.Groups['gnum'].Success) { [Math]::Max(1, [int]$m.Groups['gnum'].Value) } else { 1 }); via = $null; vendor = $null; screen = $null; confirmedAt = $pt; outcome = $null; gift = $true }
+            continue
+        }
+        if ($m.Groups['gdone'].Success) { if ($gift) { $gift.at = $pt; & $close $gift 'done'; $gift = $null }; continue }
         if ($m.Groups['pprog'].Success) { if ($open -and -not $open.confirmedAt) { $open.confirmedAt = $pt }; continue }
         if ($m.Groups['pdone'].Success) {
             if ($open -and $open.confirmedAt) {
@@ -2022,7 +2038,7 @@ function ConvertFrom-PantheonEeLog {
         }
         # (s59) the bounties' stages are read after the loop
         if ($m.Groups['jobid'].Success -or $m.Groups['jobname'].Success -or $m.Groups['jobstage'].Success -or $m.Groups['jobenc'].Success -or $m.Groups['jobst'].Success -or $m.Groups['jobbonus'].Success) { continue }
-        if ($m.Groups['conv'].Success -or $m.Groups['vman'].Success -or $m.Groups['vwho'].Success -or $m.Groups['vscreen'].Success -or $m.Groups['vmark'].Success -or $m.Groups['vgen'].Success -or $m.Groups['pitem'].Success -or $m.Groups['pask'].Success -or $m.Groups['pprog'].Success -or $m.Groups['pdone'].Success) { continue }   # (s59) purchases: after the loop
+        if ($m.Groups['conv'].Success -or $m.Groups['vman'].Success -or $m.Groups['vwho'].Success -or $m.Groups['vscreen'].Success -or $m.Groups['vmark'].Success -or $m.Groups['vgen'].Success -or $m.Groups['pitem'].Success -or $m.Groups['pask'].Success -or $m.Groups['pprog'].Success -or $m.Groups['pdone'].Success -or $m.Groups['gwhat'].Success -or $m.Groups['gdone'].Success) { continue }   # (s59) purchases: after the loop
         # (s58, plan 40 phase 4) The Arbitration's bonus gear: the boosts line written just before the
         # "EliteAlertMission at" line (written on login and on each return to the orbiter or a hub).
         if ($m.Groups['arbsuit'].Success) {
@@ -2527,7 +2543,7 @@ try {
     foreach ($k in @($script:EeHubNames.Keys)) { if (-not $script:EeHubNames[$k][0]) { $script:EeHubNames.Remove($k) } }
 } catch { $script:EeHubNames = @{} }
 Remove-Variable -Name eeLabels -Scope Script -ErrorAction SilentlyContinue
-$script:EeParserVersion = 34         # 34 (2026-12-27): every item of an alert's fixed reward, not the first alone; a purchase whose item is written without /StoreItems/ (Kuva at the Circuit's shop). 33 (2026-12-26): a Defense's enemies are marked when they are the announced number; a squad member's mission whose host left is joined from the kept lines too, where they don't name the change of host. 32 (2026-12-26): what is bought in the Market is no longer given to the shop whose list loads behind it. 31 (2026-12-26): a mission whose host left stays one mission; each Icebind run is a mission; the end of a mission with no extraction line; lines that begin with "!" are read. 30 (2026-12-26): a Deep Archimedea's first mission takes its settings though it was picked under another node; a Defense's enemies are those sent in, not those announced. 29 (2026-12-26): a Deep or Temporal Archimedea mission's run and its place in it (conquest), and an Archon Hunt's step (sortieTag). 28 (2026-12-25): Baro Ki'Teer's sealed box ends with its own screen (TreasureBoxReveal) and is a purchase done; Baro is named as the vendor. 27 (2026-12-25): a mission left after the menu's progress screen wrote "Mission Succeeded" is aborted, and a Railjack mission's saves are no Descendia floors. 26 (2026-12-25): a Crossfire names both factions (Grineer and Corpus); a crown given for a prisoner is counted (prisonersFreed) and is no Descendia floor. 25 (2026-12-25): a Railjack mission's warp tunnel is no dojo, and enemy types with a number in their name (JS2MIceCaveMaw) are counted; a purchase's vendor when the log has only the voice line that opens the shop; the Chrysalith, the Sanctum Anatomica, the Hollvania mall and Pontis Tower named when come back to. 24 (2026-12-25): when the players were in the mission (spawnedAt: the first SS_STARTED, or the intro film's end) and a mission left on foot (extractAt, extractPos), for the map. 23 (2026-12-18): a squad member's "Client finished loading" is a level load (a joined mission was time on the ship). 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
+$script:EeParserVersion = 35         # 35 (2026-12-27): a gift bought in the Market is kept as a purchase, with how many and its price. 34 (2026-12-27): every item of an alert's fixed reward, not the first alone; a purchase whose item is written without /StoreItems/ (Kuva at the Circuit's shop). 33 (2026-12-26): a Defense's enemies are marked when they are the announced number; a squad member's mission whose host left is joined from the kept lines too, where they don't name the change of host. 32 (2026-12-26): what is bought in the Market is no longer given to the shop whose list loads behind it. 31 (2026-12-26): a mission whose host left stays one mission; each Icebind run is a mission; the end of a mission with no extraction line; lines that begin with "!" are read. 30 (2026-12-26): a Deep Archimedea's first mission takes its settings though it was picked under another node; a Defense's enemies are those sent in, not those announced. 29 (2026-12-26): a Deep or Temporal Archimedea mission's run and its place in it (conquest), and an Archon Hunt's step (sortieTag). 28 (2026-12-25): Baro Ki'Teer's sealed box ends with its own screen (TreasureBoxReveal) and is a purchase done; Baro is named as the vendor. 27 (2026-12-25): a mission left after the menu's progress screen wrote "Mission Succeeded" is aborted, and a Railjack mission's saves are no Descendia floors. 26 (2026-12-25): a Crossfire names both factions (Grineer and Corpus); a crown given for a prisoner is counted (prisonersFreed) and is no Descendia floor. 25 (2026-12-25): a Railjack mission's warp tunnel is no dojo, and enemy types with a number in their name (JS2MIceCaveMaw) are counted; a purchase's vendor when the log has only the voice line that opens the shop; the Chrysalith, the Sanctum Anatomica, the Hollvania mall and Pontis Tower named when come back to. 24 (2026-12-25): when the players were in the mission (spawnedAt: the first SS_STARTED, or the intro film's end) and a mission left on foot (extractAt, extractPos), for the map. 23 (2026-12-18): a squad member's "Client finished loading" is a level load (a joined mission was time on the ship). 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
 $script:EeIntroFilmMs = 16000       # (parser 24) an intro film ends this soon after SS_STARTED at the latest (14.8 s seen)
 $script:EeResultsGraceMs = 180000   # results written up to 3 minutes after leaving a mission still belong to it
 $script:EeMissionKinds = @('mission', 'open world', 'railjack', 'duviri', 'quest', 'nightwalk')
@@ -2738,7 +2754,7 @@ function ConvertTo-PantheonEePlainName {
     # spaces, lower case.
     param([string]$Name)
     if (-not $Name) { return '' }
-    $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
+    $pua = '[\uE000-\uF8FF\s]'
     return (($Name -replace $pua, '').ToLowerInvariant())
 }
 
@@ -3055,6 +3071,8 @@ function Get-PantheonEeEvidence {
         elseif ($g['vscreen'].Success) { $line = "$s Sys [Info]: Created /Lotus/Interface/$($g['vscreen'].Value).swf" }
         elseif ($g['pitem'].Success) { $line = "$s Script [Info]: ThemedDetailedPurchaseDialog.lua: PopulateInfo->$($g['pitem'].Value)" }
         elseif ($g['pask'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Purchase $($g['pask'].Value) for $(if ($g['picon'].Success) { $g['picon'].Value } else { $g['pcur'].Value + ' x ' })$($g['pamt'].Value)?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)" }
+        elseif ($g['gwhat'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to give a $($g['gwhat'].Value)$(if ($g['gnum'].Success) { ' x ' + $g['gnum'].Value }) for $($g['gicon'].Value)$($g['geach'].Value) each to a player?, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)" }   # (never the player's name)
+        elseif ($g['gdone'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOk(description=/Lotus/Language/Menu/GiftSuccess, title= leftItem=/Menu/Confirm_Item_Ok)" }
         elseif ($g['pprog'].Success) { $line = "$s Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/PurchaseInProgress, title= leftItem=nil, rightItem=nil)" }
         elseif ($g['pdone'].Success) { $line = "$s Sys [Info]: Created /Lotus/Interface/$($g['pdone'].Value).swf" }
         elseif ($g['vwho'].Success) { $line = "$s Script [Info]: EventVendor.lua: Queuing new transmission: D0$($g['vwho'].Value)" }
@@ -3244,7 +3262,11 @@ function Save-PantheonEeSession {
         $e0 = $index.sessions[$f.BaseName]; $g = $(if ($e0) { [string]$e0.key } else { '' })
         if (-not $groups.ContainsKey($g)) { $groups[$g] = 0 }
         $groups[$g]++
-        if ($groups[$g] -gt $script:EeKeepSessions) { Remove-Item -LiteralPath $f.FullName -Force; $index.sessions.Remove($f.BaseName) }
+        if ($groups[$g] -gt $script:EeKeepSessions) {
+            # (2026-12-28) Its Archimedea setups stay (Pantheon.ArchimedeaWeeks.psm1). When that fails the session goes all the same.
+            if ($g) { try { [void](Save-PantheonArchimedeaWeeks -Settings $Settings -Key $g -Setups (Get-PantheonEeField (Read-PantheonEeSessionFile -Path $f.FullName) 'conquests')) } catch { Add-PantheonFault -Step 'EE.log: Archimedea setups kept' -Err $_ } }
+            Remove-Item -LiteralPath $f.FullName -Force; $index.sessions.Remove($f.BaseName)
+        }
     }
     Save-PantheonEeIndex -Settings $Settings -Index $index
     @(Get-ChildItem -LiteralPath $dir -Filter '*.prev' -ErrorAction SilentlyContinue) | Remove-Item -Force
@@ -4327,6 +4349,57 @@ function Get-PantheonEePlacesJson {
     return (ConvertTo-Json -InputObject ([ordered]@{ activities = $acts }) -Compress -Depth 8)
 }
 
+function Get-PantheonMissionRowStore {
+    # The ledger rows' JSON, kept by line (Pantheon.MissionRows), compiled the first time; $false where it does not compile.
+    if ($null -eq $script:EeMissionRows) {
+        try {
+            if (-not ('Pantheon.MissionRows' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonMissionRows.cs'), $script:EeUtf8)) -Language CSharp }
+            $script:EeMissionRows = [Pantheon.MissionRows]::new()
+        } catch { $script:EeMissionRows = $false }
+    }
+    return $script:EeMissionRows
+}
+
+function Add-PantheonMissionRows {
+    # Makes the JSON of the ledger lines that have none kept yet. -Ms: stops after about so long (0: makes them all).
+    # $true when none is left to make.
+    param($Kept, [string[]]$Lines, [int]$Ms = 0)
+    if ($Kept.Count -gt 100000) { $Kept.Clear() }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew(); $made = 0
+    $missing = $Kept.Ask($Lines)
+    foreach ($i in $missing) {
+        if ($Ms -gt 0 -and $made -gt 0 -and $sw.ElapsedMilliseconds -ge $Ms) { break }
+        # the line read as Get-PantheonMissions reads it (a line that is blank, is not JSON, or reads as nothing, is no row)
+        $rows = @($(if ($Lines[$i].Trim()) { $Lines[$i] | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ } }))
+        $at = [long[]]@(foreach ($r in $rows) { $t = $(if ($r.PSObject.Properties['startedAt']) { $r.startedAt } else { $null }); try { [long]$t } catch { [long]::MinValue } })
+        $Kept.Keep($i, $at, [string[]]@(foreach ($r in $rows) { ConvertTo-Json -InputObject $r -Compress -Depth 8 }))
+        $made++
+    }
+    $script:EeJsonStats.made += $made; $script:EeJsonStats.kept += $Lines.Length - $missing.Length
+    return ($made -eq $missing.Length)
+}
+
+function Update-PantheonMissionRowsAhead {
+    # (2026-12-27) After a start the page's first ask for the missions had to make every ledger row's JSON at once: 1.7 s
+    # for a ledger of some hundred missions, with nothing else answered meanwhile. The loop makes them ahead, about -Ms at a pass, for
+    # the ledger written last (the account that plays). What is not made when the page asks is made then, as before.
+    # $true when there is nothing left to do.
+    param($Settings, [int]$Ms = 150)
+    $root = Get-PantheonAccountsRoot -Settings $Settings; $path = ''; $newest = [DateTime]::MinValue
+    if ([System.IO.Directory]::Exists($root)) {
+        foreach ($d in [System.IO.Directory]::GetDirectories($root)) {
+            $p = Join-Path $d 'missions.jsonl'
+            if ([System.IO.File]::Exists($p)) { $t = [System.IO.File]::GetLastWriteTimeUtc($p); if ($t -gt $newest) { $newest = $t; $path = $p } }
+        }
+    }
+    if (-not $path) { return $true }
+    $kept = Get-PantheonMissionRowStore
+    if (-not $kept) { return $true }
+    $ledgerLines = Read-PantheonMissionLedgerLines -Path $path -Tries 1
+    if ($null -eq $ledgerLines) { return $true }
+    return (Add-PantheonMissionRows -Kept $kept -Lines ([string[]]@($ledgerLines)) -Ms $Ms)
+}
+
 function Get-PantheonMissionsBody {
     # /api/missions' answer, as its UTF-8 bytes: the JSON of [ordered]@{ missions = @(Get-PantheonMissions ...) } as
     # ConvertTo-Json -Compress -Depth 10 gives it, each row's JSON kept with its ledger line (a line is a row, and the same
@@ -4335,26 +4408,11 @@ function Get-PantheonMissionsBody {
     param($Settings, [string]$Key, [int]$Limit = 0)
     $none = $script:EeUtf8.GetBytes('{"missions":[]}')
     if ($Key -notmatch '^[0-9a-f]{64}$') { return , $none }
-    if ($null -eq $script:EeMissionRows) {
-        try {
-            if (-not ('Pantheon.MissionRows' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonMissionRows.cs'), $script:EeUtf8)) -Language CSharp }
-            $script:EeMissionRows = [Pantheon.MissionRows]::new()
-        } catch { $script:EeMissionRows = $false }
-    }
-    $kept = $script:EeMissionRows
+    $kept = Get-PantheonMissionRowStore
     if (-not $kept) { return , $script:EeUtf8.GetBytes((ConvertTo-Json -InputObject ([ordered]@{ missions = @(Get-PantheonMissions -Settings $Settings -Key $Key -Limit $Limit) }) -Compress -Depth 10)) }
     $ledgerLines = Read-PantheonMissionLedgerLines -Path (Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key) -Tries 4
     if ($null -eq $ledgerLines) { return , $none }
-    if ($kept.Count -gt 100000) { $kept.Clear() }
-    $lines = [string[]]@($ledgerLines)
-    $missing = $kept.Ask($lines)
-    foreach ($i in $missing) {
-        # the line read as Get-PantheonMissions reads it (a line that is blank, is not JSON, or reads as nothing, is no row)
-        $rows = @($(if ($lines[$i].Trim()) { $lines[$i] | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ } }))
-        $at = [long[]]@(foreach ($r in $rows) { $t = $(if ($r.PSObject.Properties['startedAt']) { $r.startedAt } else { $null }); try { [long]$t } catch { [long]::MinValue } })
-        $kept.Keep($i, $at, [string[]]@(foreach ($r in $rows) { ConvertTo-Json -InputObject $r -Compress -Depth 8 }))
-    }
-    $script:EeJsonStats.made += $missing.Length; $script:EeJsonStats.kept += $lines.Length - $missing.Length
+    [void](Add-PantheonMissionRows -Kept $kept -Lines ([string[]]@($ledgerLines)))
     return , $kept.Answer($Limit)
 }
 
@@ -5918,4 +5976,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Get-PantheonEeCacheCounts, Get-PantheonMissionsBody, Update-PantheonEeLineKindsNow, Clear-PantheonEeSessionFilesIdle, Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Get-PantheonEeCacheCounts, Update-PantheonMissionRowsAhead, Get-PantheonMissionsBody, Update-PantheonEeLineKindsNow, Clear-PantheonEeSessionFilesIdle, Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

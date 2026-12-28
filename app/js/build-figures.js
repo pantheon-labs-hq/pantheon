@@ -28,7 +28,7 @@ function triggeredLine(figure, f) {
   const one = x => x.name + ' (' + String(x.trigger || 'triggered').replace(/^On /, 'on ') + (x.of > 1 ? ', ' + (x.stacks >= x.of ? 'all ' + x.of + ' stacks' : x.stacks + ' of ' + x.of + ' stacks') : '') + ')';
   const words = figure === 'arsenal' ? 'No triggered effects: the Arsenal counts none.'
     : list.length ? 'Triggered effects counted: ' + [...new Set(list.map(one))].join(', ') + '.' : 'No triggered effects counted.';
-  return el('p', { class: 'hero-sub hero-triggered' }, words + (left.length ? ' Left out until ticked under Target and conditions: ' + left.map(x => x.mod).join(', ') + '.' : ''));
+  return el('p', { class: 'hero-sub hero-triggered' }, words + (left.length ? ' Left out until ticked under Target and conditions on the Mods tab: ' + left.map(x => x.mod).join(', ') + '.' : ''));
 }
 
 // The ramp curve: damage a second, second by second, with a dashed mark where it reached 90% of its final rate.
@@ -63,7 +63,7 @@ function heroFigures(p, t, o) {
   const claws = opt.claws ? el('p', { class: 'hero-sub hero-claws', role: 'note' }, 'A beast\'s claws: how often it attacks is in neither the game data nor the WARFRAME Wiki, so these figures count one attack a second. Read each as damage an attack; the game\'s Arsenal lists the claws\' numbers for one hit.') : null;
   return el('div', { class: 'hero', role: 'group', 'aria-label': 'The three main damage figures' }, claws,
     card('arsenal', 'Arsenal damage', a, 'As the game’s Arsenal counts the build: nothing triggered, no enemy. One shot ' + figureText(a.perShot) + ' before critical hits.'),
-    card('target', t ? 'On ' + who : 'On a target', g, g ? 'Hits only, with your settings. Kills it in ' + (g.ttk < 10 ? g.ttk.toFixed(1) : Math.round(g.ttk)) + ' s without status or reloads.' : 'Pick a target enemy under “Target and conditions”.'),
+    card('target', t ? 'On ' + who : 'On a target', g, g ? 'Hits only, with your settings. Kills it in ' + (g.ttk < 10 ? g.ttk.toFixed(1) : Math.round(g.ttk)) + ' s without status or reloads.' : 'Pick a target enemy under “Target and conditions” on the Mods tab.'),
     card('ramp', t ? 'Ramped on ' + who : 'Ramped on a target', r, r ? 'After ' + r.seconds + ' s of firing at one enemy that has not died: every conditional up, status stacked, reloads counted. ' + Math.round(r.statusShare * 100) + '% from status effects' + (r.rampTime ? '; 90% of it reached after ' + r.rampTime + ' s' : '') + '.' : (g ? 'The status fight is not available.' : 'Pick a target enemy to see it.'),
       r ? [rampCurveSvg(r.curve, r.rampTime), opt.onRampLength ? rampLengthPicker(r.seconds, opt.onRampLength) : null] : []));
 }

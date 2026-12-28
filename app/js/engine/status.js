@@ -18,7 +18,7 @@
     Gas: { duration: 6, dot: 0.5, delay: 0, cap: 10 },
     Viral: { duration: 6, cap: 10 }, Magnetic: { duration: 6, cap: 10 }, Corrosive: { duration: 8, cap: 10 },
     Cold: { duration: 6, cap: 10 }, Puncture: { duration: 10, cap: 5 }, Radiation: { duration: 12, cap: 10 },
-    Blast: { duration: 1.5, cap: 10, burst: 0.3, full: 3, detonate: true }, Impact: { duration: 1, cap: 5 },
+    Blast: { duration: 1.5, cap: 10, burst: 0.3, detonate: true }, Impact: { duration: 1, cap: 5 },
     // (s57) Tau: each stack lasts 8 s on its own, at most 10, and raises the status chance of later hits by 10% of
     // their own (multiplicative: 10 stacks double it). Void: a 3 s field that pulls projectiles; no damage of its own.
     // (WARFRAME Wiki, Damage/Tau_Damage, Damage/Void_Damage and Status Effect, read 2026-12-03.)
@@ -29,13 +29,33 @@
   // stack, 30% at most, over 6 s (WARFRAME Wiki, Damage/Magnetic_Damage, read 2026-12-03). [I] Pantheon gives it as a
   // plain amount: the page says status and Electricity mods raise it, which is not counted.
   const MAGNETIC_BREAK = { share: 0.03, most: 0.3, seconds: 6 };
+  // (2026-12-27) An enemy's shield gate: 5% of what is left of the breaking hit, and of hits in the next 0.1 s, reaches
+  // health (Abacus Prime's guide, read in the Simulacrum; Update 27.2's megathread on the forums gives the 5% too).
+  const GATE = { passes: 0.05, seconds: 0.1 };
+  // (2026-12-27) 10 Cold stacks freeze the target for 3 s, in which it takes no more of them; then 3 stacks are left for
+  // 6 s (WARFRAME Wiki, Damage/Cold Damage and Status Effect). Before, 10 stacks stayed on while the statuses kept coming.
+  const FREEZE = { seconds: 3, left: 3 };
+  // The share of a hit armour lets through: PantheonWeapon.armorPasses, the same line (this file works without that one).
+  const armorPasses = a => 1 - 0.9 * Math.sqrt(Math.max(0, Math.min(2700, a)) / 2700);
   // Heat armour strip while burning: 0 / 15.9 / 29.3 / 40.5 / 50% at 0, 0.5, 1, 1.5, 2 s (wiki Heat).
   const HEAT_STRIP = [0, 0.159, 0.293, 0.405, 0.5];
+
+  // (2026-12-27) It comes back in the same steps once the burn has ended, one every 1.5 s, over 6 s (wiki Heat; its Status
+  // Effect page says 2 s). Status duration lengthens both ways (the same page: +100% takes 4 s to the full 50%).
+  const HEAT_STEP = 0.5, HEAT_BACK = 1.5;
+  // (2026-12-27) A boss takes at most 4 Cold stacks, so it never freezes (WARFRAME Wiki, Damage/Cold Damage).
+  const BOSS_COLD = 4;
 
   const viralMult = n => n > 0 ? 2 + 0.25 * (Math.min(10, n) - 1) : 1;      // wiki Viral: x[2 + 0.25(stacks - 1)]
   const magneticMult = n => n > 0 ? 2 + 0.25 * (Math.min(10, n) - 1) : 1;   // wiki Magnetic, to shields
   const corrosiveStrip = n => n > 0 ? 0.2 + 0.06 * Math.min(10, n) : 0;      // wiki: 1 - (20% + 6% x stacks)
   const coldCrit = n => n >= 10 ? 1.0 : n > 0 ? 0.1 + 0.05 * (Math.min(9, n) - 1) : 0; // +0.1, +0.05 per stack, +1.0 frozen
+  // (2026-12-27) The same for a fight's expected stacks: n on average, with the chance p that at least one is on. The large
+  // first step (Viral's x2, Corrosive's 26%) counts by that chance: a rare status is off most of the time. Before, a
+  // hundredth of a stack counted as nearly a whole one. With a stack surely on they are the lines above.
+  const viralMean = (n, p) => 1 + 0.75 * p + 0.25 * Math.min(10, n);
+  const corrosiveMean = (n, p) => 0.2 * p + 0.06 * Math.min(10, n);
+  const coldMean = (n, p) => 0.05 * p + 0.05 * Math.min(9, n);
   const punctureCrit = n => 0.05 * Math.min(5, n);                           // +5% flat crit chance per stack
 
   // The kinds whose stacks tick as one number and share the tick's fixed 1 (wiki Damage/Calculation); Heat, which
@@ -55,19 +75,21 @@
     // [I] A Warframe passive on bleeds (Ash: 25% more) multiplies the tick on its own, apart from status damage mods.
     const bleed = type === 'Slash' ? 1 + (ctx.bleedDamage || 0) : 1;
     // [I] A passive that multiplies the whole hit (Garuda, Vauban) multiplies the tick too; Vauban's counts once more
-    // on damage over time (wiki Vauban: 0.35 x 100 x 1.25 x 1.25).
-    const whole = (ctx.finalMultiplier || 1) * (1 + (ctx.dotExtra || 0));
+    // on damage over time (wiki Vauban: 0.35 x 100 x 1.25 x 1.25): finalMultiplier and dotExtra below.
     // (s53) The wiki's Damage/Calculation: a tick is (the hit's seed + 1) x 0.5 or 0.35 x the remaining multipliers.
     // The fixed 1 is added to the seed (the modded base with its critical multiplier), once a stack for Slash and
     // Toxin; for Heat, Electricity and Gas once for all the stacks that tick together (dotTickOne below).
-    return rule.dot * (moddedBase * ctx.critMult + (noOne ? 0 : 1)) * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * bleed * whole;
+    // What the enemy itself takes more of (statusDamageFinal: Burning Hate) raises the whole tick.
+    // (2026-12-27) Status damage bonuses and the multipliers of the whole hit are in the seed, so the 1 is not raised by
+    // them (the same page: "S: each stored damage seed, including status damage bonuses"; Abacus Prime the same).
+    return rule.dot * (moddedBase * ctx.critMult * (1 + ctx.statusDamage) * (ctx.finalMultiplier || 1) + (noOne ? 0 : 1)) * (1 + element) * ctx.faction * (1 + (ctx.statusDamageFinal || 0)) * bleed * (1 + (ctx.dotExtra || 0));
   }
   // What the fixed 1 alone adds to one tick: for the kinds whose stacks share it.
   function dotTickOne(type, ctx) { return oneOf(RULES[type], type, ctx); }
   function oneOf(rule, type, ctx) {
     if (!rule || !rule.dot) return 0;
     const element = type === 'Slash' ? 0 : (ctx.elementBonus[type] || 0);
-    return rule.dot * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * (ctx.finalMultiplier || 1) * (1 + (ctx.dotExtra || 0));
+    return rule.dot * (1 + element) * ctx.faction * (1 + (ctx.statusDamageFinal || 0)) * (1 + (ctx.dotExtra || 0));
   }
 
   // One Blast detonation (wiki Blast Damage, read 2026-11-24): 0.3 x ModdedBase x (1+Faction) x (1+StatusDamage) x
@@ -97,15 +119,16 @@
   //
   // A type's stacks, oldest first, as rows of numbers: the live ones are the rows head to head + len - 1. Stacks that
   // run out at the front only move head; a capped type's oldest giving way moves it too.
-  const STACK_FIELDS = ['n', 'until', 'start', 'tick', 'one', 'burst', 'v'];
+  const STACK_FIELDS = ['n', 'until', 'start', 'tick', 'one', 'burst', 'v', 'miss'];
   function newStacks() {
     const k = 32;
-    return { head: 0, len: 0, cap: k, sorted: true, nextStart: Infinity, n: new Float64Array(k), until: new Float64Array(k), start: new Float64Array(k), tick: new Float64Array(k), one: new Float64Array(k), burst: new Float64Array(k), v: new Float64Array(k) };
+    return { head: 0, len: 0, cap: k, sorted: true, nextStart: Infinity, n: new Float64Array(k), until: new Float64Array(k), start: new Float64Array(k), tick: new Float64Array(k), one: new Float64Array(k), burst: new Float64Array(k), v: new Float64Array(k), miss: new Float64Array(k) };
   }
   // Copies row i to row w (w before i), every field.
-  function moveRow(L, i, w) { L.n[w] = L.n[i]; L.until[w] = L.until[i]; L.start[w] = L.start[i]; L.tick[w] = L.tick[i]; L.one[w] = L.one[i]; L.burst[w] = L.burst[i]; L.v[w] = L.v[i]; }
-  // Adds a stack at the end; returns its row.
-  function stackPush(L, n, until, start, tick, one, burst) {
+  function moveRow(L, i, w) { L.n[w] = L.n[i]; L.until[w] = L.until[i]; L.start[w] = L.start[i]; L.tick[w] = L.tick[i]; L.one[w] = L.one[i]; L.burst[w] = L.burst[i]; L.v[w] = L.v[i]; L.miss[w] = L.miss[i]; }
+  // Adds a stack at the end; returns its row. miss: the logarithm of the chance that none of it landed (minus infinity: it
+  // surely did).
+  function stackPush(L, n, until, start, tick, one, burst, miss) {
     // (Kept in the order they run out while every new one runs out no sooner than the last: then only the front runs out.)
     L.sorted = L.len === 0 || (L.sorted && until >= L.until[L.head + L.len - 1]);
     if (L.head + L.len === L.cap) {
@@ -114,9 +137,11 @@
       L.head = 0;
     }
     const i = L.head + L.len++;
-    L.n[i] = n; L.until[i] = until; L.start[i] = start; L.tick[i] = tick; L.one[i] = one; L.burst[i] = burst; L.v[i] = tick * n * STEP;
+    L.n[i] = n; L.until[i] = until; L.start[i] = start; L.tick[i] = tick; L.one[i] = one; L.burst[i] = burst; L.miss[i] = miss; L.v[i] = tick * n * STEP;
     return i;
   }
+  // The logarithm of the chance that `hits` hits, landing `n` statuses on average, land none.
+  function missOf(n, hits) { const c = n / hits; return !(n > 0) ? 0 : c >= 1 - 1e-12 || !(hits > 0) ? -Infinity : hits * Math.log1p(-c); }
   const DOT_TYPES = ['Slash', 'Toxin', 'Electricity', 'Gas'];
   const RULE_TYPES = Object.keys(RULES);
   // (speed pass) Every type a fight meets has a number, the rules' types first (in RULE_TYPES order): the fight keeps
@@ -131,9 +156,17 @@
   const ID_PUNCTURE = typeId('Puncture'), ID_COLD = typeId('Cold'), ID_TAU = typeId('Tau'), ID_MAGNETIC = typeId('Magnetic'), ID_VIRAL = typeId('Viral'), ID_CORROSIVE = typeId('Corrosive');
   let RANDOM_IDS = null, COMBINED_IDS = null;   // (the lists are made further down: numbered at the first fight)
   // A part's lists, read once a fight instead of every step (simulate changes none of its parts).
-  function partLists(r) {
+  // A second hit's part takes a faction bonus twice (PantheonWeapon.typesWithBane, the same rule).
+  function typesWithBane(r, bane) {
+    const out = {};
+    for (const [t, v] of Object.entries(r.perType || {})) out[t] = v * bane;
+    if (bane !== 1) for (const e of r.extraHits || []) if (out[e.type] != null) out[e.type] += e.damage * (bane - 1) * bane;
+    return out;
+  }
+  function partLists(r, bane) {
     const rules = r.ruleProcs || [], weights = Object.entries(r.statusWeights || {}), forced = Object.entries(r.forcedProcs || {});
-    return { perType: Object.entries(r.perType || {}), rules,
+    return { perType: Object.entries(typesWithBane(r, bane)), rules,
+      extras: (r.extraHits || []).filter(e => e.lands !== 'counted').map(e => ({ id: typeId(e.type), sure: e.lands === 'sure', damage: e.damage, pl: { crit: NaN, ctx: null, tick: [], tickNoOne: [], one: [], burstCrit: NaN, burst: 0 } })),
       wIds: weights.map(([type]) => typeId(type)), wVals: weights.map(([, w]) => w),
       fIds: forced.map(([type]) => typeId(type)), fVals: forced.map(([, each]) => each),
       ruleType: rules.map(rule => typeId(String(rule.type))), ruleFrom: rules.map(rule => typeId(String(rule.from))),
@@ -168,14 +201,35 @@
     const durationScale = Math.max(0, 1 + (first.statusDuration || 0)); // [I] status duration lengthens every status
     let health = target.health, shield = target.shield || 0, shieldBroke = false;
     const maxShield = target.shield || 0;
+    let gateUntil = -1, gateOpen = 0;          // the enemy's shield gate (GATE)
+    let frozenUntil = 0;                       // the target frozen by 10 Cold stacks (FREEZE), until then
     const baseArmor = (target.armor || 0) * (1 - (Number(opts.strip) || 0) / 100);
     let flatStrip = 0;  // armour taken off for good by hits (Shattering Impact: a flat amount per hit, before the percentage strips; wiki)
-    const lists = parts.map(partLists);
+    const lists = parts.map(r => partLists(r, bane));
     if (!RANDOM_IDS) { RANDOM_IDS = RANDOM_TYPES.map(typeId); COMBINED_IDS = Object.entries(COMBINED_OF).map(([c, base]) => [typeId(c), base.map(typeId)]); }
     const NT = TYPE_NAME.length;
     const stacks = new Array(NT).fill(null); // type number -> its stacks (newStacks)
     const active = [];                        // the type numbers with stacks, in the order they came
-    let heat = null;    // merged Heat: { rate (damage per second), until, since }
+    // Merged Heat: { rate (damage per second), start, since (the armour's clock), n, one, window (each step's Heat statuses with their miss, in the order
+    // they run out), sure (how many of them surely landed), miss (the rest's sum) }. (2026-12-27) The burn ends when no new
+    // status comes within its time, so its damage is lost by the chance of that; before, a rare status kept it burning,
+    // and growing, for the whole fight.
+    let heat = null, heatOn = 0, cooling = null;   // heatOn: the chance that it burns now; cooling: { from, level } after it
+    const heatStep = HEAT_STEP * Math.max(durationScale, 0.01), heatBack = HEAT_BACK * Math.max(durationScale, 0.01);
+    const heatChance = () => (heat.sure > 0 ? 1 : 1 - Math.exp(heat.miss));
+    const heatLevel = t => heat ? Math.min(4, Math.floor((t - heat.since) / heatStep + 1e-9)) : cooling ? Math.max(0, cooling.level - Math.floor((t - cooling.from) / heatBack + 1e-9)) : 0;
+    const heatExpire = t => {
+      const L = heat.window;
+      while (L.len && L.until[L.head] <= t) {
+        const before = heatChance(), m = L.miss[L.head];
+        L.head++; L.len--;
+        if (m === -Infinity) heat.sure--; else heat.miss = L.len > heat.sure ? Math.min(0, heat.miss - m) : 0;
+        const after = heat.sure > 0 ? 0 : Math.exp(heat.miss);
+        const lost = before > 0 ? Math.min(1, (1 - Math.exp(m)) * after / before) : 1;
+        heat.rate *= 1 - lost; heat.n *= 1 - lost;
+      }
+      if (!L.len) { cooling = { from: t, level: heatLevel(t) }; heat = null; heatOn = 0; } else heatOn = heatChance();
+    };
     const dealt = { direct: 0, Slash: 0, Heat: 0, Toxin: 0, Electricity: 0, Gas: 0, Blast: 0 };
     // Statuses by type, summed; the types in the order they first came (the order of the result's keys).
     const pps = new Float64Array(NT), ppsHas = new Uint8Array(NT), ppsOrder = [];
@@ -185,9 +239,14 @@
     let inMag = mag, reloading = 0;
 
     // Stack counts: the sum of a type's stacks in their order, kept while it holds (cntOk 0: count again).
-    const cnt = new Float64Array(NT), cntOk = new Uint8Array(NT);
+    const cnt = new Float64Array(NT), cntOk = new Uint8Array(NT), cntMiss = new Float64Array(NT);
     const countList = L => { const N = L.n, end = L.head + L.len; let s = 0; for (let i = L.head; i < end; i++) s += N[i]; return s; };
-    const count = id => { if (cntOk[id]) return cnt[id]; const l = stacks[id]; cntOk[id] = 1; return (cnt[id] = l ? countList(l) : 0); };
+    const missList = L => { const M = L.miss, end = L.head + L.len; let s = 0; for (let i = L.head; i < end; i++) s += M[i]; return s; };
+    const count = id => { if (cntOk[id]) return cnt[id]; const l = stacks[id]; cntOk[id] = 1; cntMiss[id] = l ? missList(l) : 0; return (cnt[id] = l ? countList(l) : 0); };
+    // (After count(id): the chance that at least one is on; worked out again only when the miss it comes from changed.)
+    const seenMiss = new Float64Array(NT), seenChance = new Float64Array(NT);
+    const onChance = id => { const m = cntMiss[id]; if (m !== seenMiss[id]) { seenMiss[id] = m; seenChance[id] = 1 - Math.exp(m); } return seenChance[id]; };
+    const maxCold = target.boss ? BOSS_COLD : RULES.Cold.cap;
     // The damage over time types' ticks this step, the stacks ticking and the largest shared one, kept while they hold.
     // (Slash and Toxin share no fixed 1: their stacks' one is always 0, so only their ticks are added up.)
     const dot = new Array(NT).fill(null);
@@ -203,7 +262,7 @@
     };
     // A new stack at the end of a type's list: the count and the ticks go on from where they were.
     const added = (id, L, i, t) => {
-      if (cntOk[id]) cnt[id] = cnt[id] + L.n[i];
+      if (cntOk[id]) { cnt[id] = cnt[id] + L.n[i]; cntMiss[id] += L.miss[i]; }
       const d = dot[id];
       if (!d) return;
       if (t >= L.start[i]) { if (d.ok) { d.amount += L.v[i]; if (d.shared) { d.live += L.n[i]; d.one = Math.max(d.one, L.one[i] || 0); } } }
@@ -213,43 +272,47 @@
     const typeMemo = {};
     const typeMult = (t, cls) => { const byCls = typeMemo[cls] || (typeMemo[cls] = {}); const m = byCls[t]; return m !== undefined ? m : (byCls[t] = typeMultiplier(damageTypes, t, cls)); };
     const armorNow = t => {
-      const heatStrip = heat && t < heat.until ? HEAT_STRIP[Math.min(4, Math.floor((t - heat.since) / 0.5))] : 0;
-      return Math.max(0, (baseArmor - flatStrip) * (1 - heatStrip) * (1 - corrosiveStrip(count(ID_CORROSIVE))));
+      const heatStrip = HEAT_STRIP[heatLevel(t)] * (heat ? heatOn : 1), corrosive = count(ID_CORROSIVE);
+      return Math.max(0, (baseArmor - flatStrip) * (1 - heatStrip) * (1 - corrosiveMean(corrosive, onChance(ID_CORROSIVE))));
     };
     // One amount of damage of a type: shields first (Toxin bypasses them), then health through armour. Returns what it
     // did to health and shields together (as (health || 0) + (shield || 0) of the record it used to return).
     const hit = (amount, type, t, bypassShield, bypassArmor, noWeakness) => {
       let a = amount;
       if (shield > 0 && !bypassShield) {
-        const toShield = a * typeMult(type, 'Shield') * magneticMult(count(ID_MAGNETIC));
+        const magnetic = count(ID_MAGNETIC), toShield = a * typeMult(type, 'Shield') * viralMean(magnetic, onChance(ID_MAGNETIC));
         if (toShield <= shield) { shield -= toShield; return 0 + (toShield || 0); }
         const used = shield; shield = 0; a = a * (1 - used / toShield);
         // (s57) The shields just broke while Magnetic is on: the forced Electricity status (MAGNETIC_BREAK).
         if (!shieldBroke) {
           shieldBroke = true;
+          gateUntil = t + GATE.seconds - 1e-9;
           const mag = count(ID_MAGNETIC);
           if (mag > 0) {
             const total = maxShield * Math.min(MAGNETIC_BREAK.most, MAGNETIC_BREAK.share * Math.min(10, mag));
             let L = stacks[ID_ELECTRICITY];
             if (!L) { L = stacks[ID_ELECTRICITY] = newStacks(); active.push(ID_ELECTRICITY); }
-            added(ID_ELECTRICITY, L, stackPush(L, 1, t + MAGNETIC_BREAK.seconds, t, total / MAGNETIC_BREAK.seconds, 0, 0), t);
+            added(ID_ELECTRICITY, L, stackPush(L, 1, t + MAGNETIC_BREAK.seconds, t, total / MAGNETIC_BREAK.seconds, 0, 0, -Infinity), t);
           }
         }
       }
-      const armorFactor = bypassArmor ? 1 : 1 - 0.9 * Math.min(armorNow(t), 2700) / 2700;
-      const toHealth = a * (noWeakness ? 1 : typeMult(type, target.faction)) * armorFactor * viralMult(count(ID_VIRAL));
+      // (2026-12-27) The enemy's shield gate: what is left of the hit that broke the shields, and every hit in the 0.1 s
+      // after, passes 5% to health. A weak point hit passes in full (gateOpen: the share of these hits on one).
+      if (!bypassShield && t < gateUntil) a *= gateOpen + (1 - gateOpen) * GATE.passes;
+      const armorFactor = bypassArmor ? 1 : armorPasses(armorNow(t));
+      const viral = count(ID_VIRAL), toHealth = a * (noWeakness ? 1 : typeMult(type, target.faction)) * armorFactor * viralMean(viral, onChance(ID_VIRAL));
       health -= toHealth;
       return (toHealth || 0) + 0;
     };
 
     // Blast stacks go off: each when its own fuse ends, or all at once when they reach 10 (and are gone).
     // [I] The detonation is Blast damage through shields and armour like a hit, with the target's Blast weakness.
-    // (s53) A stack that runs out by itself deals 30% of the base damage. When the stacks reach their most (10), all
-    // of them go off at once at 300% each (WARFRAME Wiki, Status Effect and Damage/Calculation, read 2026-11-27):
-    // "times" is 10 for that early detonation.
-    const detonate = (L, t, times) => {
+    // (2026-12-27) Every stack deals the target 30% of the base damage, by itself or with the other nine. The 300% a stack
+    // at the tenth is for the enemies within 5 m and leaves the target out (WARFRAME Wiki, Damage/Blast Damage, Status
+    // Effect and Damage/Calculation). From s53 on the target was given the 300% as well: ten times too much.
+    const detonate = (L, t) => {
       const end = L.head + L.len;
-      for (let i = L.head; i < end; i++) dealt.Blast += hit(L.burst[i] * (times || 1) * L.n[i], 'Blast', t);
+      for (let i = L.head; i < end; i++) dealt.Blast += hit(L.burst[i] * L.n[i], 'Blast', t);
     };
     // The Blast stacks whose fuse ended, in their order.
     const detonateDue = (L, t) => {
@@ -288,14 +351,27 @@
     // One part (attack) of the weapon firing its shots of this step.
     const firePart = (r, pl, shots, t) => {
       // Crit with Puncture's and Cold's bonuses on the target (wiki: Puncture flat chance, Cold before tiers).
-      const critChance = cc((r.critChance || 0) + punctureCrit(count(ID_PUNCTURE)));
-      const critMult = (r.critMultiplier || 1) + coldCrit(count(ID_COLD));
-      const avgCrit = 1 + critChance * (critMult - 1);
+      // (2026-12-27) Neither raises area damage (WARFRAME Wiki, Damage/Cold Damage and Damage/Puncture Damage).
+      const puncture = r.area ? 0 : punctureCrit(count(ID_PUNCTURE)), cold = r.area ? 0 : count(ID_COLD);
+      const critChance = cc((r.critChance || 0) + puncture);
+      const critMult = (r.critMultiplier || 1) + (r.area ? 0 : t < frozenUntil ? coldCrit(10) : coldMean(cold, onChance(ID_COLD)));
+      // (2026-12-27) With the Vigilante set's chance of a tier more, which the fight left out (as in avgCrit of the weapon).
+      const tierUp = cc => cc + (r.vigilante || 0) * Math.min(cc, 1);
+      const avgCrit = 1 + tierUp(critChance) * (critMult - 1);
+      // The direct hit: with what a hit that is not critical deals more (Cull the Weak), and your share of weak point hits
+      // worked out with the bonuses the target's statuses give now: on a head they are doubled with the rest of the
+      // critical multiplier (Abacus Prime, head hits on a chilled target: 3,200 at one stack, 4,571 frozen).
+      const wk = r.weak, plainHit = avgCrit + (r.nonCritDamage || 0) * Math.max(0, 1 - critChance);
+      const wkCrit = wk ? cc((wk.critChance || 0) + puncture) : 0;
+      const hitCrit = wk && wk.share > 0 && wk.avgCrit != null
+        ? (1 - wk.share) * wk.bodyFactor * plainHit + wk.share * wk.multiplier * (1 + tierUp(wkCrit) * ((wk.head ? 2 : 1) * critMult - 1))
+        : plainHit * (r.aimFactor == null ? 1 : r.aimFactor);
+      gateOpen = wk ? wk.share || 0 : 0;
       const projectiles = shots * (r.multishot || 1) * (r.strikeFactor || 1); // (a second strike is a hit of its own)
       for (const [type, v] of pl.perType) {
         // Toxin damage ignores shields (wiki Toxin).
         // (aimFactor: your share of weak point hits, and a bodyshot penalty, on the direct hit only.)
-        dealt.direct += hit(v * projectiles * avgCrit * bane * (r.aimFactor == null ? 1 : r.aimFactor), type, t, type === 'Toxin');
+        dealt.direct += hit(v * projectiles * hitCrit, type, t, type === 'Toxin');
       }
       // (A projectile's chance to explode: a flat hit that mods and crits do not raise; a faction bonus does.)
       for (const rule of pl.rules) if (rule.stat === 'damageOnHit') dealt.direct += hit(rule.value * Math.min(1, rule.chance) * projectiles * bane, rule.type, t);
@@ -310,9 +386,8 @@
       // the weak point multiplier and its critical chance, the rest with the bodyshot factor. Whether a head's doubled
       // critical damage reaches the ticks the pages do not say: not counted. Blast's burst goes round the target and
       // keeps the plain figure.
-      const wk = r.weak;
       const tickCrit = wk && (wk.share > 0 || wk.bodyFactor !== 1)
-        ? (1 - wk.share) * wk.bodyFactor * avgCrit + wk.share * wk.multiplier * (1 + cc((wk.critChance || 0) + punctureCrit(count(ID_PUNCTURE))) * (critMult - 1))
+        ? (1 - wk.share) * wk.bodyFactor * avgCrit + wk.share * wk.multiplier * (1 + tierUp(wkCrit) * (critMult - 1))
         : avgCrit;
       if (!pl.ctx || !Object.is(pl.crit, tickCrit)) {
         pl.ctx = { baseTotal: r.baseTotal || 0, damageBonus: r.damageBonus || 0, faction: bane, elementBonus: r.elementBonus || {}, statusDamage: r.statusDamage || 0, statusDamageFinal: r.statusDamageFinal || 0, bleedDamage: r.bleedDamage || 0, finalMultiplier: r.finalMultiplier || 1, dotExtra: r.dotExtra || 0, critMult: tickCrit };
@@ -326,7 +401,9 @@
       // when another status lands (Internal Bleeding: more when the weapon fires slowly).)
       for (let k = 0; k < rules.length; k++) {
         const rule = rules[k];
-        if (rule.stat === 'procOnCrit') cSet(RT[k], cGet0(RT[k]) + projectiles * Math.min(1, Math.max(0, r.critChance || 0)) * rule.value);
+        // (2026-12-27) By the chance the hits of this moment have to be critical: Puncture on the target raises it, and
+        // your share of hits on a weak point has the critical chance of those.
+        if (rule.stat === 'procOnCrit') cSet(RT[k], cGet0(RT[k]) + projectiles * (wk && wk.share > 0 ? (1 - wk.share) * Math.min(1, critChance) + wk.share * Math.min(1, wkCrit) : Math.min(1, critChance)) * rule.value);
         // (Wave E round 2) A status of its own on each projectile (Prototype Shock Coils: 20%, raised by status chance
         // mods), and random statuses on a hit (Melee Scourge: 15% for 7, drawn evenly from the 13 types).
         // (Wave E round 3) Bell Ringer, Protector Posture: `stacks` statuses with every attack, no roll.
@@ -350,6 +427,24 @@
       // (Cascadia Empowered: every status adds a flat hit of its own damage type; mods and crits do not raise it, a
       // faction bonus does, once (wiki).)
       for (const rule of rules) if (rule.stat === 'damageOnProc') for (let k = 0; k < cN; k++) { const id = cOrder[k], n = cVal[id]; if (!n) continue; dealt.direct += hit(rule.value * n * bane, TYPE_NAME[id], t, id === ID_TOXIN); }
+      land(r, pl, avgCrit, t, projectiles);
+      // (2026-12-27) A second hit (Toxic Lash, Xata's Whisper) lands its own status: always, or by the hit's status chance.
+      // Damage over time from it starts from the second hit's own damage and takes a faction bonus three times in all (once
+      // here, twice in tickOf, as every tick does) and the weapon's mods of its element (WARFRAME Wiki, Extra Hit).
+      for (const e of pl.extras) {
+        const p = e.pl;
+        if (!p.ctx || !Object.is(p.crit, tickCrit)) {
+          p.ctx = { baseTotal: e.damage * bane, damageBonus: 0, faction: bane, elementBonus: r.elementBonus || {}, statusDamage: r.statusDamage || 0, statusDamageFinal: r.statusDamageFinal || 0, bleedDamage: r.bleedDamage || 0, finalMultiplier: 1, dotExtra: r.dotExtra || 0, critMult: tickCrit };
+          p.crit = tickCrit; p.tick = []; p.tickNoOne = []; p.one = []; p.burstCrit = NaN;
+        }
+        gen++; cN = 0;
+        cSet(e.id, e.sure ? projectiles : procs);
+        land(r, p, avgCrit, t, projectiles);
+      }
+    };
+    // The statuses of this step (cOrder, cVal) put on the target; pl: the ticks they start with; hits: how many hits they
+    // come from.
+    const land = (r, pl, avgCrit, t, hits) => {
       for (let k = 0; k < cN; k++) {
         const id = cOrder[k], n = cVal[id];
         if (!n) continue;
@@ -363,20 +458,27 @@
           // All Heat stacks merge into one DoT; every new proc refreshes it (wiki Heat).
           // (s53) The fixed 1 of a tick is shared by all the Heat stacks: kept apart from their sum.
           const add = tickFor(pl, rule, id, true) * n;
-          if (!heat || t >= heat.until) heat = { rate: 0, until: 0, since: t, n: 0, one: 0 };
-          heat.rate += add; heat.until = t + dur; heat.n += n; heat.one = oneFor(pl, rule, id);
+          const miss = missOf(n, hits);
+          if (!heat) { heat = { rate: 0, start: t, since: t - heatLevel(t) * heatStep, n: 0, one: 0, window: newStacks(), sure: 0, miss: 0 }; cooling = null; }
+          stackPush(heat.window, n, t + dur, t, 0, 0, 0, miss);
+          if (miss === -Infinity) heat.sure++; else heat.miss += miss;
+          heatOn = heatChance();
+          heat.rate += add; heat.n += n; heat.one = oneFor(pl, rule, id);
           continue;
         }
+        if (id === ID_COLD && t < frozenUntil) continue;   // (a frozen target takes no more Cold)
         let list = stacks[id];
         if (!list) { list = stacks[id] = newStacks(); active.push(id); }
         const shared = SHARED_BY_ID[id];
-        const row = stackPush(list, n, t + dur + (rule.delay || 0), t + (rule.delay || 0), rule.dot ? tickFor(pl, rule, id, shared) : 0, rule.dot && shared ? oneFor(pl, rule, id) : 0, rule.burst ? burstFor(pl, avgCrit) : 0);
+        const row = stackPush(list, n, t + dur + (rule.delay || 0), t + (rule.delay || 0), rule.dot ? tickFor(pl, rule, id, shared) : 0, rule.dot && shared ? oneFor(pl, rule, id) : 0, rule.burst ? burstFor(pl, avgCrit) : 0, missOf(n, hits));
         added(id, list, row, t);
-        if (rule.detonate) { if (count(id) >= rule.cap - 1e-9) { detonate(list, t, rule.full && rule.burst ? rule.full / rule.burst : 1); list.head = 0; list.len = 0; cnt[id] = 0; cntOk[id] = 1; } continue; }
+        if (rule.detonate) { if (count(id) >= rule.cap - 1e-9) { detonate(list, t); list.head = 0; list.len = 0; cnt[id] = 0; cntMiss[id] = 0; cntOk[id] = 1; } continue; }
+        const most = id === ID_COLD ? maxCold : rule.cap;
+        if (id === ID_COLD && !target.boss && count(id) >= most - 1e-9) { frozenUntil = t + FREEZE.seconds; list.head = 0; list.len = 0; cnt[id] = 0; cntMiss[id] = 0; cntOk[id] = 1; continue; }
         // Capped types: the oldest stacks give way to new ones (wiki: "replace the oldest"). Their count and ticks
         // are worked out again from the start after.
-        if (isFinite(rule.cap)) {
-          let over = count(id) - rule.cap;
+        if (isFinite(most)) {
+          let over = count(id) - most;
           while (over > 1e-9 && list.len) { const o = list.head; const take = Math.min(list.n[o], over); list.n[o] -= take; list.v[o] = list.tick[o] * list.n[o] * STEP; over -= take; if (list.n[o] <= 1e-12) { list.head++; list.len--; } }
           cntOk[id] = 0;
           if (dot[id]) dot[id].ok = false;
@@ -384,6 +486,7 @@
       }
     };
     const dotStep = t => {
+      gateOpen = 0;
       // Damage over time this step (ticks spread evenly over each second: expected value).
       for (let k = 0; k < DOT_IDS.length; k++) {
         // (All stacks of a type tick together: nothing they change moves within a step, so one hit is the same.)
@@ -397,12 +500,12 @@
         // Slash bleed: true damage that ignores armour, no weakness (Cinematic ticks, wiki Slash); shields [I] as usual.
         dealt[type] += hit(amount, type, t, id === ID_TOXIN, id === ID_SLASH, id === ID_SLASH);
       }
-      if (heat && t < heat.until && t >= heat.since + 1) dealt.Heat += hit((heat.rate + (heat.one || 0) * Math.min(1, heat.n || 0)) * STEP, 'Heat', t);
+      if (heat && t >= heat.start + 1) dealt.Heat += hit((heat.rate + (heat.one || 0) * Math.min(heatOn, heat.n || 0)) * STEP, 'Heat', t);
     };
     const snapshot = t => {
       if (Math.round(t / STEP) % Math.round(0.5 / STEP) === 0) {
         const snap = { t: Math.round(t * 100) / 100, health: Math.max(0, health), shield };
-        for (let id = 0; id < RULE_TYPES.length; id++) { const n = id === ID_HEAT ? (heat && t < heat.until ? 1 : 0) : count(id); if (n) snap[RULE_TYPES[id]] = Math.round(n * 100) / 100; }
+        for (let id = 0; id < RULE_TYPES.length; id++) { const n = id === ID_HEAT ? heatOn : id === ID_COLD && t < frozenUntil ? 10 : count(id); if (n) snap[RULE_TYPES[id]] = Math.round(n * 100) / 100; }
         timeline.push(snap);
       }
     };
@@ -410,10 +513,12 @@
     for (; t < maxT && health > 0; t += STEP) {
       if (stacks[ID_BLAST]) detonateDue(stacks[ID_BLAST], t);
       expire(t);
+      if (heat) heatExpire(t);
+      if (frozenUntil && t >= frozenUntil) { frozenUntil = 0; const L = stacks[ID_COLD]; added(ID_COLD, L, stackPush(L, FREEZE.left, t + RULES.Cold.duration * durationScale, t, 0, 0, 0, -Infinity), t); }
       // Shots this step.
       let shots = 0;
       if (reloading > 0) { reloading -= STEP; if (reloading <= 0) inMag = mag; }
-      else { shots = rate * STEP; if (mag && opts.reload !== false) { if (shots >= inMag) { shots = inMag; inMag = 0; reloading = reloadT; } else inMag -= shots; } }
+      else { shots = rate * STEP; if (mag && opts.reload !== false) { if (shots >= inMag && reloadT > 0) { shots = inMag; inMag = 0; reloading = reloadT; } else if (reloadT > 0) inMag -= shots; } }
       if (shots > 0) for (let pi = 0; pi < parts.length; pi++) firePart(parts[pi], lists[pi], shots, t);
       dotStep(t);
       snapshot(t);

@@ -3,8 +3,7 @@
 // PrintWindow, never the screen, so never another program); no clicks, keys, hooks or reading the game's memory. Keys
 // are only asked about (GetAsyncKeyState), and only while the game is in front. This file only finds the window, has
 // it draw its own picture, and looks
-// for the enemy's health bar in those pixels; and (Chime) hears what the PC plays, as any recorder may. It never
-// sends anything anywhere.
+// for the enemy's health bar in those pixels. (Its sound: PantheonSound.cs.) It never sends anything anywhere.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -61,6 +60,23 @@ namespace Pantheon
     // (s59) A number read on the objective panel.
     // A number of the panel as the helper takes it (Vision.ReadPanel): a token with its place in 1080-high pixels, or the cryopod's
     // health bar (Kind "bar", its Share full).
+    // (2026-12-27) Where the game draws what hangs at the left and right edge of its picture, by the picture's shape. Its display
+    // is drawn as on a plane turned a little to the player, so in a narrower picture all of it stands nearer to the edge and closer
+    // together. The places in Pantheon's readers were measured on 21:9 pictures (2.37 times as wide as high). In a 1.81 picture
+    // 17 parts of a Survival's panel stood at 0.9615 x their place there - 5.0, to within 0.25; two parts at the right edge the same,
+    // counted from that edge. No row changed. Other shapes are taken in proportion, which has not been measured.
+    // x here: pixels of a 1080-high picture from the edge. X: from the measured place to this picture's; Back: the other way.
+    public class HudPlace {
+        public double Scale = 1, Shift = 0;
+        public static readonly HudPlace Measured = new HudPlace();   // a 21:9 picture, as the places were measured
+        public static HudPlace Of(int width, int height) {
+            if (width <= 0 || height <= 0) return Measured;
+            double t = Math.Max(0, Math.Min(1.4, (2.37 - width / (double)height) / (2.37 - 1.811)));
+            return new HudPlace { Scale = 1 - 0.0385 * t, Shift = -5.0 * t };
+        }
+        public double X(double x) { return x * Scale + Shift; }
+        public double Back(double x) { return (x - Shift) / Scale; }
+    }
     public class PanelMark { public string Kind = "", Hue = ""; public long Value, Of; public int X, Y; public bool After; public double Lead, Share; }
     public class PanelToken
     {
@@ -1541,7 +1557,7 @@ namespace Pantheon
                 // little screen shake; a crop of a frame (whole) is searched across the icon cluster instead.
                 Rectangle box;
                 if (whole) box = new Rectangle(x0 - S(20), y0 - S(20), (x1 - x0) + S(40), (y1 - y0) + S(40));
-                else box = new Rectangle((int)(w * LargeArrowAt[0]) - S(ArrowShake), (int)(h * LargeArrowAt[1]) - S(ArrowShake), S(2 * ArrowShake), S(2 * ArrowShake));
+                else { Point at = LargeArrow(w, h); box = new Rectangle(at.X - S(ArrowShake), at.Y - S(ArrowShake), S(2 * ArrowShake), S(2 * ArrowShake)); }
                 FindArrow(px, stride, w, h, box, sc, 11, 32, mr);
                 // The map's area: around the arrow (the map is drawn around the player; in the owner's Simulacrum
                 // recording it is a room outline with no icons), widened to the icons when there are some.
@@ -1581,10 +1597,13 @@ namespace Pantheon
             return mr;
         }
         public static double ArrowFitMin = 0.76;
-        // Where the players' arrows sit, as a share of the frame's width and height. Large map: from the owner's relay
-        // screenshots (1300,421 of 2000x844). Minimap: estimated from his minimap screenshots as shown in chat (about
+        // Where the large map's arrow sits. The game places it from the middle of its picture, by the picture's height
+        // (2026-12-27): on an ultrawide picture (1300,421 of 2000x844) that is 65% across, on a 16:9 one about 70%
+        // (measured in a mission, two pictures). Taken as 65% of any width before, which lost the trail at 16:9.
+        public static double LargeArrowRight = 0.3555, LargeArrowDown = 0.499;   // right of the middle and down from the top, in heights
+        public static Point LargeArrow(int width, int height) { return new Point((int)Math.Round(width / 2.0 + height * LargeArrowRight), (int)Math.Round(height * LargeArrowDown)); }
+        // The minimap's arrow, as a share of the frame's width and height: estimated from his minimap screenshots as shown in chat (about
         // 145,90 of 2000x844), to confirm with a recording. ArrowShake: the search reaches this far (at 1080p) around it.
-        public static double[] LargeArrowAt = { 0.650, 0.499 };
         public static double[] MiniArrowAt = { 0.0725, 0.107 };
         public static int ArrowShake = 35;
 
@@ -1953,11 +1972,12 @@ namespace Pantheon
             return new string(bits);
         }
 
-        public static List<SquadRow> SquadRows(Bitmap src)
+        public static List<SquadRow> SquadRows(Bitmap src) { return SquadRows(src, HudPlace.Measured); }
+        public static List<SquadRow> SquadRows(Bitmap src, HudPlace hud)
         {
             var rows = new List<SquadRow>();
             double s = src.Height / 1080.0;
-            var area = new Rectangle((int)(src.Width - 268 * s), (int)(175 * s), (int)(56 * s), (int)(280 * s));   // below the buff icons' row
+            var area = new Rectangle((int)(src.Width - hud.X(268) * s), (int)(175 * s), (int)(56 * s), (int)(280 * s));   // below the buff icons' row
             area.Intersect(new Rectangle(0, 0, src.Width, src.Height));
             if (area.Width < 8 || area.Height < 8) return rows;
             int w = area.Width, h = area.Height;
@@ -2031,10 +2051,11 @@ namespace Pantheon
         // (2026-12-12, the owner's defense on Belenus) The Defense cryopod's health bar: a thin red line under its numbers,
         // drawn tilted from about 89 to 203 (1080-high pixels, 12 to 18 rows under the numbers' middle), emptying from
         // the left. Its share full: from the left end of the red run that reaches the right end. -1 when it is not seen.
-        public static double CryoBarFill(Bitmap src, int lineY)
+        public static double CryoBarFill(Bitmap src, int lineY) { return CryoBarFill(src, lineY, HudPlace.Measured); }
+        public static double CryoBarFill(Bitmap src, int lineY, HudPlace hud)
         {
             double s = src.Height / 1080.0;
-            int x0 = (int)(80 * s), x1 = (int)(215 * s), y0 = (int)((lineY + 11) * s), y1 = (int)((lineY + 21) * s);
+            int x0 = (int)(hud.X(80) * s), x1 = (int)(hud.X(215) * s), y0 = (int)((lineY + 11) * s), y1 = (int)((lineY + 21) * s);
             var area = Rectangle.Intersect(new Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1), new Rectangle(0, 0, src.Width, src.Height));
             if (area.Width < 20 || area.Height < 3) return -1;
             int w = area.Width, h = area.Height;
@@ -2047,10 +2068,10 @@ namespace Pantheon
             }
             finally { src.UnlockBits(d); }
             int right = -1; for (int x = w - 1; x >= 0; x--) if (red[x]) { right = x; break; }
-            if (right < 0 || area.X + right < (int)(196 * s)) return -1;
+            if (right < 0 || area.X + right < (int)(hud.X(196) * s)) return -1;
             int left = right, gap = 0;
             for (int x = right - 1; x >= 0; x--) { if (red[x]) { left = x; gap = 0; } else if (++gap > (int)Math.Max(2, 3 * s)) break; }
-            double full = (area.X + right) - 89 * s + 1;
+            double full = (area.X + right) - hud.X(89) * s + 1;
             if (full <= 0) return -1;
             return Math.Min(1.0, (right - left + 1) / full);
         }
@@ -2360,29 +2381,31 @@ namespace Pantheon
         // owner's screenshots of the day the life support percentage was read on 6 of 10 by the first alone, 8 by the second.
         // A third read by colour (PanelLuma 3) is for red and cyan numbers (the cryopod's health and shields) on a bright
         // background. faint: a fourth, fainter ink allowed, for a timer the three did not find (a conduit's over a bright scene).
-        public static List<PanelMark> ReadPanel(Bitmap src, Rectangle area, double s, bool faint)
+        // hud: how this picture's shape places the panel; the places given are those of a 21:9 picture, whatever it is.
+        public static List<PanelMark> ReadPanel(Bitmap src, Rectangle area, double s, bool faint) { return ReadPanel(src, area, s, faint, HudPlace.Measured); }
+        public static List<PanelMark> ReadPanel(Bitmap src, Rectangle area, double s, bool faint, HudPlace hud)
         {
             List<PanelMark> bright, white, colour;
-            try { bright = PanelMarks(src, area, s, 0); white = PanelMarks(src, area, s, 1); colour = PanelMarks(src, area, s, 3); } finally { PanelLuma = 0; }
+            try { bright = PanelMarks(src, area, s, 0, hud); white = PanelMarks(src, area, s, 1, hud); colour = PanelMarks(src, area, s, 3, hud); } finally { PanelLuma = 0; }
             Func<List<PanelMark>> more = null;
             if (faint) more = delegate
             {
                 int c = PanelContrast, t = PanelThreshold;
-                try { PanelContrast = 15; PanelThreshold = 30; return PanelMarks(src, area, s, 0); } finally { PanelContrast = c; PanelThreshold = t; }
+                try { PanelContrast = 15; PanelThreshold = 30; return PanelMarks(src, area, s, 0, hud); } finally { PanelContrast = c; PanelThreshold = t; }
             };
             var o = MergePanel(bright, white, colour, more);
             // (2026-12-12) The cryopod's health bar under its red number (a defense): its share full, as a 'bar'.
             foreach (var m in o)
             {
                 if (m.Kind != "number" || m.Hue != "red" || m.X >= 300 || m.Value < 100) continue;
-                double f = CryoBarFill(src, m.Y); if (f >= 0) o.Add(new PanelMark { Kind = "bar", Share = Math.Round(f, 3), X = 89, Y = m.Y, Hue = "red" }); break;
+                double f = CryoBarFill(src, m.Y, hud); if (f >= 0) o.Add(new PanelMark { Kind = "bar", Share = Math.Round(f, 3), X = 89, Y = m.Y, Hue = "red" }); break;
             }
             return o.OrderBy(m => m.Y).ThenBy(m => m.X).ToList();
         }
-        static List<PanelMark> PanelMarks(Bitmap src, Rectangle area, double s, int luma)
+        static List<PanelMark> PanelMarks(Bitmap src, Rectangle area, double s, int luma, HudPlace hud)
         {
             PanelLuma = luma; var lines = PanelShapes(src, area); ReadPanelText(lines); var o = new List<PanelMark>();
-            foreach (var t in PanelTokens(lines)) o.Add(new PanelMark { Kind = t.Kind, Value = t.Value, Of = t.Of, X = (int)Math.Round(t.X0 / s), Y = (int)Math.Round(t.Y / s), After = t.AfterLetters, Lead = t.Lead, Hue = t.Hue == 'r' ? "red" : t.Hue == 'c' ? "cyan" : t.Hue == 'v' ? "violet" : "" });
+            foreach (var t in PanelTokens(lines)) o.Add(new PanelMark { Kind = t.Kind, Value = t.Value, Of = t.Of, X = (int)Math.Round(hud.Back(t.X0 / s)), Y = (int)Math.Round(t.Y / s), After = t.AfterLetters, Lead = t.Lead, Hue = t.Hue == 'r' ? "red" : t.Hue == 'c' ? "cyan" : t.Hue == 'v' ? "violet" : "" });
             return o;
         }
         static int Digits(PanelMark m) { return m.Value.ToString(System.Globalization.CultureInfo.InvariantCulture).Length; }
@@ -3668,123 +3691,6 @@ int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
             return list;
         }
     }
-    // (2026-12-13, the owner's ask: Heimdall listens for a Fornax vault Joker's chime, then looks for it and shows its
-    // code) What the PC plays, heard as Windows shares it with any recorder (WASAPI loopback of the default output):
-    // the game's own sound is never touched, and nothing is kept, only when the chime was last heard. The chime is a
-    // bell chord, G C E G (1578, 2106, 2652, 3156 Hz), in several variations behind the music; the owner's recordings
-    // put it 18-36 dB above the sound beside it within a few metres, and away from a Joker never 3 notes over 15 dB.
-    // Measured against the sound around it, so a quiet game hears it as well as a loud one.
-    public static class Chime
-    {
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
-        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDeviceEnumerator { int EnumAudioEndpoints(int a, int b, out IntPtr c); int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev); }
-        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDevice { int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
-        [Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IAudioClient { int Initialize(int share, int flags, long dur, long per, IntPtr fmt, IntPtr guid); int GetBufferSize(out uint n); int GetStreamLatency(out long l); int GetCurrentPadding(out uint p); int IsFormatSupported(int s, IntPtr f, out IntPtr c); int GetMixFormat(out IntPtr f); int GetDevicePeriod(out long a, out long b); int Start(); int Stop(); int Reset(); int SetEventHandle(IntPtr h); int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
-        [Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IAudioCaptureClient { int GetBuffer(out IntPtr d, out uint n, out uint flags, out ulong pos, out ulong qpc); int ReleaseBuffer(uint n); int GetNextPacketSize(out uint n); }
-
-        public static readonly double[] Notes = { 1578, 2106, 2652, 3156 };
-        static readonly double[] Beside = { 1400, 1850, 2380, 2900, 3400 };
-        public static double NoteDb = 8, ChordDb = 15;   // each note over the sound beside it, and the chord's mean
-        static volatile bool run;
-        static System.Threading.Thread thread;
-        static readonly object gate = new object();
-        static readonly List<long> hits = new List<long>();
-        public static string Error = "";
-        public static double LastDb;
-        public static bool Running { get { return run; } }
-
-        public static void Start()
-        {
-            if (run) return;
-            run = true; Error = "";
-            thread = new System.Threading.Thread(Loop) { IsBackground = true, Name = "Pantheon chime" };
-            thread.SetApartmentState(System.Threading.ApartmentState.MTA);
-            thread.Start();
-        }
-        public static void Stop() { run = false; }
-        // How many chimes were heard in the last ms milliseconds.
-        public static int HitsWithin(long ms)
-        {
-            long now = Environment.TickCount;
-            lock (gate) { hits.RemoveAll(t => now - t > 60000); return hits.Count(t => now - t <= ms); }
-        }
-
-        static double Power(float[] m, int start, int n, double f, int rate)
-        {
-            double w = 2 * Math.Cos(2 * Math.PI * f / rate), s1 = 0, s2 = 0;
-            for (int i = 0; i < n; i++) { double x = m[start + i] * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / n)); double s = x + w * s1 - s2; s2 = s1; s1 = s; }
-            return s1 * s1 + s2 * s2 - w * s1 * s2;
-        }
-
-        // One stretch of sound (mono, 0.1 s at least): whether the chord rings in it.
-        public static bool Rings(float[] m, int start, int n, int rate, out double db)
-        {
-            double bg = 1e-14; foreach (double f in Beside) bg += Power(m, start, n, f, rate) / Beside.Length;
-            int on = 0; double sum = 0;
-            foreach (double f in Notes) { double d = 10 * Math.Log10(Power(m, start, n, f, rate) / bg + 1e-12); sum += d; if (d >= NoteDb) on++; }
-            db = sum / Notes.Length;
-            return on >= 3 && db >= ChordDb;
-        }
-
-        static void Loop()
-        {
-            while (run)
-            {
-                try { Listen(); }
-                catch (Exception e) { Error = e.Message; }
-                for (int i = 0; i < 50 && run; i++) System.Threading.Thread.Sleep(100);   // the output changed or failed: again in 5 s
-            }
-        }
-
-        static void Listen()
-        {
-            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo(); IMMDevice dev;
-            Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(0, 1, out dev));
-            Guid iac = typeof(IAudioClient).GUID; object o; Marshal.ThrowExceptionForHR(dev.Activate(ref iac, 23, IntPtr.Zero, out o)); var ac = (IAudioClient)o;
-            IntPtr fmt; Marshal.ThrowExceptionForHR(ac.GetMixFormat(out fmt));
-            int ch = Marshal.ReadInt16(fmt, 2), rate = Marshal.ReadInt32(fmt, 4), block = Marshal.ReadInt16(fmt, 12), bits = Marshal.ReadInt16(fmt, 14);
-            Marshal.ThrowExceptionForHR(ac.Initialize(0, 0x20000, 2000000, 0, fmt, IntPtr.Zero));   // shared, loopback, 0.2 s
-            Guid icc = typeof(IAudioCaptureClient).GUID; Marshal.ThrowExceptionForHR(ac.GetService(ref icc, out o)); var cc = (IAudioCaptureClient)o;
-            int win = rate / 10, hop = rate / 20;   // 0.1 s looked at every 0.05 s
-            var buf = new float[win * 4]; int have = 0; long lastHit = 0;
-            ac.Start();
-            try
-            {
-                while (run)
-                {
-                    System.Threading.Thread.Sleep(20);
-                    uint pk; cc.GetNextPacketSize(out pk);
-                    while (pk > 0)
-                    {
-                        IntPtr d; uint n, fl; ulong a, b; Marshal.ThrowExceptionForHR(cc.GetBuffer(out d, out n, out fl, out a, out b));
-                        var raw = new byte[n * block]; if ((fl & 2) == 0) Marshal.Copy(d, raw, 0, raw.Length);
-                        cc.ReleaseBuffer(n);
-                        for (int i = 0; i < n; i++)
-                        {
-                            double v = 0;
-                            for (int c = 0; c < ch; c++) { int p = i * block + c * (bits / 8); v += bits == 32 ? BitConverter.ToSingle(raw, p) : bits == 16 ? BitConverter.ToInt16(raw, p) / 32768.0 : 0; }
-                            if (have == buf.Length) { Array.Copy(buf, hop, buf, 0, buf.Length - hop); have -= hop; }
-                            buf[have++] = (float)(v / ch);
-                        }
-                        cc.GetNextPacketSize(out pk);
-                    }
-                    while (have >= win)
-                    {
-                        double db; bool r = Rings(buf, 0, win, rate, out db); LastDb = db;
-                        long now = Environment.TickCount;
-                        if (r && now - lastHit > 400) { lastHit = now; lock (gate) hits.Add(now); }
-                        Array.Copy(buf, hop, buf, 0, have - hop); have -= hop;
-                    }
-                }
-            }
-            finally { ac.Stop(); Marshal.FreeCoTaskMem(fmt); }
-        }
-    }
-
     // (2026-12-13, the owner: "It needs to be sure to just snap a proper picture of the code interface.") A vault
     // Joker's code: three reels side by side, the code symbol on each in a light-cyan frame (pink, blue or white inside)
     // on the reel's dark housing. Looked for only once its chime is heard. Found: a framed panel with a symbol, and a
@@ -3794,20 +3700,35 @@ int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
     public static class Joker
     {
         public static double MinScore = 8.0;
-        public static Rectangle Find(Bitmap b, out double score)
+        // (2026-12-27, the helper's memory) The grid's arrays are kept from look to look, and the picture is read a row at a time.
+        // A look a second made about 280 MB before, most of it by a list of four numbers for each of the millions of places
+        // tried, the rest a copy of the whole picture: large ones like that stay until .NET's rare full collection.
+        static readonly object gate = new object();
+        static int[] keptF = new int[0], keptS = new int[0]; static byte[] keptFc = new byte[0], keptSc = new byte[0], keptRow = new byte[0];
+        static readonly int[] Sides = { -1, 1 };
+        public static Rectangle Find(Bitmap b, out double score) { lock (gate) return FindIn(b, out score); }
+        static Rectangle FindIn(Bitmap b, out double score)
         {
             score = 0;
             int K = Math.Max(2, b.Width / 400);
             int W = b.Width / K, H = b.Height / K;
-            var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb); int st = d.Stride; var px = new byte[st * b.Height]; Marshal.Copy(d.Scan0, px, 0, px.Length); b.UnlockBits(d);
-            var F = new int[(W + 1) * (H + 1)]; var S = new int[(W + 1) * (H + 1)];
-            var fc = new byte[W * H]; var sc = new byte[W * H];
-            for (int y = 0; y < H * K; y++) for (int x = 0; x < W * K; x++) {
-                int p = y * st + x * 3; int bl = px[p], g = px[p + 1], r = px[p + 2];
-                int ci = (y / K) * W + x / K;
-                if (g > 165 && bl > 165 && r > 60 && r < g - 35 && Math.Abs(g - bl) < 45) fc[ci] = 1;
-                else if ((r > 150 && bl > 120 && g < r - 35 && g < bl - 15) || (bl > 170 && r < 130 && bl > g + 35) || (r + g + bl > 540 && r > 150)) sc[ci] = 1;
-            }
+            // (F and S keep a first row and column of zeros: nothing below writes there)
+            if (keptFc.Length != W * H || keptF.Length != (W + 1) * (H + 1)) { keptF = new int[(W + 1) * (H + 1)]; keptS = new int[(W + 1) * (H + 1)]; keptFc = new byte[W * H]; keptSc = new byte[W * H]; }
+            else { Array.Clear(keptF, 0, keptF.Length); Array.Clear(keptS, 0, keptS.Length); Array.Clear(keptFc, 0, keptFc.Length); Array.Clear(keptSc, 0, keptSc.Length); }
+            if (keptRow.Length != W * K * 3) keptRow = new byte[W * K * 3];
+            int[] F = keptF, S = keptS; byte[] fc = keptFc, sc = keptSc, px = keptRow;
+            var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try {
+                for (int y = 0; y < H * K; y++) {
+                    Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), px, 0, px.Length);
+                    for (int x = 0; x < W * K; x++) {
+                        int p = x * 3; int bl = px[p], g = px[p + 1], r = px[p + 2];
+                        int ci = (y / K) * W + x / K;
+                        if (g > 165 && bl > 165 && r > 60 && r < g - 35 && Math.Abs(g - bl) < 45) fc[ci] = 1;
+                        else if ((r > 150 && bl > 120 && g < r - 35 && g < bl - 15) || (bl > 170 && r < 130 && bl > g + 35) || (r + g + bl > 540 && r > 150)) sc[ci] = 1;
+                    }
+                }
+            } finally { b.UnlockBits(d); }
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int i = (y + 1) * (W + 1) + x + 1; F[i] = fc[y * W + x] + F[i - 1] + F[i - W - 1] - F[i - W - 2]; S[i] = sc[y * W + x] + S[i - 1] + S[i - W - 1] - S[i - W - 2]; }
             Func<int[], int, int, int, int, int> sum = (A, x, y, w, h) => { if (w <= 0 || h <= 0) return 0; x = Math.Max(0, x); y = Math.Max(0, y); int x2 = Math.Min(W, x + w), y2 = Math.Min(H, y + h); if (x2 <= x || y2 <= y) return 0; return A[y2 * (W + 1) + x2] - A[y * (W + 1) + x2] - A[y2 * (W + 1) + x] + A[y * (W + 1) + x]; };
             // An edge line of a frame: the fraction of cells on it (or one cell either side) that are frame line.
@@ -3815,8 +3736,12 @@ int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
                 int bestc = 0; for (int o = -1; o <= 1; o++) { int c = horiz ? sum(F, x, y + o, len, 1) : sum(F, x + o, y, 1, len); if (c > bestc) bestc = c; }
                 return bestc / (double)len; };
             Func<int, int, int, int, double> frameScore = (x, y, w, h) => {
-                double t = edge(x + 1, y, w - 2, true), bo = edge(x + 1, y + h - 1, w - 2, true), l = edge(x, y + 1, h - 2, false), r = edge(x + w - 1, y + 1, h - 2, false);
-                var es = new[] { t, bo, l, r }; Array.Sort(es); if (es[0] < 0.15 || es[1] < 0.3 || (t + bo + l + r) / 4 < 0.35) return 0;
+                // None of the four edges under 0.15, at most one under 0.3; most places are done after the first edge or two.
+                double t = edge(x + 1, y, w - 2, true); if (t < 0.15) return 0;
+                double bo = edge(x + 1, y + h - 1, w - 2, true); if (bo < 0.15) return 0;
+                double l = edge(x, y + 1, h - 2, false); if (l < 0.15) return 0;
+                double r = edge(x + w - 1, y + 1, h - 2, false); if (r < 0.15) return 0;
+                if ((t < 0.3 ? 1 : 0) + (bo < 0.3 ? 1 : 0) + (l < 0.3 ? 1 : 0) + (r < 0.3 ? 1 : 0) > 1 || (t + bo + l + r) / 4 < 0.35) return 0;
                 int iw = w - 4, ih = h - 4; if (iw < 1 || ih < 1) return 0;
                 double inF = sum(F, x + 2, y + 2, iw, ih) / (double)(iw * ih), inS = sum(S, x + 2, y + 2, iw, ih) / (double)(iw * ih);
                 if (inS < 0.10 || inF > 0.45) return 0;
@@ -3828,11 +3753,18 @@ int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
             for (int pw = 4; pw <= W / 12; pw++) {
                 for (int hk = 0; hk < 3; hk++) {
                     int ph = (int)Math.Round(pw * (1.15 + 0.15 * hk));
+                    // (2026-12-27) Most places are told to be none by three counts, before the closer look that would say the same:
+                    // too little of a symbol inside, too much frame inside, or too little frame around (four cells may count twice).
+                    int iw = pw - 4, ih = ph - 4, R = W + 1; if (iw < 1 || ih < 1) continue;
+                    double leastS = 0.10 * iw * ih - 0.001, mostF = 0.45 * iw * ih + 0.001, leastF = 1.4 * (pw - 2) - 4.001;
                     for (int y = ya; y + ph <= yb; y++) for (int x = xa; x + pw <= xb; x++) {
+                        int c0 = (y + 2) * R + x + 2, c1 = c0 + ih * R; if (S[c1 + iw] - S[c0 + iw] - S[c1] + S[c0] < leastS) continue;
+                        int inner = F[c1 + iw] - F[c0 + iw] - F[c1] + F[c0]; if (inner > mostF) continue;
+                        if (x > 0 && y > 0 && x + pw < W && y + ph < H) { int o0 = (y - 1) * R + x - 1, o1 = o0 + (ph + 2) * R; if (F[o1 + pw + 2] - F[o0 + pw + 2] - F[o1] + F[o0] - inner < leastF) continue; }
                         double m = frameScore(x, y, pw, ph); if (m <= 0) continue;
                         // The panels either side: a framed panel with a symbol, at the same height, 1.25-2 widths away.
                         double side = 0;
-                        foreach (int dir in new[] { -1, 1 }) {
+                        foreach (int dir in Sides) {
                             double sb = 0;
                             for (int pitchQ = 0; pitchQ <= 5; pitchQ++) {
                                 int pitch = (int)Math.Round(pw * (1.3 + 0.1 * pitchQ));
@@ -3909,6 +3841,10 @@ int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
         static readonly string[] Percent = { "#%", "##%", "100%" };
         public static readonly NumberField LifeSupport = new NumberField(111, 136, 6, 7, Percent, new[] { 13, 14 });
         public static readonly NumberField LifeSupportLow = new NumberField(111, 176, 6, 7, Percent, new[] { 13, 14 });
+        // (2026-12-27) While the small map is shown in the corner the game draws the panel under it: that much lower.
+        public const int UnderMap = 148;
+        public static readonly NumberField LifeSupportMap = new NumberField(111, 136 + UnderMap, 6, 7, Percent, new[] { 13, 14 });
+        public static readonly NumberField LifeSupportMapLow = new NumberField(111, 176 + UnderMap, 6, 7, Percent, new[] { 13, 14 });
 
         // The taught characters (helper\panel-glyphs.json) as a few mean shapes each: many samples would only be slower.
         public static void Teach(string[] labels, string[] bits, double[] aspect, double[] rise) {
@@ -3960,21 +3896,27 @@ int tint = 0; var inv = System.Globalization.CultureInfo.InvariantCulture;
             fits[h] = r; return r;
         }
 
-        // The number in a picture of the whole window (or of its top left), at any size.
-        public static NumberRead Read(Bitmap src, int windowHeight, NumberField f) {
+        // The number in a picture of the whole window (or of its top left), at any size. hud: how the window's shape places the
+        // panel; the field and the answer's place are those of a 21:9 picture, and the picture is stretched to them.
+        public static NumberRead Read(Bitmap src, int windowHeight, NumberField f) { return Read(src, windowHeight, f, HudPlace.Measured); }
+        public static NumberRead Read(Bitmap src, int windowHeight, NumberField f, HudPlace hud) {
             double s = windowHeight / 1080.0; int W = f.WindowW, H = f.WindowH, X0 = f.WindowX, Y0 = f.WindowY;
             var c = new byte[3][]; for (int k = 0; k < 3; k++) c[k] = new byte[W * H];
-            int l = (int)Math.Floor(X0 * s), t = (int)Math.Floor(Y0 * s), w = (int)Math.Ceiling(W * s) + 1, h = (int)Math.Ceiling(H * s) + 1;
+            double wide = hud.Scale * s; int l = (int)Math.Floor(hud.X(X0) * s), t = (int)Math.Floor(Y0 * s), w = (int)Math.Ceiling(W * wide) + 1, h = (int)Math.Ceiling(H * s) + 1;
             if (l < 0 || t < 0 || l + w > src.Width || t + h > src.Height) return new NumberRead();
             var d = src.LockBits(new Rectangle(l, t, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             byte[] px; int stride = d.Stride;
             try { px = new byte[stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length); } finally { src.UnlockBits(d); }
+            // Each 1080-high pixel is the picture under it, by area (2026-12-27: it was whole pixels, which at 720 rows doubled some
+            // and left others: of 300 made-up numbers 249 right and 11 wrong that way, 230 and 15 before; at 1080 nothing changes).
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-                int ax = (int)Math.Round((X0 + x) * s) - l, bx = Math.Max(ax + 1, (int)Math.Round((X0 + x + 1) * s) - l), ay = (int)Math.Round((Y0 + y) * s) - t, by = Math.Max(ay + 1, (int)Math.Round((Y0 + y + 1) * s) - t);
-                int n = 0, sb = 0, sg = 0, sr = 0;
-                for (int yy = ay; yy < by && yy < h; yy++) for (int xx = ax; xx < bx && xx < w; xx++) { int i = yy * stride + xx * 3; sb += px[i]; sg += px[i + 1]; sr += px[i + 2]; n++; }
-                if (n == 0) continue;
-                int o = y * W + x; c[0][o] = (byte)(sr / n); c[1][o] = (byte)(sg / n); c[2][o] = (byte)(sb / n);
+                double x0 = hud.X(X0 + x) * s - l, x1 = x0 + wide, y0 = (Y0 + y) * s - t, y1 = y0 + s, n = 0, sb = 0, sg = 0, sr = 0;
+                for (int yy = (int)y0; yy < y1 && yy < h; yy++) for (int xx = (int)x0; xx < x1 && xx < w; xx++) {
+                    double k = (Math.Min(xx + 1, x1) - Math.Max(xx, x0)) * (Math.Min(yy + 1, y1) - Math.Max(yy, y0)); if (k <= 1e-6) continue;
+                    int i = yy * stride + xx * 3; sb += k * px[i]; sg += k * px[i + 1]; sr += k * px[i + 2]; n += k;
+                }
+                if (n <= 0) continue;
+                int o = y * W + x; c[0][o] = (byte)Math.Round(sr / n); c[1][o] = (byte)Math.Round(sg / n); c[2][o] = (byte)Math.Round(sb / n);
             }
             return Read(c[0], c[1], c[2], f);
         }

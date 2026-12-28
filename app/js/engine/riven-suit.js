@@ -15,9 +15,10 @@
 //   - A stat that adds no damage (Zoom, Range, Punch Through ...) counts nothing in the mark, and is named, because it can
 //     be wanted for other reasons. So are damage against one faction and weak point stats: they depend on what you shoot.
 // Compared on 2026-12-27 with a list of good rolls that players keep (28 weapons; only read, nothing of it is here): the rolls
-// it recommends beat 93 of 100 random ones on average. Where the two differ: melee builds for heavy attacks (Initial Combo)
-// or Melee Influence (Electricity), and Range, which this can't see; and a Puncture curse, which players call harmless and
-// which costs real damage here on weapons that proc it often (each stack adds critical chance).
+// it recommends beat 93 of 100 random ones on average. A melee weapon has more than one use, so the page judges it three ways
+// (riven-suit-page.js); before, its rolls for heavy attacks and its Range counted for nothing. Where the two still differ: a
+// Puncture curse, which players call harmless and which costs real damage here on weapons that proc it often (each stack on
+// the enemy adds 5% critical chance, up to 25%: WARFRAME Wiki, Puncture Damage, read 2026-12-27).
 'use strict';
 
 (function (global) {
@@ -119,6 +120,40 @@
     return Object.entries(rate).reduce((s, [t, n]) => s + (rules[t] ? 1 - Math.exp(-n * rules[t].duration * Math.max(0, time)) : 0), 0);
   }
 
+  // Heavy attacks (2026-12-27): how often one comes, and at which combo. The player is taken to strike at the combo that
+  // gives the most damage a second: soon, on what Initial Combo and efficiency give back, or later, after normal attacks
+  // that build it up. WARFRAME Wiki, Melee Combo (read 2026-12-27): the multiplier goes up by one every 20 hits, to x12 at
+  // 220; a heavy attack spends the combo but for its efficiency's share; Initial Combo is the least the counter falls to
+  // when idle, is spent by a heavy attack too, and comes back at 40 a second. res: a computeWeapon result with heavy.
+  // Returns the best one or two (the second only when about as good, for the fight to decide): [{ combo (the multiplier),
+  // every (seconds from one heavy to the next), swing (the share of them spent on normal attacks) }]. AFTER is a guess: the game's data has no time for a heavy attack's movement after its hit. Not counted:
+  // Tennokai, and more enemies than one.
+  const REGROW = 40, FULL = 220, AFTER = 0.5;
+  function heavyCycles(res) {
+    const h = res.heavy, own = (h.windUp > 0 ? h.windUp : 1) + AFTER, first = Math.max(0, Math.min(FULL, h.initialCombo || 0));
+    const m = res.meleeExtra || {}, hits = (res.fireRate || 0) * (res.multishot || 1) * (res.strikeFactor || 1), perSecond = hits * (m.comboPerHit || 1);
+    // (which combo is best is told by the damage before armour and statuses: a heavy's hit grows with the combo)
+    const step = h.perHit / h.combo * h.avgCrit, normal = (res.perShot || 0) * (res.avgCrit || 1) * hits;
+    const all = [];
+    for (let count = 0; count <= FULL; count += 20) {
+      const kept = Math.floor(count * (h.efficiency || 0)), grown = Math.max(0, Math.min(first, count) - kept) / REGROW, more = count - Math.max(kept, first);
+      if (more > 0 && !(perSecond > 0)) break;
+      const swing = Math.max(0, grown - own) + (more > 0 ? more / perSecond : 0), every = own + swing, combo = 1 + count / 20, worth = (combo * step + swing * normal) / every;
+      all.push({ combo, every, swing: swing / every, worth });
+    }
+    all.sort((x, y) => y.worth - x.worth);
+    return all.slice(0, 2).filter(c => c.worth >= 0.85 * all[0].worth);
+  }
+  // The heavies and the swings between them as two attacks for PantheonStatus.simulate, both at the weapon's own rate (it
+  // takes one rate for all) with their share of hits. A heavy's statuses are taken to grow with the heavy as its hit does:
+  // the wiki's pages don't say, players' heavy builds rest on it.
+  function heavyParts(res, cycle) {
+    const h = res.heavy, k = res.perShot > 0 ? h.perHit / res.perShot : 0, rate = res.fireRate || 1, scaled = {};
+    for (const [t, v] of Object.entries(res.perType || {})) scaled[t] = v * k;
+    return [Object.assign({}, res, { perType: scaled, perShot: h.perHit, baseTotal: (res.baseTotal || 0) * k, critChance: h.critChance, avgCrit: h.avgCrit, multishot: 1 / cycle.every / rate, strikeFactor: 1 }),
+      Object.assign({}, res, { multishot: (res.multishot || 1) * cycle.swing })];
+  }
+
   // A build made better by changing one mod at a time, as long as that helps (two rounds at most). Mods are chosen one
   // after another in standard, and an early choice can be the wrong one once the rest is there.
   // (Only the 24 mods that add most to the finished build are tried, which takes a quarter of the time.)
@@ -148,7 +183,7 @@
 
   // The plain builds round each choice of elements: [build], the best first; those far behind it are left out.
   // o as for standard, with elementOf(slot) -> the one element a mod gives ('' for none or several) and
-  // givesElement(slot) -> whether it gives any.
+  // givesElement(slot) -> whether it gives any; rounds: other elements to build round than ROUND's and PLAIN's.
   function* builds(o) {
     const lead = {}, out = [];
     for (const c of o.mods) {
@@ -159,7 +194,7 @@
       if (!lead[e] || v > lead[e].v) lead[e] = { v, c };
     }
     const gives = o.givesElement || (c => !!o.elementOf(c)), without = o.mods.filter(c => !gives(c));
-    for (const round of ROUND.concat(PLAIN)) {
+    for (const round of o.rounds || ROUND.concat(PLAIN)) {
       if (round.some(e => !lead[e])) continue;
       const b = yield* standard(Object.assign({}, o, { start: round.map(e => lead[e].c) }, PLAIN.indexOf(round) >= 0 ? { mods: without } : null));
       out.push({ b, v: o.score(b), plain: PLAIN.indexOf(round) >= 0 });
@@ -193,7 +228,7 @@
   // The mark in words.
   function word(mark) { return mark == null ? '' : mark >= 80 ? 'very well' : mark >= 55 ? 'well' : mark >= 30 ? 'partly' : 'poorly'; }
 
-  const api = { best, judge, spliced, standard, improve, kindsUp, builds, word, apart, ROUND };
+  const api = { best, judge, spliced, standard, improve, kindsUp, heavyCycles, heavyParts, builds, word, apart, ROUND };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonRivenSuit = api;
 })(typeof window !== 'undefined' ? window : globalThis);

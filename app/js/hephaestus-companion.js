@@ -13,7 +13,10 @@
 // The saved companion, Archwing and Necramech builds from the helper (/api/gearbuilds: gear-builds.json in the config
 // folder), newest first; null = not asked yet. Both benches share the list, each showing its own kind.
 let gearBuilds = null;
-async function loadGearBuilds() { try { gearBuilds = (await api('/api/gearbuilds')).builds || []; } catch (e) { gearBuilds = []; } }
+async function loadGearBuilds() {
+  try { gearBuilds = (await api('/api/gearbuilds')).builds || []; readDone('gearBuilds', true); }
+  catch (e) { gearBuilds = gearBuilds || []; readDone('gearBuilds', false, async () => { await loadGearBuilds(); if (!readFailed('gearBuilds')) readShow('hephaestus'); }); }
+}
 
 // (2026-12-19, walkthrough B6) Your own copy of a bench item: the account's arsenal entry of one of the bench's sources
 // (sources: a RegExp) that the bench knows by id (benchId: a MOA or Hound by its head part), and its first config
@@ -77,7 +80,7 @@ function gearBench(def) {
     const c = now();
     if (!c) return;
     if (!state.name.trim()) { state.saveMsg = 'Give the build a name.'; redraw(); return; }
-    const id = asNew || !state.buildId ? newBuildId() : state.buildId;
+    const id = asNew || !state.buildId ? newBuildId() : state.buildId, wasId = state.buildId;
     const w = weaponOf(c);
     try {
       const data = await postJson('/api/gearbuilds/save', { id, name: state.name.trim(), kind: def.id, item: c.uniqueName, mods: state.mods.map(s => (s ? { id: s.id, rank: s.rank } : null)),
@@ -85,7 +88,9 @@ function gearBench(def) {
         frame: { health: Math.round(state.frame.health) || 0, shields: Math.round(state.frame.shields) || 0, armor: Math.round(state.frame.armor) || 0 }, parts: { core: state.core || '', gyro: state.gyro || '' },
         // (2026-12-19) Its slot polarities (Forma), one a slot, '' for none set.
         polarities: C().heldPolarities(state.pols, C().slotsOf(c)) });
-      state.buildId = id; state.saveMsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + '.';
+      // (Another build opened while this one was being saved keeps its own id: saving it must not write over this one.)
+      if (state.buildId === wasId && state.id === c.uniqueName && state.name) state.buildId = id;
+      state.saveMsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + '.';
       await loadGearBuilds();
     } catch (e) { state.saveMsg = 'Not saved (' + ((e && e.message) || e) + '). Check the name and try again.'; }
     redraw();
@@ -160,13 +165,16 @@ function gearBench(def) {
     const w = weaponOf(c);
     if (!w || isBeast(c)) return;
     if (!String(state.wname || '').trim()) { state.wmsg = 'Give the weapon build a name.'; redraw(); return; }
-    const id = asNew || !state.wbuildId ? newBuildId() : state.wbuildId;
+    const id = asNew || !state.wbuildId ? newBuildId() : state.wbuildId, wasId = state.wbuildId;
     try {
       // (2026-12-19) Saved again under the same id: the fields this bench does not edit (notes, riven, polarities,
       // valence, Exilus, arcane...) stay as they were (PantheonCompanion.keepWeaponBuild).
+      // (2026-12-27) The list may have been let go meanwhile (the planner does, after a save): read again first.
+      if (id === state.wbuildId && typeof forgeBuilds !== 'undefined' && !forgeBuilds) { await loadForgeBuilds(); if (!forgeBuilds) throw new Error('your saved builds could not be read'); }
       const old = id === state.wbuildId && typeof forgeBuilds !== 'undefined' ? (forgeBuilds || []).find(b => b && b.id === id) || null : null;
       const data = await postJson('/api/builds/save', C().keepWeaponBuild(old, weaponBuildSaved(w, id, String(state.wname).trim())));
-      state.wbuildId = id; state.wmsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + ' as a weapon build: it is on the Saved builds tab and can be shared there.';
+      if (state.wbuildId === wasId && state.weaponId === w.uniqueName && state.wname) state.wbuildId = id;
+      state.wmsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + ' as a weapon build: it is on the Saved builds tab and can be shared there.';
       if (typeof loadForgeBuilds === 'function') await loadForgeBuilds();
     } catch (e) { state.wmsg = 'Not saved (' + ((e && e.message) || e) + '). Check the name and try again.'; }
     redraw();
@@ -619,6 +627,7 @@ function gearSavedSection(onOpen) {
     }
     box.replaceChildren(el('h2', {}, 'Companion and vehicle builds (' + rows.length + ')'), rows.length
       ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Build'), el('th', {}, 'For'), el('th', {}, 'Kind'), el('th', {}, 'Mods'), el('th', {}, 'Saved')), ...rows))
+      : readFailed('gearBuilds') ? el('p', { class: 'dim', role: 'status' }, 'Your saved companion and vehicle builds ' + READ_FAILED_WORDS)
       : el('p', { class: 'dim' }, 'No saved companion or vehicle builds yet. Save one on the Companion tab or the Archwing and Necramech tab.'));
   };
   if (gearBuilds === null) { gearBuilds = []; loadGearBuilds().then(draw); }

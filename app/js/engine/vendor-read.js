@@ -54,7 +54,9 @@
   function panelLike(text, word) { return S ? S.likeness(text, word) : (squeeze(text) === squeeze(word) ? 1 : 0); }
 
   // A number as OCR gave it: "38,706", "38.706", "38 706", with O for 0, l or I for 1, S for 5, B for 8.
-  // Returns { n, mended } or null. A separator must be followed by three digits (thousands), else it is no number.
+  // Returns { n, mended, bare } or null. A separator must be followed by three digits (thousands), else it is no number.
+  // bare: four digits or more with no separator. The game always writes one, so OCR lost it or took it for a digit
+  // (2026-12-27, a real panel's 5,000 read "51000"): never sure (NO_COMMA), whichever number it is.
   function number(text) {
     let t = String(text || '').trim();
     if (!t) return null;
@@ -63,8 +65,10 @@
     t = mendedText;
     if (!/^\d{1,3}(?:[ ,.]\d{3})*$|^\d+$/.test(t)) return null;
     const n = Number(t.replace(/[ ,.]/g, ''));
-    return isFinite(n) && n > 0 && n < 1e10 ? { n: n, mended: mended } : null;
+    return isFinite(n) && n > 0 && n < 1e10 ? { n: n, mended: mended, bare: /^\d{4,}$/.test(t) } : null;
   }
+
+  const NO_COMMA = 'the number was read without its comma';
 
   // One cost row: "<owned>/<cost> <currency>" (or "<cost> <currency>" when OCR lost the owned part).
   // Returns { amount, currency, conf, uncertain, why: [] } or null when the row is no cost row. The owned count is read
@@ -75,7 +79,9 @@
   function costRow(text, currencies) {
     const t = String(text || '').replace(/^purchase\s*for\s*:?\s*/i, '').trim()
       // (2026-12-23, his shard panel) The currency's icon before "owned/cost", read as a sign or a letter or two: left out.
-      .replace(/^(?:[^0-9A-Za-z]{1,4}|[A-Za-z]{1,2}[^0-9A-Za-z\s]?\s+)(?=[0-9OoIl|SB][0-9OoIl|SB ,.]*\s*\/)/, '').trim();
+      .replace(/^(?:[^0-9A-Za-z]{1,4}|[A-Za-z]{1,2}[^0-9A-Za-z\s]?\s+)(?=[0-9OoIl|SB][0-9OoIl|SB ,.]*\s*\/)/, '')
+      // (2026-12-27, a real panel) A sign after the currency's name ("Hive-Drowned Core _"), the scene behind read as text: left out.
+      .replace(/([A-Za-z\u00c0-\u024f])[^0-9A-Za-z\u00c0-\u024f]{1,4}$/, '$1').trim();
     let m = COST_SPLIT.exec(t), split = true;
     if (!m) { m = COST_ALONE.exec(t); split = false; }
     if (!m) return null;
@@ -97,6 +103,7 @@
     if (noSlash) why.push('the slash was not read: the owned count and the cost may be mixed up');
     else if (!split) why.push('the owned count and the cost were not told apart');
     if (num.mended) why.push('a digit was mended');
+    if (num.bare) why.push(NO_COMMA);
     const hit = S ? S.closest(name, currencies, CURRENCY_MIN) : null;
     if (!hit) why.push('currency not recognised');
     else if (hit.conf < SURE) why.push('currency read loosely');
@@ -173,7 +180,10 @@
   }
   // (2026-12-26) A syndicate's standing beside its rank, "<have>/<most>", above the header. OCR joins the rank's digit to
   // it, reads the slash as an n and leaves a letter or a sign after it. The most has thousands.
-  const BOX = /^\s*(?:\d{1,2}\s+)?(?:[0-9][0-9OoIl ,.]*\s*[\/n]|\/)\s*[0-9OoIl][0-9OoIl ,.]*[,.]\s?[0-9OoIl]{3}\W{0,3}[a-z]?\W{0,3}$|^\s*[0-9][0-9 ,.]*\s*\/\s*[0-9][0-9 ,.]*\s*$/;
+  // (2026-12-27, a real panel) Standing's icon read as a letter set apart ("B 30,000", "g 12,345/30,000"), on every look:
+  // left out before a number written with its commas. In BOX the syndicate's rank may stand before it ("5 g 12,345/30,000"). Not a letter that may be a lost first digit (O, I, l, S).
+  const ICON_LETTER = /^\s*[^\s0-9oil|s]\s+(?=[1-9]\d{0,2}(?:,\d{3})+\s*$)/i;
+  const BOX = /^\s*(?:\d{1,2}\s+)?(?:[A-HJKMNP-RT-Za-hjkmnp-rt-z]\s+)?(?:[0-9][0-9OoIl ,.]*\s*[\/n]|\/)\s*[0-9OoIl][0-9OoIl ,.]*[,.]\s?[0-9OoIl]{3}\W{0,3}[a-z]?\W{0,3}$|^\s*[0-9][0-9 ,.]*\s*\/\s*[0-9][0-9 ,.]*\s*$/;
   // (2026-12-26) What the picture showed before a number of a one-line price (Get-PantheonVendorPriceIcons in
   // Pantheon.VendorPrices.psm1, FindPriceIcon in PantheonVendor.cs), put on its cost: the icon names the currency, and the
   // space from it to the number tells whether a digit was lost there. On 14 real panels that space was 0.14 to 0.15 of the
@@ -209,10 +219,14 @@
   // standing box ("have/need" above the header) is there, else its currency is not read (null), never guessed.
   // ready(ctx): the names made ready once for many readings (the helper keeps the answer; 2026-12-25), and parse() does it
   // by itself for a plain ctx. logItem and panel are carried over.
+  // (2026-12-27) Packs and boxes the game data has no name for, by the title their panel shows (the same names as in
+  // app/data/labels.json). Seen on kept panels: price and currency were read, and only the unknown name left them unsure
+  // until the log's line came, 2 to 12 seconds later. Added here, not in prepare: a list of names already kept lacks them.
+  const PACKS = ['Forma Bundle', 'Omni Forma Bundle', 'Void Surplus', 'Vosfor Pack', 'Relic Pack'];
   function ready(ctx) {
     ctx = ctx || {};
     const make = S && S.index ? S.index : function (l) { return l; };
-    return { prepared: true, itemIndex: make((ctx.items || []).filter(Boolean)), currencyIndex: make(CURRENCIES.concat(CREDIT_NAMES).concat((ctx.currencies || []).filter(Boolean))), logItem: ctx.logItem, panel: ctx.panel };
+    return { prepared: true, itemIndex: make((ctx.items || []).length ? ctx.items.concat(PACKS).filter(Boolean) : []), currencyIndex: make(CURRENCIES.concat(CREDIT_NAMES).concat((ctx.currencies || []).filter(Boolean))), logItem: ctx.logItem, panel: ctx.panel };
   }
   function parse(lines, ctx) {
     ctx = ctx || {};
@@ -261,7 +275,7 @@
     // cost to the buttons about 3.5 [S] his left panels, 2026-12-23).
     // out.gaps: where such a row should stand, for a closer look there (2026-12-25; at a vendor the Chips row of two
     // panels in five was left out by every look).
-    const used = {}, costAt = [], badAt = [], gapAt = function (y) { if (!out.gaps.some(function (g) { return Math.abs(g.y - y) < g.h; })) out.gaps.push({ x: rs[lead].x, y: y, h: rs[lead].h }); };
+    const used = {}, costAt = [], badAt = [], gapAt = function (y) { if (!out.gaps.some(function (g) { return Math.abs(g.y - y) < g.h; })) out.gaps.push({ x: rs[lead].x, y: y, h: rs[lead].h, top: rs[lead].y + rs[lead].h }); };   // (top: the lead line's lower edge, for a row close below it)
     out.gaps = [];
     let incomplete = false;
     if (lead >= 0) {
@@ -272,7 +286,7 @@
         // two looks must read it alike (twice, merge) before it is sure.
         const standing = standingBox && line.length === 1;
         line.forEach(function (n) {
-          const why = standing ? ['read once so far'] : ['the currency is shown as an icon']; if (n.mended) why.push('a digit was mended'); if (n.spaced) why.push('the number was read with a space in it');
+          const why = standing ? ['read once so far'] : ['the currency is shown as an icon']; if (n.mended) why.push('a digit was mended'); if (n.bare) why.push(NO_COMMA); if (n.spaced) why.push('the number was read with a space in it');
           out.costs.push({ amount: n.n, currency: standing ? 'Standing' : null, conf: standing ? 1 : 0, uncertain: true, twice: standing && why.length === 1, why: why, icon: true, until: n.until, y: rs[lead].y });
         });
         const icons = rs[lead].icons;
@@ -283,13 +297,14 @@
         // The lead line's own words up to "for:" are no cost: what follows them may be one ("for: <icon> 5,000").
         const own = i === lead ? rs[i].text.replace(/^.*?\bf[o0]r\s*:\s*/i, '') : rs[i].text;
         if (i === lead && own === rs[i].text && !/^purchase/i.test(own)) continue;
-        const c = costRow(own, currencies);
+        const plain = own.replace(ICON_LETTER, ''), c = costRow(own, currencies);
         if (c) { c.y = rs[i].y; out.costs.push(c); used[i] = true; costAt.push(i); continue; }
-        const bare = BARE.exec(own), num = bare ? number(bare[1].trim()) : null;
+        const bare = BARE.exec(plain), num = bare ? number(bare[1].trim()) : null;
         if (num) {
-          const why = []; if (num.mended) why.push('a digit was mended');
+          const why = []; if (num.mended) why.push('a digit was mended'); if (num.bare) why.push(NO_COMMA);
           if (!standingBox) why.push('currency not read');
-          out.costs.push({ amount: num.n, currency: standingBox ? 'Standing' : null, conf: standingBox ? 1 : 0, uncertain: why.length > 0, why: why, icon: true, y: rs[i].y });
+          const once = /[A-Za-z]/.test(own) && plain !== own; if (once) why.unshift('read once so far');   // (two looks must read it alike)
+          out.costs.push({ amount: num.n, currency: standingBox ? 'Standing' : null, conf: standingBox ? 1 : 0, uncertain: why.length > 0, twice: once && why.length === 1, why: why, icon: true, y: rs[i].y });
           used[i] = true; costAt.push(i); continue;
         }
         const alone = i > lead && S ? S.closest(rs[i].text.replace(/^[^A-Za-z]+/, ''), currencies, CURRENCY_MIN) : null;
@@ -302,6 +317,14 @@
         if (out.costs.length || out.missing.length) break;
       }
       if (buttons < 0 && (out.costs.length || out.missing.length)) { incomplete = true; out.flags.push('the buttons were not read: the costs may be incomplete'); }
+      // (2026-12-27, a real panel: "<icon> 30,000" at Bird 3, sharp on the screen and left without a price by all four looks) No row
+      // gave a cost: the place of the only one is told by the space between the lead line and the buttons, as panels differ in
+      // it (1.25 heights below the lead line of 3.3 there, 1.9 of 5.4 on others). More than 6.2 has room for two rows.
+      if (!costAt.length && !out.oneLine && !badAt.length && !out.missing.length && buttons >= 0 && ctx.panel === 'left') {
+        const room = (rs[buttons].y - rs[lead].y) / rs[lead].h;
+        if (room > 6.2) { gapAt(rs[lead].y + 1.9 * rs[lead].h); gapAt(rs[lead].y + 3.6 * rs[lead].h); }
+        else if (room >= 2.6) gapAt(rs[lead].y + 0.37 * room * rs[lead].h);
+      }
       if (costAt.length && ctx.panel === 'left') {   // the spacing is the left panel's; the centre one's is not known
         const unit = rs[lead].h, tops = [rs[lead].y].concat(costAt.filter(function (i) { return i !== lead; }).map(function (i) { return rs[i].y; }));
         let gap = false;

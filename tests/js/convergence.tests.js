@@ -69,6 +69,18 @@
     const S2 = window.PantheonAccountStorage.create(st);   // a page opened later reads the last account's names
     return movedOnce && st.getItem('pantheon.guidedAnswers:' + KB) === null && st.getItem('pantheon.loadout:' + KB) === null && S2.name('pantheon.loadout') === 'pantheon.loadout:' + KB;
   });
+  T('convergence 2d: with the browser\'s storage full the old values stay, and go to that same account at a later start', () => {
+    const st = fakeStore(), set = st.setItem; let full = true;
+    st.setItem('pantheon.focusPlans', 'plans'); st.setItem('pantheon.operator', 'operator');
+    st.setItem = (k, v) => { if (full && /focusPlans|operator/.test(k)) throw new Error('full'); set(k, v); };
+    const S = window.PantheonAccountStorage.create(st);
+    S.use(KA); full = false; S.use(KB);
+    const stayed = st.getItem('pantheon.focusPlans') === 'plans' && st.getItem('pantheon.operator') === 'operator' && st.getItem('pantheon.focusPlans:' + KB) === null;
+    const S2 = window.PantheonAccountStorage.create(st);
+    S2.use(KB); const notOthers = st.getItem('pantheon.focusPlans:' + KB) === null;
+    S2.use(KA);
+    return stayed && notOthers && st.getItem('pantheon.focusPlans:' + KA) === 'plans' && st.getItem('pantheon.operator:' + KA) === 'operator' && st.getItem('pantheon.focusPlans') === null;
+  });
   T('convergence 2d: the backups of the old names go at the next start that reads the new names (not in the start that moved them)', () => {
     const st = fakeStore(), S = window.PantheonAccountStorage.create(st);
     st.setItem('pantheon.focusPlans', '{"plans":{}}');

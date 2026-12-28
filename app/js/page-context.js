@@ -2,7 +2,7 @@
 // The cards themselves and their rules are in app/js/engine/page-context.js (PantheonPageContext); each page
 // registers its own card in its own file. The button opens Cephalon Metis (app/js/cephalon.js) with the card's
 // context and a starter question in the box; nothing is asked until the player presses Ask. Nothing is sent
-// anywhere but the local AI on this PC. Uses main.js (el, current), cephalon.js (cephalonOn, cephalonPanel,
+// anywhere but the local AI on this PC, when one is set up. Uses main.js (el, current), cephalon.js (cephalonOn, cephalonPanel,
 // cephalonChat, cephalonMount).
 'use strict';
 
@@ -33,7 +33,7 @@ function pageContextFrontChanged() {
 }
 
 // (BH3-036) Called each time the assistant's panel is drawn (cephalonMount, which follows every change of the settings):
-// when the local AI was switched on or off since, the open windows are drawn again, so their "Ask about this" buttons
+// when Metis was switched on or off since, the open windows are drawn again, so their "Ask about this" buttons
 // come or go (the minimised ones when they come forward), and switched off, the card asked about is forgotten.
 function pageContextAiChanged() {
   const on = typeof cephalonOn === 'function' && cephalonOn();
@@ -46,25 +46,25 @@ function pageContextAiChanged() {
 }
 
 // Opens the assistant about one card: the about card goes with the next question, the starter question is put in
-// the box. With the local AI off it says so and opens nothing.
+// the box. With Metis off it says so and opens nothing.
 function pageContextAsk(about, button) {
   const P = typeof PantheonPageContext !== 'undefined' ? PantheonPageContext : null, a = P ? P.cleanAbout(about) : null;
   if (!a) return;
   if (typeof cephalonOn !== 'function' || !cephalonOn()) {
-    if (button) { button.textContent = 'The assistant is off (Settings)'; button.disabled = true; button.setAttribute('aria-description', 'Cephalon Metis, the local AI, is switched off. Switch it on in Settings to ask about this.'); }
+    if (button) { button.textContent = 'The assistant is off (Settings)'; button.disabled = true; button.setAttribute('aria-description', 'Cephalon Metis is switched off. Switch it on in Settings to ask about this.'); }
     return;
   }
   // (BH3-044) A pop-up card the button sits on (Ebisu's ware callout) is closed first, so it does not stay over the panel.
   if (button && button.closest && button.closest('.ware-callout') && typeof ebisuCalloutClose === 'function') ebisuCalloutClose();
   cephalonChat.about = a;
   // (BH3-043) The starter question goes only into an empty box: a half-typed question stays.
-  if (!String(cephalonChat.q || '').trim()) cephalonChat.q = P.starter(a);
+  if (!String(cephalonChat.q || '').trim()) cephalonChat.q = typeof cephalonAiOn === 'function' && !cephalonAiOn() && typeof PantheonMetisBasic !== 'undefined' ? PantheonMetisBasic.starter(a) : P.starter(a);
   cephalonPanel.open = true;
   cephalonMount();
   const input = document.getElementById('cephalonInput');
   if (input) { input.focus(); input.select(); }
 }
-// The button, or null while the local AI is off (a card drawn then simply has none). about: { kind, name, facts }.
+// The button, or null while Metis is off (a card drawn then simply has none). about: { kind, name, facts }.
 function askAboutButton(about, label) {
   if (typeof cephalonOn !== 'function' || !cephalonOn()) return null;
   // (BH3-042) Only a card that can be asked about (its name not empty or private, as cleanAbout says) gets a button.
@@ -82,7 +82,7 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('se
   const theme = typeof THEMES !== 'undefined' && Array.isArray(THEMES) ? THEMES.find(t => t.id === u.theme) : null;
   return { title: 'Settings', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('settings') : '',
     filters: [{ what: 'Theme', value: theme ? theme.name : '' }, { what: 'Layout', value: u.layout === 'desktop' ? 'windows' : 'pages' },
-      { what: 'Local AI', value: u.cephalon === 'on' ? 'on' + (u.cephalonModel ? ' (' + u.cephalonModel + ')' : ', no model picked') : 'off' },
+      { what: 'Cephalon Metis', value: u.metisBasic !== 'off' ? 'answers basic questions without AI' : 'built-in answers off' }, { what: 'Local AI', value: u.cephalon === 'on' ? 'on' + (u.cephalonModel ? ' (' + u.cephalonModel + ')' : ', no model picked') : 'off' },
       { what: 'WARFRAME Wiki reading', value: onOff(u.wikiData !== 'off') }, { what: 'Trade prices', value: onOff(u.marketPrices !== 'off') },
-      { what: 'Warframe updates', value: onOff(u.gameUpdater === 'on') }, { what: 'Pantheon updates by themselves', value: onOff(u.appAutoUpdate === 'on') }] };
+      { what: 'Warframe updates', value: onOff(u.gameUpdater === 'on') }, { what: 'Pantheon updates by themselves', value: onOff(u.appAutoUpdate !== 'off') }] };
 });

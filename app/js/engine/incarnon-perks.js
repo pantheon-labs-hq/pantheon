@@ -516,7 +516,9 @@
     for (const perk of perks || []) {
       const d = perk && perk.derive;
       if (!d) continue;
-      if (d.normalOnly && ctx.inForm) continue;
+      // (A perk of one mode only stays out of the other, as in applyPerks: Mounting Momentum is not the form's.)
+      if ((d.normalOnly || perk.mode === 'normal') && ctx.inForm) continue;
+      if (perk.mode === 'form' && !ctx.inForm) continue;
       if (d.onlyWhen && !(ctx.when && ctx.when[d.onlyWhen])) continue;
       const before = JSON.stringify(sum);
       switch (d.kind) {

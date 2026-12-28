@@ -162,7 +162,7 @@
   function asking(fn) {
     const C = cephalonChat, Pn = cephalonPanel, was = { q: C.q, about: C.about, open: Pn.open };
     let mounted = 0;
-    try { return withGlobals({ cephalonOn: () => true, cephalonMount: () => { mounted++; } }, () => fn(C, Pn, () => mounted)); }
+    try { return withGlobals({ cephalonOn: () => true, cephalonAiOn: () => true, cephalonMount: () => { mounted++; } }, () => fn(C, Pn, () => mounted)); }
     finally { C.q = was.q; C.about = was.about; Pn.open = was.open; }
   }
   T('BH3-043 "Ask about this" keeps a half-typed question; an empty box gets the starter question', () => asking((C, Pn) => {
@@ -205,15 +205,35 @@
     } finally { C.about = was; P.aiChanged(true); desk.on = deskWas.on; desk.wins = deskWas.wins; }
   });
 
-  T('BH3-045 the assistant is told the window that was in front when Ask was pressed, not one raised while it looks things up', async () => {
+  // The tests that ask a question wait for each other: both put their own stand-ins on the page while they run.
+  let asked = Promise.resolve();
+  const inTurn = fn => () => { const run = asked.then(fn); asked = run.then(() => null, () => null); return run; };
+  T('BH3-045 the assistant is told the window that was in front when Ask was pressed, not one raised while it looks things up', inTurn(async () => {
     const C = cephalonChat, Pn = cephalonPanel, was = { q: C.q, busy: C.busy, log: Pn.log.slice() };
     let front = 'test-front-pressed', gotPage = 'none';
     try {
-      return await withGlobals({ cephalonMount: () => {}, cephalonPage: () => ({ name: front }), postJson: async () => ({ id: '' }), userSettings: { cephalonModel: 'made-up' },
+      return await withGlobals({ cephalonMount: () => {}, cephalonAiOn: () => true, cephalonPage: () => ({ name: front }), postJson: async () => ({ id: '' }), userSettings: { cephalonModel: 'made-up' },
         cephalonAsk: async (q, ctx, step, before, about, page) => { gotPage = page ? page.name : null; front = 'test-front-raised'; return { answer: 'ok' }; } },
       async () => { await cephalonSend('What is on screen?'); return gotPage === 'test-front-pressed'; });
     } finally { C.q = was.q; C.busy = was.busy; Pn.log = was.log; }
-  });
+  }));
+
+  T('Metis without AI in the panel: on unless switched off in Settings; a question is answered by the rules and nothing goes to the helper; "Ask about this" puts in a question they can answer; when the AI fails, the built-in answer stands beside the reason', inTurn(async () => {
+    const C = cephalonChat, Pn = cephalonPanel, was = { q: C.q, busy: C.busy, log: Pn.log.slice(), about: C.about, open: Pn.open }, posted = [];
+    const rows = { items: [{ name: 'Made-up Mod', kind: 'Mod', entry: { levelStats: [{ stats: ['+5% Damage'] }] } }], has: {} };
+    const base = { cephalonMount: () => {}, cephalonPage: () => ({ name: 'Home' }), cephalonBasicContext: async () => rows, postJson: async (url) => { posted.push(url); return { id: '' }; } };
+    try {
+      const on = withGlobals({ userSettings: {} }, () => cephalonOn() && !cephalonAiOn()), off = withGlobals({ userSettings: { metisBasic: 'off' } }, () => cephalonOn());
+      const basic = await withGlobals(Object.assign({}, base, { userSettings: {}, cephalonAsk: async () => { throw new Error('the AI was asked'); } }), async () => {
+        C.q = ''; pageContextAsk({ kind: 'item', name: 'Made-up Mod' }, null);
+        const starter = C.q; C.about = null; await cephalonSend('What does Made-up Mod do?');
+        return { starter, e: Pn.log[Pn.log.length - 1], posted: posted.length };
+      });
+      const failed = await withGlobals(Object.assign({}, base, { userSettings: { cephalonModel: 'made-up' }, cephalonAiOn: () => true, cephalonAsk: async () => { throw new Error('not running'); } }), async () => { await cephalonSend('What does Made-up Mod do?'); return Pn.log[Pn.log.length - 1]; });
+      return on === true && off === false && basic.starter === 'What should I know about Made-up Mod?' && /\+5% Damage/.test(basic.e.answer) && !basic.e.problem && basic.posted === 0
+        && !!failed.problem && /\+5% Damage/.test(failed.basic.answer);
+    } finally { C.q = was.q; C.busy = was.busy; C.about = was.about; Pn.log = was.log; Pn.open = was.open; }
+  }));
 
   T('BH3-046 Settings gives the assistant a card: its tab and the switches set', () => withGlobals({ userSettings: { cephalon: 'on', cephalonModel: 'made-up-model', layout: 'desktop', wikiData: 'off', marketPrices: 'on', gameUpdater: 'off', appAutoUpdate: 'on' } }, () => {
     const c = P.read('settings'), words = P.lines(c).join(' ');

@@ -52,7 +52,7 @@
   function relicList(l) {
     const seen = new Set(), out = [];
     for (const x of (Array.isArray(l) ? l : []).slice(0, RELICS_MAX)) {
-      const n = typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, RELIC_LEN) : '';
+      const n = typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, RELIC_LEN) : '';
       if (n && !seen.has(relicKey(n))) { seen.add(relicKey(n)); out.push(n); }
     }
     return out;

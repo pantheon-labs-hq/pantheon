@@ -55,7 +55,8 @@
   function sameName(a, b) { const x = nameKey(a); return !!x && x === nameKey(b); }
 
   // A name as shown: DE's tags in front ("<ARCHWING> Odonata Prime") off, spaces tidied.
-  function tidyName(name) { return str(name).replace(/<[^>]+>\s*/g, '').replace(/\s+/g, ' ').trim(); }
+  // (2026-12-27) A tag inside a name leaves the space: "File-a-Style<RETRO_TM> Binder" read "File-a-StyleBinder".
+  function tidyName(name) { return str(name).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
 
   const VARIANT_END = /\s+(Prime|Umbra|Vandal|Wraith)$/;
   const VARIANT_START = /^(MK1-|(Kuva|Tenet|Coda|Prisma|Dex|Sancti|Synoid|Telos|Vaykor|Secura|Rakta|Carmine|Mara|Ceti)\s+)/;

@@ -53,6 +53,7 @@ function tradeRows() {
   if (typeof account === 'undefined' || !account || typeof catalogueById === 'undefined' || !catalogueById) return null;
   const flags = helpTradeFlags(), of = [account, catalogueById, gameFiles, ganeshaGoals, flags], m = trade.memo;
   if (m && of.every((x, i) => x === m.of[i])) return m.rows;
+  if (ganeshaGoals && !goalsRead()) return null;   // they could not be read; ganesha.js asks again
   if (!ganeshaGoals) { if (!trade.asked) { trade.asked = true; loadGaneshaGoals().then(linkSoonRedraw, () => null).finally(() => { trade.asked = false; }); } return null; }
   const plan = helpGoalsPlan();
   if (!plan) return null;

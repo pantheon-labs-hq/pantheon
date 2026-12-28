@@ -25,7 +25,8 @@
     return { byResult, byId };
   }
 
-  // What the account holds, as one stock: { counts: Map(item id -> count), credits }.
+  // What the account holds, as one stock: { counts: Map(item id -> count), credits, kept: the blueprints that builds do
+  // not use up and that are owned or paid for by a goal already }.
   // account: PantheonAccount.buildAccount's result (resources, blueprints, arsenal), or null for "nothing owned".
   //   index (optional): the recipe index, to turn what the Foundry is building into the things it will make.
   function stockOf(account, index) {
@@ -45,7 +46,7 @@
         if (recipe) { const key = plainId(recipe.resultType); building.set(key, (building.get(key) || 0) + Math.max(1, Number(recipe.num) || 1)); }
       }
     }
-    return { counts, building, credits: account && account.summary ? Number(account.summary.credits) || 0 : 0 };
+    return { counts, building, kept: new Set(), credits: account && account.summary ? Number(account.summary.credits) || 0 : 0 };
   }
 
   // One item of a goal's tree. Takes from the stock what is there, and for the rest follows the item's recipe
@@ -53,12 +54,15 @@
   //   node: { id, need, have, missing, blueprint (this line is a blueprint), recipe: { id, crafts, credits, seconds,
   //           rushPlat, makes } or null, children: [node], seconds (this build after its longest ingredient chain),
   //           ready (nothing under it is missing: it can be built now, credits aside),
-  //           market: { each, credits, text } when nothing makes it but the Market sells it built (ctx.bought) }
-  function expand(id, need, index, stock, ctx, depth, path, isBlueprint) {
+  //           market: { each, credits, text } when nothing makes it but the Market sells it built (ctx.bought),
+  //           price: { each, credits } for a missing blueprint that has to be bought for credits (ctx.blueprintPrice) }
+  // kept: a blueprint that a build does not use up: one is enough for every goal, so it is paid for once.
+  function expand(id, need, index, stock, ctx, depth, path, isBlueprint, kept) {
     id = plainId(id);
     const held = stock.counts.get(id) || 0;
     const have = Math.min(held, need);
     if (have) stock.counts.set(id, held - have);
+    if (have && kept) stock.kept.add(id);
     let rest = need - have;
     // What the Foundry is already building counts as on its way: not held yet, not missing either.
     const coming = stock.building ? Math.min(stock.building.get(id) || 0, rest) : 0;
@@ -103,7 +107,16 @@
     if (!recipe) {
       // Nothing makes it: it has to be found, bought or earned.
       ctx.missing.set(id, (ctx.missing.get(id) || 0) + rest);
-      if (isBlueprint) ctx.blueprints.add(id);
+      if (isBlueprint) {
+        ctx.blueprints.add(id);
+        const price = ctx.blueprintPrice && !stock.kept.has(id) ? ctx.blueprintPrice(id) : null;
+        if (price && price.each > 0) {
+          node.price = { each: price.each, credits: price.each * rest };
+          ctx.credits += node.price.credits;
+          ctx.prices.set(id, (ctx.prices.get(id) || 0) + node.price.credits);
+          if (kept) stock.kept.add(id);
+        }
+      }
       return node;
     }
     const makes = Math.max(1, Number(recipe.num) || 1);
@@ -114,7 +127,7 @@
     ctx.crafts += crafts;
     const next = path.concat([id]);
     // The blueprint: one per build when it is used up, otherwise one for all of them.
-    node.children.push(expand(recipe.uniqueName, recipe.consumeOnUse === false ? 1 : crafts, index, stock, ctx, depth + 1, next, true));
+    node.children.push(expand(recipe.uniqueName, recipe.consumeOnUse === false ? 1 : crafts, index, stock, ctx, depth + 1, next, true, recipe.consumeOnUse === false));
     for (const ing of recipe.ingredients || []) {
       if (!ing || !ing.ItemType) continue;
       node.children.push(expand(ing.ItemType, (Number(ing.ItemCount) || 0) * crafts, index, stock, ctx, depth + 1, next, false));
@@ -130,9 +143,12 @@
   //   per goal: { goal, tree, done (already held), coming (the Foundry is building it), ready (can be built now),
   //   mastery: { needed, have, short }, building (things under it the Foundry is building), credits, creditsShort (after earlier
   //   goals took theirs), seconds (longest chain of builds, one after another down each branch), crafts,
-  //   missing: [{ id, count, blueprint }] }
+  //   missing: [{ id, count, blueprint, credits (what buying it adds to the goal's credits, 0 for a thing with no price) }] }
+  //   credits: every build, everything bought built from the Market and every blueprint that has to be bought
+  //   (blueprintCredits: the blueprints' share).
   //   opts.gathered(id): true for a thing that is gathered, not built, when it is an ingredient (see expand).
   //   opts.bought(id): { each, text } for a thing nothing makes that the Market sells built for credits (acquisitionIndex).
+  //   opts.blueprintPrice(id): { each } for a blueprint that is only bought, for credits; null when it is got another way.
   //   opts.comesWith(id): { ids, from } for a thing nothing makes that comes with other gear (comesWithIndex): its tree is
   //   then the tree of the first of ids (node.via), and owning any of them finishes it.
   function plan(goals, index, account, opts) {
@@ -142,18 +158,18 @@
     const all = new Map();
     const out = [];
     for (const goal of goals || []) {
-      if (!goal || !goal.item || goal.done) { if (goal) out.push({ goal, tree: null, done: true, coming: false, ready: false, credits: 0, creditsShort: 0, seconds: 0, crafts: 0, building: 0, mastery: { needed: 0, have: null, short: false }, missing: [] }); continue; }
-      const ctx = { missing: new Map(), blueprints: new Set(), credits: 0, crafts: 0, building: 0, gathered: opts && opts.gathered, bought: opts && opts.bought, comesWith: opts && opts.comesWith };
+      if (!goal || !goal.item || goal.done) { if (goal) out.push({ goal, tree: null, done: true, coming: false, ready: false, credits: 0, blueprintCredits: 0, creditsShort: 0, seconds: 0, crafts: 0, building: 0, mastery: { needed: 0, have: null, short: false }, missing: [] }); continue; }
+      const ctx = { missing: new Map(), blueprints: new Set(), prices: new Map(), credits: 0, crafts: 0, building: 0, gathered: opts && opts.gathered, bought: opts && opts.bought, comesWith: opts && opts.comesWith, blueprintPrice: opts && opts.blueprintPrice };
       const tree = expand(goal.item, Math.max(1, Number(goal.count) || 1), index, stock, ctx, 0, [], false);
       const short = Math.max(0, ctx.credits - creditsLeft);
       creditsLeft = Math.max(0, creditsLeft - ctx.credits);
-      const missing = [...ctx.missing].map(([id, count]) => ({ id, count, blueprint: ctx.blueprints.has(id) }));
-      for (const m of missing) { const a = all.get(m.id) || { id: m.id, count: 0, blueprint: m.blueprint, goals: 0 }; a.count += m.count; a.goals++; all.set(m.id, a); }
+      const missing = [...ctx.missing].map(([id, count]) => ({ id, count, blueprint: ctx.blueprints.has(id), credits: ctx.prices.get(id) || 0 }));
+      for (const m of missing) { const a = all.get(m.id) || { id: m.id, count: 0, blueprint: m.blueprint, credits: 0, goals: 0 }; a.count += m.count; a.credits += m.credits; a.goals++; all.set(m.id, a); }
       // The mastery rank the thing asks for (the game data's masteryReq), against the account's.
       const needed = opts && opts.masteryOf ? Number(opts.masteryOf(plainId(goal.item))) || 0 : 0;
       const mastery = { needed, have: mr, short: needed > 0 && mr != null && mr < needed };
       const done = tree.missing === 0 && !tree.building;
-      out.push({ goal, tree, done, coming: tree.missing === 0 && tree.building > 0, ready: tree.missing > 0 && tree.ready && short === 0 && !mastery.short, credits: ctx.credits, creditsShort: short,
+      out.push({ goal, tree, done, coming: tree.missing === 0 && tree.building > 0, ready: tree.missing > 0 && tree.ready && short === 0 && !mastery.short, credits: ctx.credits, blueprintCredits: [...ctx.prices.values()].reduce((s, n) => s + n, 0), creditsShort: short,
         seconds: tree.seconds, crafts: ctx.crafts, building: ctx.building, mastery, missing });
     }
     const needed = out.reduce((s, g) => s + g.credits, 0);
@@ -204,7 +220,7 @@
   // (normalise) The rule is the shared vocabulary's (spelledAsCode in app/data/vocab.json).
   const currencyName = c => PantheonVocab.currencyWord(c);
   // Headings a shop page groups its wares under: not a vendor's name.
-  const NOT_A_VENDOR = /^(Earlier visits|Rotating weekly|General offerings|Always available|Daily offer|Rotating offer)$/i;
+  const NOT_A_VENDOR = /^(Earlier visits|Last visit \(.*\)|Always stocked|Rotating weekly|General offerings|Always available|Daily offer|Rotating offer|Wares|Other Items|Evergreen (Prime Items|Cosmetics))$/i;
   // table: the file's data ({ shops: { tag: { name } }, wares: [{ s, n, ids, a, p, c, u, r, t, v, o, x, m }] }).
   // Returns { byId: Map(item -> [offer]), byProduct: Map(what a blueprint builds -> [offer]) }, always-sold offers first.
   //   offer: { shop, vendor, name, cost, currency, rank, rankTitle, when ('' always sold, 'baro', 'event', 'rotating'),
@@ -232,7 +248,7 @@
   }
   // One offer in plain words: "Sold by Steel Meridian, rank General, for 25,000 standing".
   function offerText(o) {
-    const who = o.vendor ? o.vendor + ' (' + o.shop + ')' : o.shop;
+    const who = !o.vendor ? o.shop : o.vendor.startsWith(o.shop) ? o.vendor : o.vendor + ' (' + o.shop + ')';   // ("Ergo Glast (Ergo Glast)" is said once)
     const rank = o.rankTitle ? ', rank ' + o.rankTitle : o.rank ? ', rank ' + o.rank : '';
     const say = p => Math.round(p.cost).toLocaleString(PantheonFormat.locale()) + (p.currency ? ' ' + p.currency : '');
     const price = o.cost == null ? 'a price that varies' : [o].concat(o.also || []).map(say).join(' + ');
@@ -321,6 +337,14 @@
   // quest without DE's key on the wiki counts as done (it cannot be checked).
   // Standing ranks and other locks are still not in the path.
   const JUNCTION_PLANETS = ['Mercury', 'Venus', 'Mars', 'Phobos', 'Ceres', 'Jupiter', 'Europa', 'Saturn', 'Uranus', 'Neptune', 'Pluto', 'Sedna', 'Eris'];
+  // The quest that gives a blueprint (by the blueprint's own name or the thing it is a part of: "Chroma Neuroptics").
+  // quests: unlocks.json's, by name. Returns { name, give } or null.
+  function questGiving(quests, name) {
+    const n = String(name || '').replace(/\s+Blueprint$/i, '').trim();
+    if (!n) return null;
+    for (const [qn, q] of Object.entries(quests || {})) { const give = (q.gives || []).find(gv => n === gv || n.startsWith(gv + ' ')); if (give) return { name: qn, give }; }
+    return null;
+  }
   function locksFor(ctx) {
     const U = ctx && ctx.unlocks, A = ctx && ctx.account, P = A && A.progress;
     if (!U || !U.quests || !P) return null;
@@ -329,13 +353,7 @@
     for (const n of P.nodes || []) { const m = /To([A-Za-z]+)Junction$/.exec(n.tag); if (m) reached.add(m[1]); }
     const questDone = name => { const q = U.quests[name]; return !q || !q.key || doneKeys.has(q.key); };
     const nameOf = id => String((ctx.nameOf && ctx.nameOf(id)) || '').replace(/\s+Blueprint$/i, '').trim();
-    // The quest that gives a blueprint (by the blueprint's own name or the thing it is a part of: "Chroma Neuroptics").
-    const questFor = id => {
-      const n = nameOf(id);
-      if (!n) return null;
-      for (const [qn, q] of Object.entries(U.quests)) if ((q.gives || []).some(gv => n === gv || n.startsWith(gv + ' '))) return { name: qn, give: (q.gives || []).find(gv => n === gv || n.startsWith(gv + ' ')) };
-      return null;
-    };
+    const questFor = id => questGiving(U.quests, nameOf(id));
     const lockPlanets = id => {
       if (!(P.nodes || []).length || !U.regionResources) return null;
       const n = nameOf(id), where = Object.keys(U.regionResources).filter(pl => (U.regionResources[pl] || []).includes(n));
@@ -575,7 +593,7 @@
     }
   }
 
-  const api = { acquisitionIndex, comesWithIndex, waysOf, reachable, wayText, gameShopOffers, gameShopText, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, currencyName, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
+  const api = { acquisitionIndex, comesWithIndex, waysOf, reachable, wayText, gameShopOffers, gameShopText, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, currencyName, offersFor, offerText, marketOffer, purchases, baroNow, researchText, questGiving, path };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGoals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

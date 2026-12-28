@@ -13,14 +13,23 @@ Set-StrictMode -Version Latest
 #     (Get-PantheonKillShares: app\data\kill-shares.json, measured by hand, with what this PC learned added).
 # Kept in accounts\<key>\kill-check.json: counts, times and enemy types only. A stretch is used only when the missions
 # the game counts as completed in it are all in the ledger; otherwise nothing is learned and no number is given.
+# (2026-12-27, a real mission, its count far too low) Enemies left alive are no lesson: two Spy missions, most of
+# whose enemies were never fought, had taught that such enemies hardly ever count, and the next Survival's kills of them
+# were taken off. A stretch teaches only when nearly all that should count did (KillTeachPart), few examples can't push a
+# share far down (KillFew), and the live counter takes new shares at a mission's start only. What was learned before (v 1)
+# can't be told right from wrong: it is kept as sharesV1 and not used.
 #   { v, last: { at, missions, kills: { type: n } }, open: [{ from, to, missions, kills }],
-#     shares: { type: [made, counted] }, games: { missionId: { kills, exact, own, at, to } } }   (to: the end of its stretch, 0 before 2026-12-26)
+#     shares: { type: [made, counted] }, sharesV1, games: { missionId: { kills, exact, own, at, to } } }   (to: the end of its stretch, 0 before 2026-12-26)
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')   # the accounts' folders, files and lock
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read-PantheonOwnFile: never saved from an older copy
 
 $script:KillEdgeMs = 180000          # a mission that ends this near a reading may be on either side of it
 $script:KillOpenKeepMs = 604800000   # a stretch still not matched after a week is let go
 $script:KillGamesKeep = 1000         # missions whose number is kept, the newest
+$script:KillTeachPart = 0.9          # a stretch teaches when this part of the kills expected from its enemies was counted
+$script:KillFew = 300                # a type the table lacks, made fewer times than this: its share is held at KillFewLeast
+$script:KillFewLeast = 0.8
 $script:KillSeed = $null
 
 function Get-PantheonKillSeed {
@@ -62,15 +71,19 @@ function Get-PantheonKillCheckPath { param($Settings, [string]$Key) return (Join
 
 function Read-PantheonKillCheck {
     param([string]$Path)
-    $doc = @{ last = $null; open = @(); shares = @{}; games = [ordered]@{} }
-    $j = Read-PantheonJsonFile -Path $Path
+    $doc = @{ last = $null; open = @(); shares = @{}; sharesV1 = $null; games = [ordered]@{} }
+    $j = Read-PantheonOwnFile -Path $Path -Needs 'games'
     if ($null -eq $j) { return $doc }
     $one = { param($o) @{ from = [long](Get-PantheonKillField $o 'from'); to = [long](Get-PantheonKillField $o 'to'); missions = [long]$o.missions; kills = (ConvertTo-PantheonKillTable $o.kills) } }
     $last = Get-PantheonKillField $j 'last'
     if ($last) { $doc.last = @{ at = [long]$last.at; missions = [long]$last.missions; kills = (ConvertTo-PantheonKillTable $last.kills) } }
     $doc.open = @(foreach ($o in @(Get-PantheonKillField $j 'open')) { if ($o) { & $one $o } })
     $shares = Get-PantheonKillField $j 'shares'
-    if ($shares) { foreach ($p in $shares.PSObject.Properties) { $doc.shares[$p.Name] = @([int]$p.Value[0], [int]$p.Value[1]) } }
+    if ([int](Get-PantheonKillField $j 'v') -lt 2) { $doc.sharesV1 = $shares }
+    else {
+        $doc.sharesV1 = Get-PantheonKillField $j 'sharesV1'
+        if ($shares) { foreach ($p in $shares.PSObject.Properties) { $doc.shares[$p.Name] = @([int]$p.Value[0], [int]$p.Value[1]) } }
+    }
     $games = Get-PantheonKillField $j 'games'
     if ($games) { foreach ($p in $games.PSObject.Properties) { $doc.games[$p.Name] = [ordered]@{ kills = [int]$p.Value.kills; exact = [bool]$p.Value.exact; own = [bool]$p.Value.own; at = [long]$p.Value.at; to = [long](Get-PantheonKillField $p.Value 'to') } } }
     return $doc
@@ -80,7 +93,7 @@ function Save-PantheonKillCheck {
     param([string]$Path, $Doc)
     $ids = @($Doc.games.Keys)
     if ($ids.Count -gt $script:KillGamesKeep) { foreach ($id in @($ids | Sort-Object { [long]$Doc.games[$_].at } | Select-Object -First ($ids.Count - $script:KillGamesKeep))) { $Doc.games.Remove($id) } }
-    Write-PantheonJsonFile -Path $Path -Json (([ordered]@{ v = 1; last = $Doc.last; open = @($Doc.open); shares = $Doc.shares; games = $Doc.games }) | ConvertTo-Json -Depth 6 -Compress)
+    Save-PantheonOwnFile -Path $Path -Json (([ordered]@{ v = 2; last = $Doc.last; open = @($Doc.open); shares = $Doc.shares; sharesV1 = $Doc.sharesV1; games = $Doc.games }) | ConvertTo-Json -Depth 6 -Compress)
 }
 
 function Add-PantheonKillCheckReading {
@@ -147,7 +160,14 @@ function Resolve-PantheonKillStretch {
     }
     $shares = @{}
     # (2026-12-25) Nor from a Crossfire: there the other faction kills some of them.
-    if (@($in | Where-Object { $_.squad -ne 1 -or $_['crossfire'] }).Count -eq 0) {
+    # (2026-12-27) Nor when many more were left than die by themselves: they were alive (a Spy, a run to the exit).
+    # Kills under a name no mission's log has are among those that counted.
+    $types = (Get-PantheonKillSeed).types; $due = 0.0; $got = $loose
+    foreach ($t in $made.Keys) {
+        $due += $made[$t] * $(if ($types.ContainsKey($t)) { $types[$t][1] / [double]$types[$t][0] } else { 1.0 })
+        if ($Stretch.kills.ContainsKey($t)) { $got += [Math]::Min([long]$made[$t], [long]$Stretch.kills[$t]) }
+    }
+    if ($got -ge $script:KillTeachPart * $due -and @($in | Where-Object { $_.squad -ne 1 -or $_['crossfire'] }).Count -eq 0) {
         foreach ($t in $made.Keys) {
             $g = $(if ($Stretch.kills.ContainsKey($t)) { [int]$Stretch.kills[$t] } else { 0 })
             # More kills than made: not one count of the same thing. None at all while kills of an unknown name are left
@@ -217,6 +237,10 @@ function Get-PantheonKillShares {
             $doc = Read-PantheonKillCheck -Path $file
             foreach ($t in $doc.shares.Keys) { $had = $(if ($types.ContainsKey($t)) { $types[$t] } else { @(0, 0) }); $types[$t] = @(($had[0] + $doc.shares[$t][0]), ($had[1] + $doc.shares[$t][1])) }
         }
+    }
+    foreach ($t in @($types.Keys)) {
+        $n = $types[$t][0]
+        if (-not $seed.types.ContainsKey($t) -and $n -lt $script:KillFew) { $types[$t] = @($n, [Math]::Max([int]$types[$t][1], [int][Math]::Ceiling($script:KillFewLeast * $n))) }
     }
     return @{ types = $types; never = $seed.never; alias = $seed.alias }
 }

@@ -38,7 +38,7 @@
     if (!/&key=oldmadeup$/.test(asked[0] || '')) problems.push('asked ' + asked[0]);
     await new Function('api', 'currentAccountMeta', 'accountPlayKey', code)(api, () => ({ key: 'newmadeup' }), '')({ startedAt: 6, readAt: 1 });
     if (/key=/.test(asked[1] || 'key=')) problems.push('every account\'s sessions asked with a key: ' + asked[1]);
-    if (!/accountPlayKey = metaNow \? metaNow\.key : '';/.test(src)) problems.push('the sessions\' account is not kept with them');
+    if (!/const keyNow = metaNow \? metaNow\.key : '';/.test(src) || !/accountPlayKey = keyNow;/.test(src)) problems.push('the sessions\' account is not kept with them');
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });

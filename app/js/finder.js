@@ -328,7 +328,7 @@ function finderSection() {
   if (w.step === 'pick') {
     if (finder.open) return finderPickForm(status);
     if (!finder.message && f && FINDER_ENDED[f.why]) status.textContent = FINDER_ENDED[f.why];
-    return el('div', { class: 'finder-start', 'data-finder': '' }, el('button', { class: 'btn btn-main', type: 'button', onclick: () => { finder.open = true; finder.message = ''; socialRedraw(); } }, 'Find a squad'),
+    return el('div', { class: 'finder-start', 'data-finder': '' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { finder.open = true; finder.message = ''; socialRedraw(); } }, 'Find a squad'),
       el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => squadsPostWindow() }, 'Post a squad'), status);
   }
   const crack = w.post ? w.post.find.crack : null, act = crack ? 'Cracking ' + F.crackText(crack) : F.actOf(w.post ? w.post.find.act : f.act).name, others = w.post ? w.post.joined.map(j => j.name) : [], acts = [];

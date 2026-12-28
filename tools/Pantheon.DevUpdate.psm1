@@ -220,12 +220,12 @@ function Install-PantheonDevUpdate {
 
 function Update-PantheonDevFolder {
     # For tools\Start-PantheonDevKeeper.ps1, just before it starts the helper (nothing runs from the folder then): with
-    # "Look for Pantheon updates" and "Install updates by themselves" both on, fetch (at most 20 s) and update. Returns a line for its log, or ''.
+    # "Look for Pantheon updates" and "Install updates by themselves" both on (as they are until switched off), fetch (at most 20 s) and update. Returns a line for its log, or ''.
     param([string]$RepoRoot, [string]$DataRoot, [string]$ConfigRoot, [long]$NowMs)
     $user = $null
     try { $user = [System.IO.File]::ReadAllText((Join-Path $ConfigRoot 'settings.json'), $script:DevUtf8) | ConvertFrom-Json } catch { return '' }
     $look = $user.PSObject.Properties['appUpdateCheck']; $auto = $user.PSObject.Properties['appAutoUpdate']
-    if (-not $auto -or $auto.Value -ne 'on' -or ($look -and $look.Value -eq 'off')) { return '' }
+    if (($auto -and $auto.Value -eq 'off') -or ($look -and $look.Value -eq 'off')) { return '' }
     if (-not (Test-PantheonDevRemote -RepoRoot $RepoRoot)) { return '' }
     $settings = [pscustomobject]@{ DataRoot = $DataRoot }
     $s = Complete-PantheonDevCheck -Settings $settings -RepoRoot $RepoRoot -Run (Start-PantheonDevFetch -RepoRoot $RepoRoot) -NowMs $NowMs -WaitMs 20000
@@ -234,6 +234,6 @@ function Update-PantheonDevFolder {
     return $(if ($r.ok) { "Updated to $($r.version)" } else { 'Not updated: ' + $r.problem })
 }
 
-Export-ModuleMember -Function Test-PantheonDevRemote, Get-PantheonDevHead, Read-PantheonDevUpdateState, Get-PantheonDevDifference, Start-PantheonDevFetch, Test-PantheonDevFetchDone,
+Export-ModuleMember -Function Invoke-PantheonDevGit, Test-PantheonDevRemote, Get-PantheonDevHead, Read-PantheonDevUpdateState, Get-PantheonDevDifference, Start-PantheonDevFetch, Test-PantheonDevFetchDone,
     Complete-PantheonDevCheck, Get-PantheonDevUpdateStatus, Install-PantheonDevUpdate, Update-PantheonDevFolder
 Export-ModuleMember -Variable DevUpdateEveryMs

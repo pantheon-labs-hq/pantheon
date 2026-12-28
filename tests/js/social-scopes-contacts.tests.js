@@ -84,4 +84,12 @@
     const second = await S.restore(body, { now: NOW + 86400000 }), b = P.applyCard(a.list, second.card, NOW + 86400000);
     return (a.status === 'updated' && b.status === 'updated' && P.cardOf(b.list, made.card.id).box === second.card.box) || a.status + ' ' + b.status;
   });
+
+  T('social contacts: a name is kept without characters that cannot be seen or that turn the reading direction; two names that look the same count as the same', () => {
+    let list = P.add(P.empty(), card('A', 'Ana\u200b#1\u202e23', 1, 'a1', dl('A', 1, ['a1'])), 'link', NOW).list;
+    const other = P.add(list, card('B', 'ana#\u2060123\u3164', 1, 'b1', dl('B', 1, ['b1'])), 'link', NOW);
+    const third = P.add(list, card('C', 'Bea#7', 1, 'c1', dl('C', 1, ['c1'])), 'link', NOW);
+    return P.find(list, 'A').name === 'Ana#123' && other.contact.keyChangedFrom === 'A' && !third.contact.keyChangedFrom && P.sameName(list, 'ANA#123\ufeff', 'B').id === 'A'
+      && P.sameName(list, 'ANA#123', 'A') === null && P.sameName(list, '\u200b', 'B') === null && P.shownName('Zo\u00eb  K') === 'Zo\u00eb K';
+  });
 })(window.PantheonTest);

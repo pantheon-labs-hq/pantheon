@@ -55,7 +55,7 @@ let kataFrame = null; // the Warframe equipped while checking (asked once; start
 let kataFrameConfig = 0; // which of that Warframe's configs was on (its number)
 let kataRerunResult = null; // lines of the last 'work out every saved check again'
 let forgeSlotOpen = null; // the slot of the build grid whose configuration overlay is open (a build grid slot key), or null
-let forgeIndex = null; // { weapons: [...], byId: Map, mods: [...], modById: Map, build }
+let forgeIndex = null; // { weapons: [...], byId: Map, mods: [...], modById: Map, build, account }
 let forgeTrayQuery = ''; // what is typed in the mod tray's search box (kept across redraws)
 let forgeShares = null;  // what each slot adds to the three main figures: { sig, list, withTarget } (PantheonLadder.slotShares)
 let forgeSharesTimer = null;
@@ -162,7 +162,7 @@ function forgeBenchWeapons(list, held) {
 function buildForgeIndex() {
   forgeWikiAlias();
   const indexKey = catalogueBuild + '|' + (account ? account.mods.length + '|' + (account.arsenal || []).length : 0) + '|' + (typeof wiki !== 'undefined' && wiki && wiki.modular ? 'm' : '') + (typeof wiki !== 'undefined' && wiki && wiki.gear ? 'g' : '') + (typeof wiki !== 'undefined' && wiki && wiki.weaponAttacks ? 'a' : '');
-  if (forgeIndex && forgeIndex.build === indexKey) return forgeIndex;
+  if (forgeIndex && forgeIndex.build === indexKey && forgeIndex.account === account) return forgeIndex;   // an account read again can hold another Kitgun under the same counts
   // DE's export lists a second Grimoire (its path says Doppelganger: a copy an enemy double carries, with other numbers);
   // it is left out unless the account holds one, so the list has one Grimoire.
   const held = new Set(account ? (account.arsenal || []).map(a => a.type) : []);
@@ -208,7 +208,7 @@ function buildForgeIndex() {
   // MOA and Hound weapons) are modded on the Companion tab under the companion that carries them, so they leave the
   // Weapon tab's list; they stay findable by id (saved builds, share codes, loadout slots).
   const companionWeapons = weapons.filter(w => w.productCategory === 'SentinelWeapons');
-  forgeIndex = { build: indexKey, weapons: weapons.filter(w => w.productCategory !== 'SentinelWeapons'), companionWeapons, byId, mods, modById: new Map(mods.map(m => [m.uniqueName, m])),
+  forgeIndex = { build: indexKey, account, weapons: weapons.filter(w => w.productCategory !== 'SentinelWeapons'), companionWeapons, byId, mods, modById: new Map(mods.map(m => [m.uniqueName, m])),
     rivenById: new Map(rivenTypes.map(r => [r.uniqueName, r])), stances, stanceById: new Map(stances.map(s => [s.uniqueName, s])), auras, auraById: new Map(auras.map(s => [s.uniqueName, s])), arcanes, arcaneById: new Map(arcanes.map(a => [a.uniqueName, a])),
     modSets: ((gameFiles && gameFiles.ExportUpgrades && gameFiles.ExportUpgrades.ExportModSet) || []) };
   return forgeIndex;
@@ -283,9 +283,10 @@ function forgeClawsWeapons() {
   return out;
 }
 
-// The riven type (ExportUpgrades entry) a weapon takes, or null.
+// The riven type (ExportUpgrades entry) a weapon takes, or null. (2026-12-27) A Kitgun and a Zaw take kinds of their own:
+// a Kitgun's has the pistols' numbers, also on a primary one, which would else have been given the rifles' or shotguns'.
 function forgeRivenType(idx, w) {
-  const tail = w && !w.claws && PantheonRiven.typeFor(PantheonWeapon.weaponClass(w));
+  const tail = w && PantheonRiven.typeOf(w, PantheonWeapon.weaponClass(w));
   if (!tail) return null;
   for (const [id, r] of idx.rivenById) if (id.endsWith('/' + tail)) return r;
   return null;
@@ -605,7 +606,7 @@ function forgeFromEquipped(idx, w, owned, cfg) {
       if (!rivenType || !r) { notes.push('a riven Pantheon could not read'); return null; }
       const entries = rivenType.upgradeEntries.filter(e => e.upgradeValues && e.upgradeValues[0] && e.upgradeValues[0].locTag);
       const rank = r.rank == null ? 0 : r.rank;
-      forge.riven = { rank, stats: PantheonRiven.decode(r, entries, rank) };
+      forge.riven = { rank, polarity: r.polarity || '', stats: PantheonRiven.decode(r, entries, rank) };
       return { id: rivenType.uniqueName, rank: 0, riven: true };
     }
     const m = idx.modById.get(slot.type);
@@ -644,19 +645,20 @@ function forgeFromEquipped(idx, w, owned, cfg) {
 // The upgrade screen's numbers of a weapon build as a column (the weapon bench's own table, without its "what adds to
 // it" lines): for a Warframe's exalted weapon on the Warframe tab. build: the engine's build; state: { mode } (which
 // fire or attack mode is shown; kept by the caller); redraw: called when another mode is picked.
-function weaponStatsBox(w, build, state, redraw, notes) {
+function weaponStatsBox(w, build, state, redraw, notes, more) {
   const box = el('div', { class: 'bench-stats' }), melee = PantheonWeapon.isMelee(w);
   let modes = null;
-  try { modes = PantheonAttacks.arsenalModes(PantheonWeapon, build, { split: null, formBuild: build, wikiEntry: wiki && wiki.weaponAttacks ? wiki.weaponAttacks[(build.weapon || {}).uniqueName] : null }); } catch (e) { modes = null; }
+  try { modes = PantheonAttacks.arsenalModes(PantheonWeapon, build, Object.assign({ split: null, formBuild: build, wikiEntry: wiki && wiki.weaponAttacks ? wiki.weaponAttacks[(build.weapon || {}).uniqueName] : null, formRecord: typeof PantheonIncarnon !== 'undefined' ? PantheonIncarnon.formRecord : null }, more || {})); } catch (e) { modes = null; }
   if (!modes || !modes.length) { box.append(el('p', { class: 'dim bench-note' }, 'Pantheon couldn\'t work this weapon out.')); return box; }
   const shown = modes.find(m => m.index === (state.mode || 0)) || modes[0];
+  const shownAs = (v, d) => fmt(PantheonInfo.gameRound(v, d), d);   // rounded as the game's Arsenal rounds
   const unitText = u => (u === '%' ? '%' : u === 'x' ? '\u00d7' : u === 's' ? 's' : '');
   const table = el('table', { class: 'bench-table' });
   const two = (v, f, text) => [el('td', {}, text(v)), el('td', { class: 'bench-full' + (f == null || Math.abs(f - v) < 5e-4 * Math.max(1, Math.abs(v)) ? ' bench-same' : '') }, f == null ? '\u2014' : text(f))];
   table.append(el('tr', { class: 'bench-cols' }, el('th', {}, ''), el('th', { title: 'What the game\'s arsenal shows: nothing triggered.' }, 'Arsenal'), el('th', { title: 'With every conditional of this build turned on.' }, 'All on')));
   const line = (label, value, cls, info, full, text) => { const tr = el('tr', cls ? { class: cls } : {}, el('td', {}, label), ...two(value, full, text)); if (info) infoTip(tr, info); table.append(tr); };
   const cardOf = a => (a && a.card) || {};
-  const stat = (row, a) => line(row.label, row.value, '', () => weaponStatInfo(row.key, row, { attack: cardOf(a || shown.attacks[0]), melee }), row.full, v => fmt(v, row.unit === 'x' || row.key === 'fireRate' ? 2 : 1) + unitText(row.unit));
+  const stat = (row, a) => line(row.label, row.value, '', () => weaponStatInfo(row.key, row, { attack: cardOf(a || shown.attacks[0]), melee }), row.full, v => shownAs(v, row.unit === 'x' || row.key === 'fireRate' ? 2 : 1) + unitText(row.unit));
   // (2026-12-26) What Tau on the enemy makes of the status chance, for a weapon that deals Tau (PantheonStatus.tauRow).
   const withTau = (r, a) => { stat(r, a); const t = PantheonStatus.tauRow(r, shown.attacks, 0); if (t) line(t.label, t.value, 'bench-tau', () => tauStatusInfo(t), t.full, v => fmt(v, 1) + '%'); };
   shown.stats.forEach(r => withTau(r));
@@ -664,8 +666,8 @@ function weaponStatsBox(w, build, state, redraw, notes) {
   for (const a of shown.attacks) {
     if (several) table.append(el('tr', { class: 'bench-attack' }, el('th', { colspan: '3', scope: 'colgroup' }, a.name)));
     a.own.forEach(r => withTau(r, a));
-    a.types.forEach((d, i) => line(damageChip(d.type), d.value, i || several ? 'bench-dmg' : 'bench-dmg bench-dmg-first', () => damageTypeInfo(d.type, { value: d.value, full: d.full }), d.full, v => fmt(v, 1)));
-    line('Total damage', a.total, 'bench-total', () => weaponStatInfo('damage', { label: 'Total damage', value: a.total, full: a.totalFull }, { attack: cardOf(a), melee }), a.totalFull, v => fmt(v, 1));
+    a.types.forEach((d, i) => line(damageChip(d.type), d.value, i || several ? 'bench-dmg' : 'bench-dmg bench-dmg-first', () => damageTypeInfo(d.type, { value: d.value, full: d.full }), d.full, v => shownAs(v, 1)));
+    line('Total damage', a.total, 'bench-total', () => weaponStatInfo('damage', { label: 'Total damage', value: a.total, full: a.totalFull }, { attack: cardOf(a), melee }), a.totalFull, v => shownAs(v, 1));
   }
   const picks = modes.length > 1 ? el('div', { class: 'bench-modes', role: 'group', 'aria-label': melee ? 'Attack mode' : 'Fire mode' },
     ...modes.map(m => el('button', { class: 'bench-mode', type: 'button', 'aria-pressed': String(m === shown), onclick: () => { state.mode = m.index; redraw(); } }, m.name || 'Normal'))) : null;
@@ -806,39 +808,52 @@ function forgeFromLoadout(idx, w, owned, configNo, presetId) {
   // (s54) The loadout's other weapons and its companion: the mods on them that give this weapon something.
   let gifts = [];
   try {
-    const lo = PantheonLoadout.fromPreset(hit.preset, account.vehicles), sources = [];
+    const lo = PantheonLoadout.fromPreset(hit.preset, account.vehicles), list = [], itemOf = s => (s && s.itemId ? account.arsenal.find(a => a.id && String(a.id).toLowerCase() === String(s.itemId).toLowerCase()) : null);
     for (const key of ['primary', 'secondary', 'melee', 'companion']) {
-      const s = lo.slots[key], item = s && s.itemId ? account.arsenal.find(a => a.id && String(a.id).toLowerCase() === String(s.itemId).toLowerCase()) : null;
+      const s = lo.slots[key], item = itemOf(s);
       if (!item || copies.includes(item)) continue;
       const builds = item.builds || [], cfg = s.config != null ? builds.find(c => c.config === s.config) : builds[0];
       if (!cfg) continue;
-      const src = { from: (key === 'companion' ? 'your companion ' : '') + item.name, mods: (cfg.mods || []).concat([cfg.exilus]).filter(Boolean).map(m => ({ mod: idx.modById.get(m.type), rank: m.rank })).filter(m => m.mod) };
-      // What is known of the companion, for a bond mod that waits on it: its shields, and a beast's critical chance
-      // from its claws as the loadout has them modded.
+      const one = { key, name: item.name, cfg };
       if (key === 'companion') {
-        const facts = {};
-        try {
-          // (2026-12-19) Your MOA or Hound by the bench's id for it (its head part: PantheonCompanion.benchId), not its generic type.
-          const c = typeof companionForgeList === 'function' ? companionForgeList().find(x => x.uniqueName === PantheonCompanion.benchId(item)) : null;
-          if (c) {
-            const ev = PantheonCompanion.evaluate(c, src.mods, null);
-            if (ev && ev.stats && ev.stats.shields && !ev.needsFrame) facts.shields = ev.stats.shields.value;
-            const rec = wiki && wiki.gear ? PantheonCompanion.clawsRecord(wiki.gear, c, PantheonDamage.SLOTS) : null, cs = lo.slots.companionClaws;
-            const claws = cs && cs.itemId ? account.arsenal.find(a => a.id && String(a.id).toLowerCase() === String(cs.itemId).toLowerCase()) : null;
-            const ccfg = claws ? ((claws.builds || []).find(b => b.config === cs.config) || (claws.builds || [])[0]) : null;
-            if (rec && ccfg) facts.critChance = PantheonWeapon.computeWeapon({ weapon: rec, mods: (ccfg.mods || []).filter(Boolean).map(m => ({ mod: idx.modById.get(m.type), rank: m.rank })).filter(m => m.mod), conditions: {} }).critChance;
-          }
-        } catch (e) { /* not known: the bond mod is counted and the page says so */ }
-        src.companion = facts;
+        // (2026-12-19) Your MOA or Hound by the bench's id for it (its head part: PantheonCompanion.benchId), not its generic type.
+        const cs = lo.slots.companionClaws, claws = itemOf(cs);
+        one.benchId = PantheonCompanion.benchId(item);
+        one.claws = claws ? ((claws.builds || []).find(b => b.config === cs.config) || (claws.builds || [])[0]) : null;
       }
-      sources.push(src);
+      list.push(one);
     }
-    gifts = PantheonWeapon.gearGifts(w, sources);
+    gifts = forgeGearGifts(idx, w, list);
   } catch (e) { gifts = []; }
   got.gifts = gifts;
   forge.frameFrom = { presetId: hit.preset.id, preset: hit.preset.name, frame: frame.name, config: fcfg ? CONFIG_LETTERS[fcfg.config] : hit.frameConfig == null ? '' : CONFIG_LETTERS[hit.frameConfig], emptyConfig: !fcfg,
     got, gifts, choices: list.map(x => ({ id: x.preset.id, name: x.preset.name })) };
   return forge.frameFrom;
+}
+// What the mods of a loadout's other weapons and its companion give weapon w (PantheonWeapon.gearGifts). list: one entry
+// an item: { key: its slot, name, cfg: its config }, and for the companion { benchId: the Companion tab's id for it,
+// claws: its claws' config or null }. (2026-12-28: also for a loadout on the Loadout tab.)
+function forgeGearGifts(idx, w, list) {
+  const sources = list.map(x => {
+    const src = { from: (x.key === 'companion' ? 'your companion ' : '') + x.name, mods: (x.cfg.mods || []).concat([x.cfg.exilus]).filter(Boolean).map(m => ({ mod: idx.modById.get(m.type), rank: m.rank })).filter(m => m.mod) };
+    // What is known of the companion, for a bond mod that waits on it: its shields, and a beast's critical chance
+    // from its claws as the loadout has them modded.
+    if (x.key === 'companion') {
+      const facts = {};
+      try {
+        const c = typeof companionForgeList === 'function' ? companionForgeList().find(z => z.uniqueName === x.benchId) : null;
+        if (c) {
+          const ev = PantheonCompanion.evaluate(c, src.mods, null);
+          if (ev && ev.stats && ev.stats.shields && !ev.needsFrame) facts.shields = ev.stats.shields.value;
+          const rec = wiki && wiki.gear ? PantheonCompanion.clawsRecord(wiki.gear, c, PantheonDamage.SLOTS) : null;
+          if (rec && x.claws) facts.critChance = PantheonWeapon.computeWeapon({ weapon: rec, mods: (x.claws.mods || []).filter(Boolean).map(m => ({ mod: idx.modById.get(m.type), rank: m.rank })).filter(m => m.mod), conditions: {} }).critChance;
+        }
+      } catch (e) { /* not known: the bond mod is counted and the page says so */ }
+      src.companion = facts;
+    }
+    return src;
+  });
+  return PantheonWeapon.gearGifts(w, sources);
 }
 // What was taken from a Warframe, in words: "2 set pieces, 1 arcane that buffs this weapon, aura Steel Charge, ...".
 function forgeFrameGotText(got) {
@@ -864,7 +879,10 @@ function forgeFromFrame(idx, w, frameCfg, frame) {
   // Its aura, when it gives this weapon something, and the Warframe's Archon shards that act on this weapon.
   const auraDef = frameCfg.aura && idx.auraById.get(frameCfg.aura.type);
   const aura = auraDef && PantheonWeapon.auraFits(auraDef, w) ? { id: auraDef.uniqueName, rank: Math.min(Number(frameCfg.aura.rank) || 0, Number(auraDef.fusionLimit) || 0) } : null;
-  forge.aura = aura; forge.aura2 = null;
+  // Jade's second aura is among the config's extra mods.
+  const extra = (frameCfg.extra || []).find(s => s && idx.auraById.get(s.type)), auraDef2 = extra ? idx.auraById.get(extra.type) : null;
+  const aura2 = auraDef2 && PantheonWeapon.auraFits(auraDef2, w) ? { id: auraDef2.uniqueName, rank: Math.min(Number(extra.rank) || 0, Number(auraDef2.fusionLimit) || 0) } : null;
+  forge.aura = aura; forge.aura2 = aura2; forge.twoAuras = !!extra;
   const shardFits = PantheonWeapon.shardsFor(w);
   // (s58) All five of the Warframe's shards are kept, not only those that act on this weapon: a Violet shard's
   // Electricity grows with every Crimson, Azure and Violet shard on the Warframe. Those that do nothing here are
@@ -874,10 +892,10 @@ function forgeFromFrame(idx, w, frameCfg, frame) {
   forge.shards = Array.from({ length: 5 }, (_, i) => (allShards[i] ? { colour: allShards[i].colour, stat: allShards[i].stat, tauforged: !!allShards[i].tauforged } : null));
   // Which Warframe and config these came from, for the check of what each item needs (not saved with a build).
   forge.frameKit = frame ? { type: frame.type, name: frame.name, id: frame.id || null, helminth: frameCfg.helminth || null,
-    items: frameCfg.mods.concat([frameCfg.exilus, frameCfg.aura], frameCfg.arcanes || []).filter(Boolean).map(s => s.type) } : null;
+    items: frameCfg.mods.concat([frameCfg.exilus, frameCfg.aura, extra], frameCfg.arcanes || []).filter(Boolean).map(s => s.type) } : null;
   // Both sections follow what was found: on when the Warframe gives this weapon something, else off.
   forge.use = Object.assign({ evo: null, frame: null, shards: null }, forge.use, { frame: null, shards: null });
-  return { pieces: Object.values(pieces).reduce((a, b) => a + b, 0), arcanes: fits.length, aura: aura ? auraDef.name : '', shards: shards.length };
+  return { pieces: Object.values(pieces).reduce((a, b) => a + b, 0), arcanes: fits.length, aura: [aura && auraDef.name, aura2 && auraDef2.name].filter(Boolean).join(' and '), shards: shards.length };
 }
 
 function newBuildId() {
@@ -980,7 +998,7 @@ function forgeFormaSection(idx) {
     if (P.from === 'own' && g.ownItem) {
       const mp = modPolsOf(picked[0]);
       const sp = g.frame ? (typeof frameSlotPolarities === 'function' ? frameSlotPolarities(g.w.uniqueName, g.ownItem, mp) : null) : (typeof weaponSlotPolarities === 'function' ? weaponSlotPolarities(g.w, mp) : null);
-      bp = sp ? { mods: sp.mods, exilus: sp.exilus, stance: sp.stance, aura: sp.aura } : {};
+      bp = sp ? { mods: sp.mods, exilus: sp.exilus, stance: sp.stance, aura: sp.aura, aurab: g.ownFrame && typeof frameForgeSecondAura === 'function' ? (frameForgeSecondAura(g.ownFrame) || {}).polarity : '' } : {};
     } else { const fromBuild = picked.find(b => b.id === P.from); bp = (fromBuild && fromBuild.polarities) || {}; }
     const start = { exilus: bp.exilus || '', stance: bp.stance || '', aura: bp.aura || '', aurab: bp.aurab || '' };
     for (let i = 0; i < FORGE_SLOTS; i++) start['m' + i] = (bp.mods && bp.mods[i]) || '';
@@ -1032,7 +1050,7 @@ function forgeFormaSection(idx) {
 function forgeFormaTry(C, g, builds, start, base, r, slotWords) {
   const P = forgeFormaPlan, modIds = Array.from({ length: FORGE_SLOTS }, (_, i) => 'm' + i);
   const fixedIds = ['exilus', g.frame ? 'aura' : 'stance'].concat(builds.some(b => b.slots.some(s => s.slot === 'aurab')) ? ['aurab'] : []);
-  const key = [P.weapon, P.from, P.move, P.own, builds.map(b => b.id).join(',')].join('|');
+  const key = [P.weapon, P.from, P.move, P.own, JSON.stringify([start, builds.map(b => [b.id, b.slots.map(s => [s.slot, s.mod.uniqueName, s.rank])])])].join('|');   // what is in them too: a build saved again keeps its id
   if (P.tryKey !== key) {
     P.tryKey = key; P.tryPick = null;
     P.tryPols = Object.assign({}, start, r.ok ? r.layout : {});
@@ -1159,7 +1177,9 @@ function forgeShareSection(idx, onAdded) {
       // (s52: companion, Archwing and Necramech builds too.)
       .concat((typeof gearBuilds !== 'undefined' && Array.isArray(gearBuilds) ? gearBuilds : []).map(b => ({ key: 'G' + b.id, kind: 'G', build: b, label: (b.name || 'Build') + ' \u00b7 ' + (b.kind === 'vehicle' ? 'Archwing or Necramech' : 'companion') })));
     const sel = el('select', { class: 'field', 'aria-label': 'Build to share' }, el('option', { value: '' }, all.length ? 'Pick a saved build\u2026' : 'No saved builds yet'), ...all.map(x => el('option', { value: x.key }, x.label)));
-    sel.value = all.some(x => x.key === forgeShare.pick) ? forgeShare.pick : '';
+    // The code is made from the build as it is now: it may have been saved again since it was picked.
+    const shared = all.find(x => x.key === forgeShare.pick);
+    sel.value = shared ? forgeShare.pick : ''; forgeShare.code = shared ? PantheonShare.encode(shared.kind, shared.build) : '';
     sel.addEventListener('change', () => { forgeShare.pick = sel.value; const x = all.find(y => y.key === sel.value); forgeShare.code = x ? PantheonShare.encode(x.kind, x.build) : ''; forgeShare.note = x && !forgeShare.code ? 'That build could not be made into a code.' : ''; draw(); });
     const out = el('textarea', { class: 'field forge-notes', rows: '3', readonly: 'readonly', 'aria-label': 'Share code' });
     out.value = forgeShare.code;
@@ -1565,7 +1585,12 @@ async function forgeOpenSavedBuild(kind, b) {
 }
 
 async function loadForgeBuilds() {
-  try { forgeBuilds = (await api('/api/builds')).builds || []; forgeBuildsFailedAt = 0; } catch (e) { forgeBuilds = null; forgeBuildsFailedAt = Date.now(); }
+  try { forgeBuilds = (await api('/api/builds')).builds || []; forgeBuildsFailedAt = 0; readDone('forgeBuilds', true); }
+  catch (e) {
+    forgeBuilds = null; forgeBuildsFailedAt = Date.now();
+    // (Hephaestus' library and Omoikane ask again by themselves; the pages that list every build do not.)
+    readDone('forgeBuilds', false, async () => { if (forgeBuilds === null) await loadForgeBuilds(); if (forgeBuilds !== null) { readShow('thoth'); readShow('athena'); } });
+  }
   return forgeBuilds;
 }
 
@@ -1688,12 +1713,13 @@ function renderHephaestus() {
     if (!forge.name.trim()) { saveMsg.textContent = 'Give the build a name.'; nameBox.focus(); return; }
     const previousId = forge.buildId;
     if (asNew || !forge.buildId) forge.buildId = newBuildId();
+    const savedId = forge.buildId;
     try {
       const data = await postJson('/api/builds/save', forgeToSaved());
       await loadForgeBuilds();
       drawLibrary();
       saveMsg.textContent = 'Saved ' + formatLocalMinute(data.build.savedAt) + '.';
-    } catch (e) { forge.buildId = previousId; saveMsg.textContent = 'Not saved (' + e.message + '). Check the name and try again.'; }
+    } catch (e) { if (forge.buildId === savedId) forge.buildId = previousId; saveMsg.textContent = 'Not saved (' + e.message + '). Check the name and try again.'; }
   };
   function drawLibrary() {
     const rows = [];
@@ -2282,7 +2308,7 @@ function renderHephaestus() {
     if (!frames.length) return fromRow || el('span');
     // Only configs that change this weapon: a set piece of a weapon-relevant set, or an arcane that buffs it.
     const shardFits0 = PantheonWeapon.shardsFor(w);
-    const useful = (cfg, f) => cfg.arcanes.some(a => PantheonWeapon.frameArcaneFits(idx.arcaneById.get(a.type), w)) || !!(cfg.aura && idx.auraById.get(cfg.aura.type) && PantheonWeapon.auraFits(idx.auraById.get(cfg.aura.type), w)) ||
+    const useful = (cfg, f) => cfg.arcanes.some(a => PantheonWeapon.frameArcaneFits(idx.arcaneById.get(a.type), w)) || [cfg.aura].concat(cfg.extra || []).some(s => { const a = s && idx.auraById.get(s.type); return !!a && PantheonWeapon.auraFits(a, w); }) ||
       (f.shards || []).some(x => x && shardFits0.some(y => y.colour === x.colour && y.stat === x.stat)) ||
       cfg.mods.concat([cfg.exilus, cfg.aura]).some(m => { const d = m && idx.modById.get(m.type); return d && d.modSet && idx.modSets.some(st => st.uniqueName === d.modSet && /Primary Weapons|Melee Critical Chance per Combo|Slam Attacks/.test(st.stats[0] || '')); });
     const options = [];
@@ -2333,7 +2359,7 @@ function renderHephaestus() {
       pick.addEventListener('change', () => {
         const r = owned[Number(pick.value)];
         if (!r) return;
-        forge.riven.stats = PantheonRiven.decode(r, entries, forge.riven.rank);
+        forge.riven.stats = PantheonRiven.decode(r, entries, forge.riven.rank); forge.riven.polarity = r.polarity || '';
         drawSlots(); recompute();
       });
       parts[1].append(pick);
@@ -2611,7 +2637,7 @@ function renderHephaestus() {
     const enemy = wiki && wiki.enemies && wiki.enemies[forge.target.name];
     const head = el('h2', {}, 'Hit check (Simulacrum)');
     const simPick = hitSimulacrum(() => drawHits(w, r));
-    if (!enemy) { hitWrap.replaceChildren(head, ...(simPick ? [simPick] : []), el('p', { class: 'dim' }, 'Pick an enemy and its level under "Target and conditions" to compare the damage numbers you see on it.')); return; }
+    if (!enemy) { hitWrap.replaceChildren(head, ...(simPick ? [simPick] : []), el('p', { class: 'dim' }, 'Pick an enemy and its level under "Target and conditions" on the Mods tab to compare the damage numbers you see on it.')); return; }
     const target = PantheonWeapon.scaleEnemy(enemy, forge.target.level, forge.target.steelPath);
     // One set of rows per attack of the mode (a weapon with several attacks shows a number for each).
     const parts = r.attacks ? r.attacks.map(a => ({ name: a.name, result: a.result })) : [{ name: '', result: r }];
@@ -2874,10 +2900,12 @@ function renderHephaestus() {
       out.unshift(...bits);
     }
     out.push(...forgeInfluenceSection(build.arcane, r, card, maths));
-    const typeRows = r.attacks ? r.attacks.flatMap(p => Object.entries(p.result.perType).sort((a, b) => b[1] - a[1]).map(([k, v]) => [p.name, k, v, p.result.statusWeights[k]]))
-      : Object.entries(r.perType).sort((a, b) => b[1] - a[1]).map(([k, v]) => [null, k, v, r.statusWeights[k]]);
+    const typeRows = r.attacks ? r.attacks.flatMap(p => Object.entries(p.result.perType).sort((a, b) => b[1] - a[1]).map(([k, v]) => [p.name, k, v, p.result.statusWeights[k], p.result]))
+      : Object.entries(r.perType).sort((a, b) => b[1] - a[1]).map(([k, v]) => [null, k, v, r.statusWeights[k], r]);
+    // (2026-12-27) A second hit (Toxic Lash) lands a status of its own beside the hit's.
+    const ofItsOwn = (k, of) => { const e = (of.extraHits || []).find(x => x.type === k && x.lands !== 'counted'); return e ? ', and its extra hit ' + (e.lands === 'sure' ? 'always lands one' : 'can land one of its own') : ''; };
     const t = el('table', { class: 'data' }, el('tr', {}, ...(r.attacks ? [el('th', {}, 'Attack')] : []), el('th', {}, 'Damage type'), el('th', {}, 'Per shot'), el('th', {}, 'Chance a status is this type')));
-    for (const [a, k, v, sw] of typeRows) t.append(el('tr', {}, ...(r.attacks ? [el('td', {}, a)] : []), el('td', {}, PantheonPictures.damageUrl(k) ? damageChip(k) : k), el('td', {}, fmt(v, 2)), el('td', {}, pct(sw))));
+    for (const [a, k, v, sw, of] of typeRows) t.append(el('tr', {}, ...(r.attacks ? [el('td', {}, a)] : []), el('td', {}, PantheonPictures.damageUrl(k) ? damageChip(k) : k), el('td', {}, fmt(v, 2)), el('td', {}, pct(sw) + ofItsOwn(k, of))));
     if (r.attacks) {
       const at = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Attack'), el('th', {}, 'Per shot'), el('th', {}, 'Critical'), el('th', {}, 'Status'), el('th', {}, 'Kind')));
       for (const p of r.attacks) at.append(el('tr', {}, el('td', {}, p.name), el('td', {}, fmt(p.result.perShot, 1)), el('td', {}, pct(p.result.critChance) + ' × ' + fmt(p.result.critMultiplier, 2)),
@@ -2950,7 +2978,7 @@ function renderHephaestus() {
           el('div', { class: 'figure-name' }, 'Statuses landed a second, and the most stacks held'), statusBars,
           forgeDetails('statusTables', 'As tables', el('div', { class: 'table-wrap' }, split), el('div', { class: 'table-wrap' }, procs)));
         maths.push(el('p', { class: 'dim' }, 'With status effects: an expected-value fight in 0.05 s steps against this one target: each projectile procs its status chance, split by each damage type\'s share; Viral, Magnetic, Corrosive, Heat, Cold and Puncture stacks change the following hits; Slash, Heat, Toxin, Electricity and Gas tick, and Blast stacks go off after 1.5 s or all at once at 10 (wiki formulas, faction counted twice). Not counted: ' + sim.notModelled.join('; ') + '.'),
-          el('p', { class: 'dim' }, 'Estimates in the fight: status duration mods lengthen every status; Slash bleed hits shields like other damage; Blast detonations go through shields and armour like a hit; 10 Cold stacks count as frozen while procs keep them up (the game freezes for 3 s, then leaves 3 stacks).'));
+          el('p', { class: 'dim' }, 'Estimates in the fight: status duration mods lengthen every status; Slash bleed hits shields like other damage; Blast detonations go through shields and armour like a hit; 10 Cold stacks freeze the target for 3 s, then 3 stacks are left; the hit that breaks the shields passes 5% of the rest of it to health.'));
       }
     } else {
       out.push(el('p', { class: 'dim' }, forge.target.name ? 'No enemy called "' + forge.target.name + '" in the wiki table.' : 'Pick a target enemy to see time to kill.'));
@@ -2992,7 +3020,7 @@ function renderHephaestus() {
     enemyList, el('div', { class: 'row-actions' }, targetBox, el('span', { class: 'dim', title: 'The level the game shows over the enemy. In a Steel Path mission that is 100 above the star chart\'s number.', 'aria-description': 'The level the game shows over the enemy. In a Steel Path mission that is 100 above the star chart\'s number.' }, 'Level'), level, el('label', { class: 'dim', title: 'Steel Path: the enemy has 2.5 times the health and shields. The level stays the one you set.', 'aria-description': 'Steel Path: the enemy has 2.5 times the health and shields. The level stays the one you set.' }, sp, ' Steel Path'), strip),
     el('div', { class: 'row-actions' }, aimingTick.node,
       el('span', { class: 'dim', title: 'Weak points, for guns: the share of your hits that land on one. It changes the damage per second and the fight, not the damage per shot. A share above 0 also counts effects triggered by a weak point hit.', 'aria-description': 'Weak points, for guns: the share of your hits that land on one. It changes the damage per second and the fight, not the damage per shot. A share above 0 also counts effects triggered by a weak point hit.' }, 'Headshots / weak point hits %'), weakShare,
-      el('span', { class: 'dim', title: 'Melee only: x2 after 20 hits, +1 per 20 more, x12 at 220 (x13 Venka Prime). It multiplies heavy attacks and drives Blood Rush and Weeping Wounds; it does not multiply normal hits.', 'aria-description': 'Melee only: x2 after 20 hits, +1 per 20 more, x12 at 220 (x13 Venka Prime). It multiplies heavy attacks and drives Blood Rush and Weeping Wounds; it does not multiply normal hits.' }, 'Combo (melee)'), comboBox,
+      el('span', { class: 'dim', title: 'Melee only: x2 after 20 hits, +1 per 20 more, x12 at 220 (Venka Prime x13; Dex Nikana one every 11 hits, to x11). It multiplies heavy attacks and drives Blood Rush and Weeping Wounds; it does not multiply normal hits.', 'aria-description': 'Melee only: x2 after 20 hits, +1 per 20 more, x12 at 220 (Venka Prime x13; Dex Nikana one every 11 hits, to x11). It multiplies heavy attacks and drives Blood Rush and Weeping Wounds; it does not multiply normal hits.' }, 'Combo (melee)'), comboBox,
       el('span', { class: 'dim', title: 'A Warframe passive that fits this weapon. One that is always on (Excalibur with swords, Mesa with sidearms, Kullervo with melee, Saryn) is part of the arsenal\'s numbers. One that needs something to be true in a mission (Zephyr in the air, Yareli moving, Nyx with confused enemies) is counted only when you say so, and never in the Kata numbers.', 'aria-description': 'A Warframe passive that fits this weapon. One that is always on (Excalibur with swords, Mesa with sidearms, Kullervo with melee, Saryn) is part of the arsenal\'s numbers. One that needs something to be true in a mission (Zephyr in the air, Yareli moving, Nyx with confused enemies) is counted only when you say so, and never in the Kata numbers.' }, 'Warframe'), framePick, frameActive, frameAmount, frameAmountNote),
     forgeDetails('advanced', 'Advanced settings',
       el('p', { class: 'dim' }, 'Most builds never need these. Hover a label for what it does.'),

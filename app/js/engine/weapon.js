@@ -649,6 +649,8 @@
     // (s52, ability buffs one at a time: a second hit of one type as a share of the whole hit (extra...), and more
     // damage of one type as a share of the base damage like an elemental mod, kept apart (elem...).)
     extraVoid: 0, extraToxin: 0, extraViral: 0, extraHeat: 0, extraElectricity: 0, extraRadiation: 0, extraCorrosive: 0,
+    // (2026-12-27: extraSureToxin, the second hit always lands its status: Toxic Lash.)
+    extraSureToxin: 0,
     elemViral: 0, elemHeat: 0, elemCold: 0, elemElectricity: 0, elemToxin: 0, elemRadiation: 0, elemCorrosive: 0,
     // (Weak points: used for the share of hits you say land on one. multishotLocked: an Acuity mod is fitted.)
     weakPointDamage: 0, weakPointCritChance: 0, headshotMultiplier: 0, headshotDamage: 0, bodyshotDamage: 0, multishotLocked: 0,
@@ -840,6 +842,12 @@
     // Primary Plated Round (wiki): after a full reload, 15 x sqrt(5 x magazine) % added to base damage mods; lower ranks
     // are taken as a share of that (the page gives the top rank's table).
     if (sum.platedRound && w.magazineSize) sum.damage += sum.platedRound * 0.15 * Math.sqrt(5 * Math.max(1, Math.round(Number(w.magazineSize) * (1 + sum.magazine))));
+    // (2026-12-27) A riven's negative stat can take away more than there is: a rifle riven's -150% critical chance is common
+    // enough, for nothing else on the build raises it. The game has no critical chance, damage or shots below none, where
+    // these sums went on below zero: a build with such a riven was shown weaker than it is, or with negative damage. So
+    // chance and damage stop at none here and further down, a magazine holds at least one round, and what a build cannot
+    // do without (its shots, rates, reload, critical multiplier, status time) keeps a twentieth, as charge times do.
+    for (const k of ['multishot', 'critDamage', 'fireRate', 'reloadSpeed', 'chargeRate', 'windUp', 'statusDuration']) sum[k] = Math.max(-0.95, sum[k]);
     // An Acuity mod sets multishot back to the weapon's own, whatever else is fitted (wiki Primary Acuity).
     if (sum.multishotLocked) sum.multishot = 0;
     // (2026-12-20, weapon-coded abilities B2) An attack the game keeps out of some bonuses: w.unaffected names the sums
@@ -939,7 +947,7 @@
     // (s54) A slot of DE's list past the ones Pantheon has a name for is a damage type the game added: it is kept
     // under "Unknown damage N" and counted in the hit, with no weakness or status of its own, and the result says so.
     const unknownTypes = D.unknownSlots(base).map(u => u.type);
-    PHYSICAL.forEach((t, i) => { const v = (base[i] || 0) * (1 + physical[t] + (sum.physicalAll || 0)); if (v) types[t] = v; });
+    PHYSICAL.forEach((t, i) => { const v = (base[i] || 0) * Math.max(0, 1 + physical[t] + (sum.physicalAll || 0)); if (v) types[t] = v; });
     base.forEach((v, i) => { const t = D.slotType(i); if (v && !PHYSICAL.includes(t) && !PRIMARY.includes(t)) types[t] = (types[t] || 0) + v; });
     for (const [t, v] of Object.entries(elements)) types[t] = (types[t] || 0) + v;
     const preTotal = Object.values(types).reduce((a, b) => a + b, 0);
@@ -948,7 +956,7 @@
     // is not raised by the final multipliers, so here it is divided by them (the hit is factor x final multipliers).
     const coShare = coRule.share * (isMelee(w) ? coStanceShare(build.stanceName, 'Neutral') : 1);
     const coOn = coBonus > 0 && coRule.mode !== 'none' && coShare > 0;
-    const mult = !coOn || coRule.fixed ? 1 + sum.damage : coRule.mode === 'multiply' ? (1 + sum.damage) * (1 + coBonus * coShare) : 1 + sum.damage + coBonus * coShare / (1 + sum.finalDamage);
+    const mult = Math.max(0, !coOn || coRule.fixed ? 1 + sum.damage : coRule.mode === 'multiply' ? (1 + sum.damage) * (1 + coBonus * coShare) : 1 + sum.damage + coBonus * coShare / (1 + sum.finalDamage));
     const perType = {};
     for (const [t, v] of Object.entries(types)) perType[t] = quantize(v, baseTotal) * mult * (1 + sum.finalDamage);
     let perShot = Object.values(perType).reduce((a, b) => a + b, 0);
@@ -959,10 +967,26 @@
     // (s52) An ability's damage of one type: like an elemental mod (a share of the base damage, raised by the damage
     // mods and multipliers as the rest is), then a second hit as a share of the whole hit before any second hit.
     for (const t of D.ELEMENTAL) { const sh = sum['elem' + t]; if (sh > 0 && baseTotal > 0) perType[t] = (perType[t] || 0) + baseTotal * sh * mult * (1 + sum.finalDamage); }
+    // (2026-12-27) Such a buff raises its element's damage over time too, as an elemental mod does (WARFRAME Wiki, Gas
+    // Damage: "Gas Damage Bonuses include Valence Formation"; taken the same for the other buffs of this kind).
+    for (const t of D.ELEMENTAL) { const sh = sum['elem' + t]; if (sh > 0) elementBonus[t] = (elementBonus[t] || 0) + sh; }
     perShot = Object.values(perType).reduce((a, b) => a + b, 0);
     const hitBeforeExtras = perShot;
-    if (sum.extraCold && perShot) { perType.Cold = (perType.Cold || 0) + perShot * sum.extraCold; perShot = Object.values(perType).reduce((a, b) => a + b, 0); }
-    for (const t of ['Void', 'Toxin', 'Viral', 'Heat', 'Electricity', 'Radiation', 'Corrosive', 'Gas', 'Blast', 'Magnetic']) { const sh = sum['extra' + t]; if (sh > 0 && hitBeforeExtras > 0) perType[t] = (perType[t] || 0) + hitBeforeExtras * sh; }
+    // (2026-12-27) A second hit is a hit of its own (WARFRAME Wiki, Extra Hit): the weapon's own hit keeps the chances of
+    // its statuses (ownTypes), the second one rolls its own status, damage over time from it starts from its own damage,
+    // and faction bonuses raise it once more than the hit (an ability's here, sum.dotExtra; a mod's where the enemy is
+    // known). The page's example: Toxic Lash on 100 damage with +90% Toxin is 57, its status ticks for 57 x 0.5 x 1.9.
+    // extraHits: [{ type, damage (one projectile's, before crits), lands: 'sure', 'rolls' or 'counted' (its status is in
+    // forcedProcs already: Sangodae's Cold) }].
+    const ownTypes = Object.assign({}, perType), extraHits = [], again = 1 + Math.max(0, sum.dotExtra);
+    const second = t => {
+      const damage = hitBeforeExtras * sum['extra' + t] * again;
+      if (!(damage > 0)) return;
+      perType[t] = (perType[t] || 0) + damage;
+      extraHits.push({ type: t, damage, lands: sum['extraSure' + t] > 0 ? 'sure' : t === 'Cold' && sum.forcedCold ? 'counted' : 'rolls' });
+    };
+    second('Cold');
+    for (const t of ['Void', 'Toxin', 'Viral', 'Heat', 'Electricity', 'Radiation', 'Corrosive', 'Gas', 'Blast', 'Magnetic']) second(t);
     perShot = Object.values(perType).reduce((a, b) => a + b, 0);
 
     const multishot = (Number(w.multishot) || 1) * (1 + sum.multishot);
@@ -972,13 +996,14 @@
     // melee weapon, the only kind with heavy attacks, slams and slide attacks. An Arch-melee and a companion's blade build
     // no combo (s53, audit N2: the wiki gives Arch-melee no combo time).
     const melee = isMelee(w), ground = w.productCategory === 'Melee';
-    const combo = hasCombo(w) ? Math.max(1, Math.min(13, Number(conds.comboMultiplier) || 1)) : 1;
+    const comboRule = comboRuleOf(w);
+    const combo = hasCombo(w) ? Math.max(1, Math.min(comboRule.most, Number(conds.comboMultiplier) || 1)) : 1;
     const comboCrit = sum.critChancePerCombo * (combo - 1);
     // A weapon record can say that its base critical chance grows with the build's status chance, or its base status
     // chance with the critical chance (Incarnon evolutions: Dera's High Ground, "+25% of current Status Chance to base
     // Critical Chance, up to 35%"; the owner's Dera Vandal arsenal, 2026-11-26: status 108% -> critical 8% + 27% = 35%).
     // w.critFromStatus / w.statusFromCrit: { k, max }. Each is worked out from the other stat without its own bonus.
-    const statMult = (1 + sum.statusChance + sum.statusChancePerCombo * (combo - 1)) * (1 + sum.statusChanceFinal), critMult = 1 + sum.critChance + comboCrit;
+    const statMult = Math.max(0, 1 + sum.statusChance + sum.statusChancePerCombo * (combo - 1)) * (1 + sum.statusChanceFinal), critMult = Math.max(0, 1 + sum.critChance + comboCrit);
     const plainStatus = (Number(w.procChance) || 0) * statMult + sum.statusChanceFlat, plainCrit = (Number(w.criticalChance) || 0) * critMult + sum.critChanceFlat;
     const grow = (rule, from) => (rule && Number(rule.k) > 0 ? Math.min(Number(rule.max) > 0 ? Number(rule.max) : Infinity, Number(rule.k) * Math.max(0, from)) : 0);
     // (critFromStatus.from: the base status chance to read in place of this record's own; an Incarnon form reads the normal attack's.)
@@ -1003,19 +1028,20 @@
     // (s57) A heavy attack's damage-mod bracket, with the Condition Overload-style bonus by its rule and the stance's
     // share for heavy attacks (perShot / mult is the hit with its final multipliers, which the "add" bonus is not raised by).
     const coHeavy = coOn && !coRule.fixed ? coBonus * coRule.share * coStanceShare(build.stanceName, 'Heavy Attack') : 0;
-    const heavyBracket = extra => (coRule.mode === 'multiply' ? (1 + sum.damage + extra) * (1 + coHeavy) : 1 + sum.damage + extra + coHeavy / (1 + sum.finalDamage));
+    const heavyBracket = extra => Math.max(0, coRule.mode === 'multiply' ? (1 + sum.damage + extra) * (1 + coHeavy) : 1 + sum.damage + extra + coHeavy / (1 + sum.finalDamage));
+    const hitUnmodded = mult > 0 ? perShot / mult : 0;
     let heavy = null;
     const mf = ground ? meleeFacts(w) : null;
     if (ground && mf.heavy) {
       const heavyMultiplier = mf.heavy;
-      const perHit = (perShot / mult) * heavyBracket(sum.heavyDamage) * heavyMultiplier * combo;
-      const hcc = (Number(w.criticalChance) || 0) * (1 + sum.critChance + sum.critChanceHeavyExtra + comboCrit) + sum.critChanceFlat;
+      const perHit = hitUnmodded * heavyBracket(sum.heavyDamage) * heavyMultiplier * combo;
+      const hcc = critBase * Math.max(0, 1 + sum.critChance + sum.critChanceHeavyExtra + comboCrit) + sum.critChanceFlat;
       const efficiency = Math.min(0.9, sum.heavyEfficiency);
-      const hits = combo >= 2 ? (combo - 1) * 20 : 0;
+      const hits = combo >= 2 ? (combo - 1) * comboRule.hits : 0;
       const kept = Math.floor(hits * efficiency);
       heavy = {
         multiplier: heavyMultiplier, thrown: !!mf.heavyThrown, radius: mf.heavyThrown ? mf.heavyRadius : null, combo, perHit, critChance: hcc, avgCrit: 1 + hcc * (critMultiplier - 1),
-        windUp: mf.windUp ? mf.windUp / (1 + sum.windUp) : null, efficiency, comboAfter: kept >= 20 ? 1 + Math.floor(kept / 20) : 1,
+        windUp: mf.windUp ? mf.windUp / (1 + sum.windUp) : null, efficiency, comboAfter: 1 + Math.floor(kept / comboRule.hits),
         initialCombo: sum.initialCombo
       };
       heavy.avgHit = heavy.perHit * heavy.avgCrit;
@@ -1024,11 +1050,11 @@
       // mods; Dreamer's Wrath multiplies the chance and adds to critical damage mods; Discipline's Merit makes it every
       // N hits. Condition's Perfection's status chance is added to status chance mods (the page does not say how).
       if (sum.tennokai) {
-        const tPerHit = (perShot / mult) * heavyBracket(sum.heavyDamage + sum.tennokaiDamage) * heavyMultiplier * combo;
+        const tPerHit = hitUnmodded * heavyBracket(sum.heavyDamage + sum.tennokaiDamage) * heavyMultiplier * combo;
         const tCritMultiplier = critMultiplier + baseCritMultiplier * sum.tennokaiCritDamage;
         const chance = sum.tennokaiEvery ? 1 / sum.tennokaiEvery : Math.min(1, 0.15 * (1 + sum.tennokaiChance));
         heavy.tennokai = { perHit: tPerHit, critMultiplier: tCritMultiplier, avgHit: tPerHit * (1 + hcc * (tCritMultiplier - 1)), chance, every: sum.tennokaiEvery || null,
-          statusChance: (Number(w.procChance) || 0) * (1 + sum.statusChance + sum.statusChancePerCombo * (combo - 1) + sum.tennokaiStatusChance) * (1 + sum.statusChanceFinal) };
+          statusChance: statusBase * Math.max(0, 1 + sum.statusChance + sum.statusChancePerCombo * (combo - 1) + sum.tennokaiStatusChance) * (1 + sum.statusChanceFinal) + sum.statusChanceFlat };
       }
     }
     // The arsenal's fire rate, and the rate shots really leave at. A charged shot must be held first (wiki Damage/
@@ -1052,7 +1078,7 @@
     // time 0.67 s = 1 / 1.5). With none fitted this is the line it was.
     const chargeFactor = !chargeTime ? 1 : sum.chargeRate ? (1 / (chargeTime / Math.max(0.05, 1 + sum.fireRate + sum.chargeRate) + 1 / ((Number(w.fireRate) || 1) * Math.max(0.05, 1 + sum.fireRate)))) / ((Number(w.fireRate) || 1) * Math.max(0.05, 1 + sum.fireRate)) : 1 / (1 + chargeTime * (Number(w.fireRate) || 1));
     const ammoCost = rateFacts && Number(rateFacts.ammoCost) > 0 && w.productCategory !== 'SpecialItems' ? Number(rateFacts.ammoCost) : 1;
-    const magazine = w.magazineSize ? Math.round(Number(w.magazineSize) * (1 + sum.magazine)) + sum.magazineFlat : null;
+    const magazine = w.magazineSize ? Math.max(1, Math.round(Number(w.magazineSize) * (1 + sum.magazine)) + sum.magazineFlat) : null;
     // Ammo efficiency (wiki Ammo): each shot uses 1 - efficiency of a round, sources add, capped at 75%.
     const ammoEfficiency = Math.max(0, Math.min(0.75, sum.ammoEfficiency));
     const magazineShots = magazine ? magazine / ammoCost / (1 - ammoEfficiency) : null;
@@ -1082,7 +1108,7 @@
     // Vigilante: on a crit, p chance of one tier more ("X% chance for +100% flat crit chance on crits", wiki Vigilante Set),
     // so the expected tier is CC + p x min(CC, 1).
     // (Wave E round 3) Cull the Weak: the hits that are not critical (1 - CC of them, none past 100%) deal more.
-    const avgCrit = 1 + (critChance + vigilante * Math.min(critChance, 1)) * (critMultiplier - 1) + sum.nonCritDamage * Math.max(0, 1 - critChance);
+    const avgCrit = Math.max(0, 1 + (critChance + vigilante * Math.min(critChance, 1)) * (critMultiplier - 1) + sum.nonCritDamage * Math.max(0, 1 - critChance));
     // Melee Duplicate (wiki): a critical hit of the first tier strikes a second time, as a hit of its own. Taken at full
     // damage (the page does not say). Chance of exactly the first tier: CC below 100%, 2 - CC between 100% and 200%.
     const strikeFactor = 1 + (melee ? Math.min(1, sum.duplicateOnCrit) * Math.max(0, critChance <= 1 ? critChance : 2 - critChance) : 0);
@@ -1096,10 +1122,11 @@
     const wpBase = Number(conds.weakPointMultiplier) > 0 ? Number(conds.weakPointMultiplier) : 3;
     const wpHead = conds.weakPointHead !== false;
     const wpMultiplier = (wpBase + (wpHead ? 1.5 : 1) * sum.weakPointDamage) * (wpHead ? 1 + sum.headshotMultiplier + sum.headshotDamage : 1);
-    const wpCritChance = (Number(w.criticalChance) || 0) * (1 + sum.critChance + comboCrit + sum.weakPointCritChance) + sum.critChanceFlat;
+    // (2026-12-27) From the same base as the hit's (critBase: with what an evolution adds from the status chance).
+    const wpCritChance = critBase * Math.max(0, 1 + sum.critChance + comboCrit + sum.weakPointCritChance) + sum.critChanceFlat;
     const wpAvgCrit = 1 + (wpCritChance + vigilante * Math.min(wpCritChance, 1)) * ((wpHead ? 2 : 1) * critMultiplier - 1);
     const bodyFactor = melee ? 1 : Math.max(0, 1 + sum.bodyshotDamage);
-    const aimFactor = (1 - wpShare) * bodyFactor + wpShare * wpMultiplier * wpAvgCrit / avgCrit;
+    const aimFactor = (1 - wpShare) * bodyFactor + (avgCrit > 0 ? wpShare * wpMultiplier * wpAvgCrit / avgCrit : 0);
     const weak = melee ? null : { share: wpShare, base: wpBase, head: wpHead, multiplier: wpMultiplier, critChance: wpCritChance, avgCrit: wpAvgCrit, bodyFactor,
       hit: perShot * wpMultiplier, avgHit: perShot * wpMultiplier * wpAvgCrit, factor: aimFactor };
     // Slams (wiki Melee): 2x weapon damage (3x heavy slams), x (1 + Slam Damage) as its own multiplier; heavy slams
@@ -1110,7 +1137,7 @@
     let slide = null;
     if (ground && mf.slide) {
       const sm = mf.slide;
-      const scc = (Number(w.criticalChance) || 0) * (1 + sum.critChance + comboCrit + sum.slideCritChance) + sum.critChanceFlat;
+      const scc = critBase * Math.max(0, 1 + sum.critChance + comboCrit + sum.slideCritChance) + sum.critChanceFlat;
       slide = { multiplier: sm, hit: perShot * sm, critChance: scc, avgCrit: 1 + scc * (critMultiplier - 1) };
       slide.avgHit = slide.hit * slide.avgCrit;
     }
@@ -1128,7 +1155,7 @@
         stealthCritical: frow.stealth > 0 ? halfBase * frow.stealth * (stealth + critMultiplier) * bonus : null,
         multipliers: { ground: frow.ground || null, stealth: frow.stealth || null, back: frow.back || null, front: frow.front || null } };
     }
-    const meleeExtra = melee ? { finisher, finisherBonus: 1 + sum.finisherDamage, comboPerHit: 1 + Math.max(0, sum.extraComboChance), hitsPerTier: 20 / (1 + Math.max(0, sum.extraComboChance)),
+    const meleeExtra = melee ? { finisher, finisherBonus: 1 + sum.finisherDamage, comboPerHit: 1 + Math.max(0, sum.extraComboChance), hitsPerTier: comboRule.hits / (1 + Math.max(0, sum.extraComboChance)),
       comboOnBleed: sum.comboOnBleed, range: mf && mf.reach != null ? mf.reach + sum.range : w.range != null ? Number(w.range) + sum.range : null, rangeAdded: sum.range, meleeFrom: mf ? mf.from : '',
       armorPerHit: (perType.Impact || 0) > 0 ? sum.armorPerHit : 0 } : null;
     let slam = null;
@@ -1139,17 +1166,17 @@
         multiplier: sm, slamDamage: sum.slamDamage, radius: mf.slamRadius,
         hit: perShot * sm * (1 + sum.slamDamage), edge: 0.5,
         heavyMultiplier: hsm, heavyRadius: mf.heavySlamRadius, heavyEdge: 0.7,
-        heavyHit: hsm ? (perShot / mult) * heavyBracket(sum.heavyDamage) * hsm * combo * (1 + sum.slamDamage) : null
+        heavyHit: hsm ? hitUnmodded * heavyBracket(sum.heavyDamage) * hsm * combo * (1 + sum.slamDamage) : null
       };
       slam.avgHit = slam.hit * avgCrit;
       slam.heavyAvgHit = slam.heavyHit == null ? null : slam.heavyHit * avgCrit;
     }
     const statusWeights = {};
-    for (const [t, v] of Object.entries(perType)) statusWeights[t] = perShot ? v / perShot : 0;
+    for (const t of Object.keys(perType)) statusWeights[t] = perShot ? (ownTypes[t] || 0) / hitBeforeExtras : 0;
 
     return {
       baseTotal, preTotal, preTypes: types, perType, perShot, multishot, critChance, critMultiplier, avgCrit, statusChance, fireRate, arsenalFireRate, chargeTime: chargeTime ? chargeTime / Math.max(0.05, 1 + sum.fireRate + sum.chargeRate) : 0, ammoCost,
-      magazine, reload, statusWeights, factions, damageBonus: sum.damage, damageFactor: mult, conditionOverload: { bonus: coBonus, mode: coOn ? coRule.mode : 'none', share: coOn ? coShare : 0, fixed: coOn ? coRule.fixed : null, why: coRule.why }, statusDuration: sum.statusDuration, statusDamage: sum.statusDamage, spool, burstShotRate: burstShotRate || null, statusDamageFinal: sum.statusDamageFinal, statusModFactor: Math.max(0, 1 + sum.statusChance), deathBlasts, needsPrimary, nonCritDamage: sum.nonCritDamage, convertPhysical, clawElement, compression: compressed, bleedDamage: sum.bleedDamage, bleedDuration: sum.bleedDuration, finalMultiplier: 1 + sum.finalDamage, dotExtra: sum.dotExtra, punchThroughAdded: sum.punchThrough, blastRadius: sum.blastRadius, fireRateLocked,
+      magazine, reload, statusWeights, extraHits, factions, damageBonus: Math.max(-1, sum.damage), damageFactor: mult, conditionOverload: { bonus: coBonus, mode: coOn ? coRule.mode : 'none', share: coOn ? coShare : 0, fixed: coOn ? coRule.fixed : null, why: coRule.why }, statusDuration: sum.statusDuration, statusDamage: sum.statusDamage, spool, burstShotRate: burstShotRate || null, statusDamageFinal: sum.statusDamageFinal, statusModFactor: Math.max(0, 1 + sum.statusChance), deathBlasts, needsPrimary, nonCritDamage: sum.nonCritDamage, convertPhysical, clawElement, compression: compressed, bleedDamage: sum.bleedDamage, bleedDuration: sum.bleedDuration, finalMultiplier: 1 + sum.finalDamage, dotExtra: sum.dotExtra, punchThroughAdded: sum.punchThrough, blastRadius: sum.blastRadius, fireRateLocked,
       // (The weapon's own punch through comes from the wiki table when the page has it: build.weaponPunchThrough.)
       punchThrough: (Number(build.weaponPunchThrough) || 0) + sum.punchThrough, punchThroughKnown: build.weaponPunchThrough != null,
       // (Statuses applied on every projectile whatever the status chance: Narin's Sangodae gives one Cold.)
@@ -1189,10 +1216,17 @@
     Grineer: [q => 1 + 0.015 * Math.pow(q, 2.12), q => 1 + 10.7332 * Math.pow(q, 0.72)],
     Corpus: [q => 1 + 0.015 * Math.pow(q, 2.12), q => 1 + 13.4165 * Math.pow(q, 0.55)],
     Infested: [q => 1 + 0.0225 * Math.pow(q, 2.12), q => 1 + 16.0998 * Math.pow(q, 0.72)],
-    Techrot: [q => 1 + 0.02 * Math.pow(q, 2.12), q => 1 + 15.0998 * Math.pow(q, 0.7)]
+    Techrot: [q => 1 + 0.02 * Math.pow(q, 2.12), q => 1 + 15.0998 * Math.pow(q, 0.7)],
+    // (2026-12-27, WARFRAME Wiki, Enemy Level Scaling, and the numbers its enemy pages use, Module:Enemies/infobox) The
+    // Corrupted (the table's Orokin) and the Anarchs have a curve of their own; the Murmur, Sentients and everyone else
+    // the default one, far below the Grineer's (level 200: about x151 against x494), which they were given before.
+    Orokin: [q => 1 + 0.015 * Math.pow(q, 2.1), q => 1 + 10.7332 * Math.pow(q, 0.685)],
+    other: [q => 1 + 0.015 * Math.pow(q, 2), q => 1 + 10.7332 * Math.pow(q, 0.5)]
   };
   const SHIELD = {
     Corpus: [q => 1 + 0.02 * Math.pow(q, 1.76), q => 1 + 2 * Math.pow(q, 0.76)],
+    Orokin: [q => 1 + 0.02 * Math.pow(q, 1.75), q => 1 + 2 * Math.pow(q, 0.75)],
+    Techrot: [q => 1 + 0.02 * Math.pow(q, 1.76), q => 1 + 3.5 * Math.pow(q, 0.76)],
     default: [q => 1 + 0.02 * Math.pow(q, 1.75), q => 1 + 1.6 * Math.pow(q, 0.75)]
   };
   const ARMOR = [q => 1 + 0.005 * Math.pow(q, 1.75), q => 1 + 0.4 * Math.pow(q, 0.75)];
@@ -1201,7 +1235,48 @@
     if (/Corpus/.test(faction)) return HEALTH.Corpus; // includes Corpus Amalgam
     if (/Infest/.test(faction)) return HEALTH.Infested;
     if (/Techrot/.test(faction)) return HEALTH.Techrot;
-    return HEALTH.Grineer; // Grineer, Scaldra and others use the Grineer curve until their own is sourced
+    if (/Orokin|Corrupted|Anarch/.test(faction)) return HEALTH.Orokin;
+    if (/Grineer|Scaldra/.test(faction)) return HEALTH.Grineer;
+    return HEALTH.other;
+  }
+  function shieldCurve(faction) {
+    if (/Corpus/.test(faction)) return SHIELD.Corpus;
+    if (/Techrot/.test(faction)) return SHIELD.Techrot;
+    if (/Orokin|Corrupted|Anarch/.test(faction)) return SHIELD.Orokin;
+    return SHIELD.default;
+  }
+  // The share of a hit an enemy's armour lets through (2026-12-27): 1 - 90% x the square root of (armour / 2,700), armour
+  // at most 2,700. Sources: WARFRAME Wiki, Armor and Damage/Calculation; Abacus Prime's guide to enemy armour, checked
+  // against Simulacrum readings (Update 45): 200 armour stops 24.5%, 675 stops 45%, 1,350 stops 63.6%, 2,700 stops 90%.
+  // Before, Pantheon took it as a straight line: right at 0 and 2,700, and up to 22 points too little in between.
+  const ARMOR_MOST = 2700, ARMOR_LEAST = 200;
+  function armorPasses(armor) {
+    const a = Math.max(0, Math.min(ARMOR_MOST, Number(armor) || 0));
+    return 1 - 0.9 * Math.sqrt(a / ARMOR_MOST);
+  }
+  // Toxin goes past an enemy's shields to its health, a hit as well as its status (WARFRAME Wiki, Damage/Toxin Damage;
+  // Overguard does stop it). The damage-type table lists that for a Tenno's shields only.
+  function skipsShields(damageTypes, type) { return type === 'Toxin' || bypasses(damageTypes, type, 'Shield'); }
+  // The seconds to bring an enemy down at a steady damage: its shields first, while what goes past them (`pastDps`)
+  // already reaches its health, then the rest of its health.
+  function secondsToKill(target, healthDps, shieldDps, pastDps) {
+    const past = Math.max(0, Number(pastDps) || 0), shields = target.shield > 0 ? target.shield / Math.max(shieldDps, 1e-9) : 0;
+    if (past > 0 && past * shields >= target.health) return target.health / past;
+    return shields + (target.health - past * shields) / Math.max(healthDps, 1e-9);
+  }
+  // Whole hits to bring an enemy down. A hit that breaks the shields passes only 5% of what is left of it to health
+  // (the enemy's shield gate; Abacus Prime's reading: pellets of 233 showed 12), so shields and health never share a hit.
+  const GATE_PASSES = 0.05;
+  function hitsToKill(target, toHealth, toShield, past) {
+    let health = target.health, hits = 0;
+    if (target.shield > 0) {
+      const p = Math.max(0, Number(past) || 0);
+      if (p > 0 && !(target.shield / Math.max(toShield, 1e-9) * p < health)) return Math.ceil(health / p - 1e-9);
+      const need = target.shield / Math.max(toShield, 1e-9);
+      hits = Math.ceil(need - 1e-9);
+      health -= hits * p + (hits - need) * Math.max(0, toHealth - p) * GATE_PASSES;
+    }
+    return hits + Math.max(0, Math.ceil(health / Math.max(toHealth, 1e-9) - 1e-9));
   }
 
   // enemy: wiki record { General:{Faction}, Stats:{Health, Shield, Armor, BaseLevel} }
@@ -1245,13 +1320,15 @@
     // on the Steel Path" now says level 200, so it measures the same enemy as before; saved builds were moved the
     // same way (helper/Pantheon.Builds.psm1).
     const lvl = Number(level);
-    // Level scaling follows the enemy's own faction (Unknown -> the Grineer curve, as before); weaknesses and bane use `faction`.
-    const scaleAs = own || 'Grineer';
-    const hc = healthCurve(scaleAs), sc = /Corpus/.test(scaleAs) ? SHIELD.Corpus : SHIELD.default;
+    // Level scaling follows the enemy's own faction (one with none: the default curves); weaknesses and bane use `faction`.
+    const scaleAs = own || 'Unaffiliated';
+    const hc = healthCurve(scaleAs), sc = shieldCurve(scaleAs);
     const health = (Number(st.Health) || 0) * smooth(lvl, baseLevel, hc[0], hc[1], 70, 80) * (steelPath ? 2.5 : 1);
     const shield = (Number(st.Shield) || 0) * smooth(lvl, baseLevel, sc[0], sc[1], 70, 80) * (steelPath ? 2.5 : 1);
-    const armor = Math.min(2700, (Number(st.Armor) || 0) * smooth(lvl, baseLevel, ARMOR[0], ARMOR[1], 70, 80));
-    return { faction, ownFaction: own || 'Unknown', level: lvl, health, shield, armor };
+    // (2026-12-27) An enemy with armour never starts below 200 (Update 36's notes), and the game keeps it as a whole
+    // number, rounded down: a level 50 Lancer has 553 (Abacus Prime, read in the game).
+    const armor = Number(st.Armor) > 0 ? Math.floor(Math.max(ARMOR_LEAST, Math.min(ARMOR_MOST, Number(st.Armor) * smooth(lvl, baseLevel, ARMOR[0], ARMOR[1], 70, 80))) + 1e-9) : 0;
+    return { faction, ownFaction: own || 'Unknown', level: lvl, health, shield, armor, boss: /\bBoss\b/.test(String(g.Type || '')) };
   }
 
   // Weakness from the wiki damage-type table (its "data" object): x1.5 if the health class or "Shield"
@@ -1281,29 +1358,38 @@
     return best;
   }
 
+  // A result's damage by type against an enemy a faction mod is for: every type once times the bonus, a second hit's part
+  // twice (WARFRAME Wiki, Extra Hit). Without a bonus or a second hit it is the result's own list.
+  function typesWithBane(result, bane) {
+    const own = result.perType || {}, out = {};
+    for (const [t, v] of Object.entries(own)) out[t] = v * bane;
+    if (bane !== 1) for (const e of result.extraHits || []) if (out[e.type] != null) out[e.type] += e.damage * (bane - 1) * bane;
+    return out;
+  }
+
   // Direct-hit time-to-kill (no status damage): shields first, then health through armour.
   function versusTarget(result, target, damageTypes, armorStripPercent) {
     const armor = target.armor * (1 - (Number(armorStripPercent) || 0) / 100);
-    const armorFactor = 1 - 0.9 * Math.min(armor, 2700) / 2700; // codex 6.1
+    const armorFactor = armorPasses(armor);
     const bane = baneFor(result.factions, target.faction);
-    let toHealth = 0, toShield = 0;
-    for (const [t, v] of Object.entries(result.perType)) {
-      toHealth += v * typeMultiplier(damageTypes, t, target.faction) * bane * (bypasses(damageTypes, t, 'Armor') ? 1 : armorFactor);
+    let toHealth = 0, toShield = 0, past = 0;   // past: the part of a hit that reaches health through standing shields
+    for (const [t, v] of Object.entries(typesWithBane(result, bane))) {
+      const h = v * typeMultiplier(damageTypes, t, target.faction) * (bypasses(damageTypes, t, 'Armor') ? 1 : armorFactor);
+      toHealth += h;
       // Shields: no armour; the table's "Shield" weakness applies; a type that bypasses shields skips them (codex 6.3).
-      if (!bypasses(damageTypes, t, 'Shield')) toShield += v * typeMultiplier(damageTypes, t, 'Shield') * bane;
+      if (skipsShields(damageTypes, t)) past += h; else toShield += v * typeMultiplier(damageTypes, t, 'Shield');
     }
     const shotsPerSecond = result.multishot * result.avgCrit * result.fireRate * (result.aimFactor == null ? 1 : result.aimFactor) * (result.strikeFactor || 1);
     const healthDps = toHealth * shotsPerSecond;
     const shieldDps = toShield * shotsPerSecond;
-    const seconds = (target.shield ? target.shield / Math.max(shieldDps, 1e-9) : 0) + target.health / Math.max(healthDps, 1e-9);
-    const out = { armorFactor, bane, healthDps, shieldDps, ttk: seconds, perShotToHealth: toHealth * result.avgCrit };
+    const pastDps = past * shotsPerSecond;
+    const out = { armorFactor, bane, healthDps, shieldDps, pastDps, ttk: secondsToKill(target, healthDps, shieldDps, pastDps), perShotToHealth: toHealth * result.avgCrit };
     // Heavy attack: the same damage-type split, scaled to the heavy hit, with its own average crit.
     if (result.heavy && result.perShot) {
       const scale = result.heavy.perHit / result.perShot * result.heavy.avgCrit;
       out.heavyToHealth = toHealth * scale;
       out.heavyToShield = toShield * scale;
-      // Heavies to kill: shields then health, the same continuous model as time to kill, rounded up to whole hits.
-      out.heavyHits = Math.ceil((target.shield ? target.shield / Math.max(out.heavyToShield, 1e-9) : 0) + target.health / Math.max(out.heavyToHealth, 1e-9) - 1e-9);
+      out.heavyHits = hitsToKill(target, out.heavyToHealth, out.heavyToShield, past * scale);
     }
     return out;
   }
@@ -1321,24 +1407,33 @@
   function tierChance(cc, k) { const n = Math.floor(Math.max(0, cc)), f = Math.max(0, cc) - n; return k === n ? 1 - f : k === n + 1 ? f : 0; }
   function hitNumbers(result, target, damageTypes, armorStripPercent) {
     const armor = (target.armor || 0) * (1 - (Number(armorStripPercent) || 0) / 100);
-    const armorFactor = 1 - 0.9 * Math.min(armor, 2700) / 2700;
+    const armorFactor = armorPasses(armor);
     const bane = baneFor(result.factions, target.faction);
-    let toHealth = 0, toShield = 0;
-    for (const [t, v] of Object.entries(result.perType || {})) {
-      toHealth += v * typeMultiplier(damageTypes, t, target.faction) * bane * (bypasses(damageTypes, t, 'Armor') ? 1 : armorFactor);
-      if (!bypasses(damageTypes, t, 'Shield')) toShield += v * typeMultiplier(damageTypes, t, 'Shield') * bane;
-    }
+    // (2026-12-27) A second hit (Toxic Lash, Xata's Whisper) shows a number of its own, so it has rows of its own.
+    const on = types => {
+      const out = { health: 0, shield: 0 };
+      for (const [t, v] of Object.entries(types)) {
+        out.health += v * typeMultiplier(damageTypes, t, target.faction) * (bypasses(damageTypes, t, 'Armor') ? 1 : armorFactor);
+        if (!skipsShields(damageTypes, t)) out.shield += v * typeMultiplier(damageTypes, t, 'Shield');
+      }
+      return out;
+    };
+    const all = on(typesWithBane(result, bane)), toHealth = all.health, toShield = all.shield, extras = result.extraHits || [];
+    const ownHit = {};
+    for (const [t, v] of Object.entries(result.perType || {})) ownHit[t] = (v - extras.reduce((s, e) => s + (e.type === t ? e.damage : 0), 0)) * bane;
+    const first = extras.length ? on(ownHit) : all;
     const rows = [];
     const cm = result.critMultiplier || 1;
     // A kind of hit at every tier it can reach (and one above, so a number you saw can still be named).
-    const add = (key, label, scale, cc, critMult, headCrit) => {
+    const add = (key, label, scale, cc, critMult, headCrit, of) => {
+      const deals = of || first;
       const top = Math.min(5, Math.max(1, Math.floor(Math.max(0, cc)) + 1));
       for (let k = 0; k <= top; k++) {
         const tier = k === 0 ? 1 : 1 + k * ((headCrit ? 2 : 1) * critMult - 1);
         const word = TIER_WORD[Math.min(k, 3)] + (k > 3 ? ' tier ' + k : '');
         const chance = tierChance(cc, k);
-        rows.push({ key: key + k, label: label + word, value: toHealth * scale * tier, colour: TIER_COLOUR[Math.min(k, 3)], layer: 'health', chance });
-        if (target.shield > 0 && toShield > 0) rows.push({ key: key + k + 's', label: label + word + ', on shields', value: toShield * scale * tier, colour: 'cyan', layer: 'shield', chance });
+        rows.push({ key: key + k, label: label + word, value: deals.health * scale * tier, colour: TIER_COLOUR[Math.min(k, 3)], layer: 'health', chance });
+        if (target.shield > 0 && deals.shield > 0) rows.push({ key: key + k + 's', label: label + word + ', on shields', value: deals.shield * scale * tier, colour: 'cyan', layer: 'shield', chance });
       }
     };
     const body = result.weak ? result.weak.bodyFactor : 1;
@@ -1349,6 +1444,11 @@
       if (result.heavy.tennokai) add('tennokai', 'Tennokai heavy', result.heavy.tennokai.perHit / result.perShot, result.heavy.critChance || 0, result.heavy.tennokai.critMultiplier, false);
     }
     if (result.slide) add('slide', 'Slide attack', result.slide.multiplier, result.slide.critChance || 0, cm, false);
+    for (const e of extras) {
+      const deals = on({ [e.type]: e.damage * bane * bane });
+      add('extra' + e.type, 'Extra ' + e.type + ' hit with it', body, result.critChance || 0, cm, false, deals);
+      if (result.weak && result.weak.share > 0) add('extraWeak' + e.type, 'Extra ' + e.type + ' hit with a ' + (result.weak.head ? 'head' : 'weak point') + ' hit', result.weak.multiplier, result.weak.critChance || 0, cm, result.weak.head, deals);
+    }
     return { rows, toHealth, toShield, armorFactor, bane };
   }
   // A number as the game wrote it -> its value: "1,437" (full display), "1.4K" / "2.3M" (abbreviated; a comma there
@@ -1719,6 +1819,12 @@
   }
   // (s53, audit N2) Only a Warframe's own melee weapon: the wiki lists no combo time for any Arch-melee, though the
   // game data carries a combo duration for them. Not checked in the game.
+  // Combo points for a tier, and the highest tier (WARFRAME Wiki, Melee Combo and Dex Nikana, read 2026-12-27): 20 and x12;
+  // Venka Prime to x13; Dex Nikana 11 and x11 ("every 11 hits (down from 20), but max multiplier is reduced to 11x").
+  function comboRuleOf(w) {
+    const n = String((w && w.name) || '');
+    return /^Dex Nikana$/i.test(n) ? { hits: 11, most: 11 } : { hits: 20, most: /^Venka Prime$/i.test(n) ? 13 : 12 };
+  }
   function hasCombo(w) { const c = w && w.productCategory; return c === 'Melee' && !w.claws; }
   function weaponClass(w) {
     const p = String(w.uniqueName || '');
@@ -1872,7 +1978,7 @@
     return Object.keys(out).length ? out : null;
   }
   function frameArcaneTarget(arcane) {
-    if (!arcane || !Array.isArray(arcane.levelStats) || arcaneType(arcane) !== 'Warframe') return null;
+    if (!arcane || !Array.isArray(arcane.levelStats) || !arcane.levelStats.length || arcaneType(arcane) !== 'Warframe') return null;
     if (arcane.name === 'Arcane Avenger') return ['All'];
     // Arcane Hot Shot, Arcane Crepuscular, Theorem Demulcent: every weapon (wiki). The other two Theorem arcanes act on
     // orbs and companions, not on your weapon.
@@ -2203,7 +2309,7 @@
   // (2026-12-23) A weapon's hit with no mods, by the same calculation that scores it (computeWeapon): an exalted weapon's
   // ability bonus (innateDamage) and ramp (rampFactor) as the score counts them. The planner's words use it.
   function bareHit(w) { return w ? computeWeapon({ weapon: w, mods: [], conditions: {} }).perShot : 0; }
-  const api = { frameArcaneElements, bareHit, TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
+  const api = { armorPasses, typesWithBane, secondsToKill, hitsToKill, frameArcaneElements, bareHit, TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonWeapon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

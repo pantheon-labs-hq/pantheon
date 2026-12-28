@@ -13,7 +13,7 @@
 #     Update-PantheonRivenScreen), or Pantheon ending.
 # What it keeps: no picture (each is let go once read), and no reading on disk: the newest 60 sure ones are held in memory
 # until the next start of the check, for the page to compare with the inventory. The tables it checks against are kept once
-# per game build in <data>\readers\riven-<build>.json.
+# per game build in <data>\readers\riven2-<build>.json.
 # What it sends: nothing. What it refuses: any key, click or memory read of the game.
 # Tests: tools\Test-RivenCheck.ps1 (made-up lines, both here and on Linux) and tools\Test-Pantheon.ps1 (drawn cards through
 # Windows' text recognition). Three real pictures of cycling were read right
@@ -22,6 +22,7 @@
 Set-StrictMode -Version 2.0
 # (Not -Force: the helper has them loaded already; this makes their commands known here.)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Watch.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.RelicScreen.psm1')   # Read-PantheonRelicOcrLines
 
 $script:RivenUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -33,8 +34,14 @@ $script:RivenShowMs = 20000          # how long a result stays over the game aft
 function Get-PantheonRivenTables {
     # The Riven stats and the weapons' Riven kinds (screenread.js prepareRivens) from the current game data's raw files; made
     # once per game build and kept in CachePath (older builds' copies there are deleted). '' when there is no game data yet.
+    # (The 2 in the name: the tables since 2026-12-27, with Kitguns, Zaws and companion weapons. A copy without it is old.)
     param([string]$AppRoot, [string]$RawDir, [string]$CachePath)
-    if ($CachePath -and (Test-Path -LiteralPath $CachePath)) { return [System.IO.File]::ReadAllText($CachePath, $script:RivenUtf8) }
+    # (2026-12-27, a review) A kept copy that is not whole (cut short as the process or the PC went off) is made again: every
+    # reading failed on it until the next game build. It is written beside its place and then moved there.
+    if ($CachePath -and (Test-Path -LiteralPath $CachePath)) {
+        $kept = [System.IO.File]::ReadAllText($CachePath, $script:RivenUtf8); $ends = $kept.Trim()
+        if ($ends.StartsWith('{') -and $ends.EndsWith('}')) { return $kept }
+    }
     if (-not $RawDir) { return '' }
     foreach ($n in 'ExportUpgrades.json', 'ExportWeapons.json') { if (-not (Test-Path -LiteralPath (Join-Path $RawDir $n))) { return '' } }
     $read = { param($p) if (Test-Path -LiteralPath $p) { [System.IO.File]::ReadAllText($p, $script:RivenUtf8) } else { '' } }
@@ -45,8 +52,9 @@ function Get-PantheonRivenTables {
     if ($CachePath) {
         $dir = Split-Path $CachePath
         if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
-        foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'riven-*.json' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
-        [System.IO.File]::WriteAllText($CachePath, $json, $script:RivenUtf8)
+        foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'riven*-*.json' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
+        $part = "$CachePath.tmp"
+        [System.IO.File]::WriteAllText($part, $json, $script:RivenUtf8); Move-PantheonFileOver -From $part -To $CachePath
     }
     return $json
 }
@@ -292,7 +300,7 @@ function Start-PantheonRivenCheck {
     $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Stop = $false; Error = ''; Why = ''; Game = $true; Latest = $null; Kept = $null; SeenAt = [long]0; Looks = 0; LookMs = 0; Near = ''
         StartedAt = $NowMs; Short = [bool]$Short; ModuleDir = $PSScriptRoot; AppRoot = $Settings.AppRoot
         RawDir = $(if ($b) { Join-Path (Join-Path (Join-Path $Settings.DataRoot 'gamedata') $b) 'raw' } else { '' })
-        CachePath = $(if ($b) { Join-Path (Join-Path $Settings.DataRoot 'readers') ('riven-' + $b + '.json') } else { '' }) })
+        CachePath = $(if ($b) { Join-Path (Join-Path $Settings.DataRoot 'readers') ('riven2-' + $b + '.json') } else { '' }) })
     $runspace = [runspacefactory]::CreateRunspace(); $runspace.Open()
     $shell = [powershell]::Create(); $shell.Runspace = $runspace
     [void]$shell.AddScript($script:RivenScript.ToString()).AddArgument($box)

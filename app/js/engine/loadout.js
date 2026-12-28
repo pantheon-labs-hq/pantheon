@@ -108,6 +108,38 @@
     }
     return null;
   }
+  // (2026-12-28, the owner: "loadouts don't include the Warframe's exalted items") The loadout with what its Warframe
+  // brings: its exalted weapons, its companion and that one's weapon, its other body. An in-game loadout names them
+  // itself, but a Warframe picked by hand, a loadout from a friend or a link, or a last mission may not.
+  // things: [{ id (game id), own (your copy, or null), build (the saved-build shape it came with, or null) }] in order;
+  // typeOf(slot record) -> the game id in a slot, '' when it cannot be told. What a loadout names itself is never
+  // changed. A slot filled here is marked `comes` and worked out afresh each time, until its config is chosen by hand.
+  // Its config: the one an in-game loadout with this Warframe config has it on, else the one with the Warframe's letter,
+  // else the first with mods. Gives back `lo` itself when nothing changes.
+  function withCarried(lo, things, presets, typeOf) {
+    if (!lo || !lo.slots || !lo.slots.frame) return lo;
+    const frame = lo.slots.frame, slots = Object.assign({}, lo.slots);
+    for (const s of EXALTED) if (slots[s] && slots[s].comes) delete slots[s];
+    const held = EXALTED.filter(function (s) { return slots[s]; }).map(function (s) { return typeOf(slots[s]); });
+    const missing = (things || []).filter(function (x) { return x && x.id && held.indexOf(x.id) < 0; });
+    // (An item that cannot be told may be one of the missing ones: it keeps its place, and one fewer is added.)
+    missing.length = Math.max(0, missing.length - held.filter(function (t) { return !t; }).length);
+    for (const x of missing) {
+      const slot = EXALTED.find(function (s) { return !slots[s]; });
+      if (!slot) break;
+      const s = { itemId: '', type: String(x.id), config: null, configFrom: '', at: 0, older: false, comes: true };
+      if (x.build) s.build = x.build;
+      else if (x.own && x.own.id && frame.itemId) {
+        const builds = (Array.isArray(x.own.builds) ? x.own.builds : []).filter(Boolean), said = carriedConfig(presets, frame.itemId, frame.config, x.own.id);
+        const cfg = said ? null : builds.find(function (b) { return b.config === frame.config; }) || builds[0];
+        s.itemId = low(x.own.id);
+        if (said) { s.config = said.config; s.configFrom = said.name; } else if (cfg) s.config = cfg.config;
+      }
+      slots[slot] = s;
+    }
+    const same = EXALTED.every(function (s) { return JSON.stringify(slots[s] || null) === JSON.stringify(lo.slots[s] || null); });
+    return same ? lo : Object.assign({}, lo, { slots: slots });
+  }
   // The in-game loadout that holds most of these slots' items (the same Warframe counts double); null when none
   // holds any.
   function bestPreset(presets, slots) {
@@ -181,7 +213,7 @@
     const t = r => (r ? { type: r.id, rank: r.rank, riven: null } : null);
     const mods = (c.mods || []).map(t);
     return { config: null, name: 'from the link', fromLink: true, mods: mods.slice(0, 8), extra: mods.slice(8).filter(Boolean), exilus: t(c.exilus), stance: t(c.stance), aura: t(c.aura),
-      arcanes: (c.arcanes || [c.arcane]).filter(Boolean).map(t), missing: 0 };
+      arcanes: (c.arcanes || [c.arcane]).filter(Boolean).map(t), helminth: c.helminth || null, missing: 0 };
   }
   // What is kept in the browser between visits, and read back checked (ids and game paths only).
   function toSaved(lo, view) {
@@ -189,6 +221,7 @@
     for (const slot of ALL_SLOTS) {
       const s = lo && lo.slots && lo.slots[slot];
       if (s) { slots[slot] = { itemId: s.itemId || '', type: s.type || '', config: Number.isInteger(s.config) ? s.config : null, configFrom: s.configFrom || '', at: Number(s.at) || 0, older: !!s.older, assumed: !!s.assumed, shared: !!s.shared };
+        if (s.comes) slots[slot].comes = true;
         const kb = s.build ? cleanBuild(s.build) : null; if (kb) slots[slot].build = kb; }
     }
     return { v: 1, source: (lo && lo.source) || '', name: (lo && lo.name) || '', presetId: (lo && lo.presetId) || '', at: (lo && Number(lo.at)) || 0, slots: slots,
@@ -211,6 +244,7 @@
       if (!itemId && !type) continue;
       lo.slots[slot] = { itemId: itemId, type: type, config: Number.isInteger(s.config) && s.config >= 0 && s.config < 12 ? s.config : null,
         configFrom: typeof s.configFrom === 'string' ? s.configFrom.slice(0, 80) : '', at: Number(s.at) > 0 ? Number(s.at) : 0, older: !!s.older, assumed: !!s.assumed, shared: !!s.shared };
+      if (s.comes === true && EXALTED.indexOf(slot) >= 0) lo.slots[slot].comes = true;
       const kb = s.build ? cleanBuild(s.build) : null; if (kb) lo.slots[slot].build = kb;
     }
     lo.focus = ['Madurai', 'Vazarin', 'Naramon', 'Zenurik', 'Unairu'].indexOf(raw.focus) >= 0 ? raw.focus : '';
@@ -228,10 +262,15 @@
   // gear: [{ slot, name, sets: [the set id of each set mod fitted, one entry a mod] }]; own: the slot being worked
   // out (its own pieces are counted by the weapon maths itself), or null for the whole loadout.
   // Returns { pieces: { <set id>: n }, from: { <set id>: [{ slot, name, n }] } }: the pieces on the other gear.
+  // (2026-12-28) An exalted weapon and the regular weapons never count for each other: since Update 38.5 set bonuses go by
+  // the active weapon ("three Set Mods on your Warframe, three on your Melee weapon, and none on your Exalted Melee": only
+  // the Warframe's three; https://wiki.warframe.com/w/Exalted_Weapons, read 2026-12-28). An exalted weapon gets the
+  // Warframe's and the companion's.
   function setPieces(gear, own) {
-    const pieces = {}, from = {};
+    const pieces = {}, from = {}, exalted = EXALTED.indexOf(own) >= 0;
+    const apart = slot => !!own && (exalted ? slot !== 'frame' && slot !== 'companion' : own !== 'frame' && EXALTED.indexOf(slot) >= 0);
     for (const g of gear || []) {
-      if (!g || g.slot === own || SET_SLOTS.indexOf(g.slot) < 0) continue;
+      if (!g || g.slot === own || SET_SLOTS.indexOf(g.slot) < 0 || apart(g.slot)) continue;
       const mine = {};
       for (const s of g.sets || []) if (s) mine[s] = (mine[s] || 0) + 1;
       for (const s of Object.keys(mine)) { pieces[s] = (pieces[s] || 0) + mine[s]; (from[s] = from[s] || []).push({ slot: g.slot, name: String(g.name || ''), n: mine[s] }); }
@@ -280,7 +319,7 @@
     'Amp': [{ kind: 'damage', how: 'base', row: /max damage buff/, points: [{ id: 'max', label: 'a loud fight (its most)' }, { id: 'min', label: 'a quiet one (its least)', row: /min damage buff/ }] }],
     "Xata's Whisper": [{ kind: 'damage', how: 'instance', type: 'Void', row: /Void damage bonus/ }],
     // (The page: the extra hit is doubled for melee strikes, 30% guns and 60% melee at rank 4.)
-    'Toxic Lash': [{ kind: 'damage', how: 'instance', type: 'Toxin', row: /added gun damage/, melee: /added melee damage/ }],
+    'Toxic Lash': [{ kind: 'damage', how: 'instance', type: 'Toxin', sure: true, row: /added gun damage/, melee: /added melee damage/ }],
     'Nourish': [{ kind: 'damage', how: 'element', type: 'Viral', row: /Viral damage buff/, hrow: /Viral weapon bonus/ }],
     'Wrathful Advance': [{ kind: 'critChance', how: 'critFlat', only: 'melee', row: /melee final critical chance/, hrow: /melee critical chance bonus/ }],
     // (Covenant: 5% to begin with, 1.5% for every 100 damage it soaked up, to 50% on the body; weak points count it
@@ -405,7 +444,7 @@
     };
     const points = (eff.points || []).map(p => ({ id: p.id, label: p.label, amount: pointAmount(p), type: p.type || eff.type || '' })).filter(p => p.amount > 0);
     const first = points[0];
-    const out = { id: name + '|' + (eff.key || eff.kind), ability: name, helminth: !!m.helminth, kind: eff.kind, how: eff.how, amount: first ? first.amount : clip(asBonus(value)), type: first ? first.type : eff.type || '',
+    const out = { id: name + '|' + (eff.key || eff.kind), ability: name, helminth: !!m.helminth, kind: eff.kind, how: eff.how, sure: !!eff.sure, amount: first ? first.amount : clip(asBonus(value)), type: first ? first.type : eff.type || '',
       only: eff.only || '', assumed: !!eff.assumed, enemy: !!eff.enemy, words: HOW_WORDS[eff.how] + (eff.words ? '; ' + eff.words : ''), src: WIKI + encodeURIComponent(name.replace(/ /g, '_')).replace(/%27/g, "'") };
     if (meleeValue > 0) out.amountMelee = clip(meleeValue);
     if (points.length > 1) { out.points = points; out.point = first.id; }
@@ -621,7 +660,7 @@
         else if (b.how === 'base') base += a;
         else if (b.how === 'headshot') head += a;
         else if (b.how === 'weakPoint') weak += a;
-        else if ((b.how === 'instance' || b.how === 'element') && at.type) { const k = (b.how === 'instance' ? 'extra' : 'elem') + at.type; extra[k] = (extra[k] || 0) + a; }
+        else if ((b.how === 'instance' || b.how === 'element') && at.type) { const k = (b.how === 'instance' ? 'extra' : 'elem') + at.type; extra[k] = (extra[k] || 0) + a; if (b.sure) extra['extraSure' + at.type] = 1; }
         else mult *= 1 + a;
       }
     }
@@ -765,7 +804,7 @@
     return { canCrit: true, modelled: true, chance, multiplier: mult, factor, tier: Math.floor(chance), used, src,
       note: !crit.flatCrit ? 'flat critical chance does not reach it' : mult === 1 ? 'at a 1.0x critical multiplier a critical hit does no more damage' : '' };
   }
-  const api = { arcaneDamageBuffs: arcaneDamageBuffs, ABILITY_CRIT_ARCANES: ABILITY_CRIT_ARCANES, abilityCrit: abilityCrit, splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  const api = { withCarried: withCarried, arcaneDamageBuffs: arcaneDamageBuffs, ABILITY_CRIT_ARCANES: ABILITY_CRIT_ARCANES, abilityCrit: abilityCrit, splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, usedConfig: usedConfig, carriedConfig: carriedConfig, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

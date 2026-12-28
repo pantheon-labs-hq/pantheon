@@ -19,3 +19,66 @@
 .tile-ground { fill: #fff; fill-opacity: 0.09; }
 .tile-weak { fill: #cfe0f5; fill-opacity: 0.35; }
 .tile-strong { fill: #fff; }
+/* Correcting tiles by hand (app/js/tile-fix.js): the map with its borders, and beside it what the chosen one is about. */
+.tile-fix { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; margin-top: 0.6rem; }
+@media (max-width: 1000px) { .tile-fix { grid-template-columns: minmax(0, 1fr); } }
+.tile-fix-map { display: block; box-sizing: border-box; width: 100%; height: min(68vh, 760px); border: 1px solid var(--line); border-radius: var(--radius); background: #0d1420; touch-action: none; cursor: pointer; }
+.tile-fix-split, .tile-fix-move, .tile-fix-door, .tile-fix-spot { cursor: crosshair; }
+.tile-fix-bar { cursor: pointer; outline: none; }
+.tile-fix-hit { stroke: transparent; stroke-width: 18; vector-effect: non-scaling-stroke; }
+.tile-fix-line { stroke: #5aa9ff; stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.tile-fix-bar.unsure .tile-fix-line { stroke: #f0a35c; }
+.tile-fix-bar.joined .tile-fix-line { stroke: #e879f9; stroke-width: 6; stroke-dasharray: 1 10; }
+.tile-fix-bar.on .tile-fix-line, .tile-fix-bar:focus-visible .tile-fix-line { stroke: #f3d27a; stroke-width: 8; }
+.tile-fix-split .tile-fix-bar, .tile-fix-move .tile-fix-bar, .tile-fix-door .tile-fix-bar, .tile-fix-join .tile-fix-bar, .tile-fix-spot .tile-fix-bar { pointer-events: none; }
+.tile-fix-drawn { fill: none; stroke: #f3d27a; stroke-width: 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tile-fix-dot { fill: #0d1420; stroke: #f3d27a; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tile-fix-word { fill: #8fe3b5; font-size: var(--word, 13px); text-anchor: middle; paint-order: stroke; stroke: #0d1420; stroke-width: 0.3em; pointer-events: none; }
+.tile-fix-word.on { fill: #f3d27a; }
+.tile-fix-card { margin-bottom: 0.8rem; }
+.tile-fix-card h3 { margin: 0 0 0.3rem; }
+.tile-fix-card .row-actions { flex-wrap: wrap; margin-top: 0.5rem; }
+.tile-fix-why { margin: 0.4rem 0; padding: 0; list-style: none; }
+.tile-fix-why li { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.3rem 0; border-top: 1px solid var(--line); }
+.tile-fix-why .good, .tile-fix-good { color: var(--ok); font-weight: 600; }
+.tile-fix-bad { color: var(--wait); }
+.tile-fix-why .not { color: var(--wait); }
+.tile-fix-key { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: 0.5rem 0 0; }
+.tile-fix-key span::before { content: ""; display: inline-block; width: 1.3rem; height: 0.3rem; margin-right: 0.4rem; border-radius: 2px; vertical-align: middle; background: #5aa9ff; }
+.tile-fix-key .unsure::before { background: #f0a35c; }
+.tile-fix-key .joined::before { background: repeating-linear-gradient(90deg, #e879f9 0 3px, transparent 3px 7px); }
+.tile-fix-key .good::before { background: #5ac88c; }
+.tile-fix-notice, .tile-fix-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.6rem 0; padding: 0.5rem 0.8rem; border: 1px solid var(--wait); border-radius: var(--radius); }
+.tile-fix-bar-top { border-color: var(--accent); }
+.tile-fix-notice span, .tile-fix-bar-top span { flex: 1 1 20rem; }
+.tile-fix-choose { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; max-height: 60vh; margin-top: 0.6rem; overflow: auto; }
+.tile-fix-choose .tile-drawing { height: 7rem; }
+.tile-fix-way { fill: none; stroke: #fff; stroke-opacity: 0.55; stroke-width: 2; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tile-fix-key .way::before { height: 0.15rem; background: repeating-linear-gradient(90deg, #fff 0 5px, transparent 5px 8px); }
+.tile-fix-bar.guess .tile-fix-line { stroke: #f3d27a; stroke-opacity: 0.55; stroke-width: 4; stroke-dasharray: 7 6; }
+.tile-fix-bar.guess:hover .tile-fix-line, .tile-fix-bar.guess:focus-visible .tile-fix-line { stroke-opacity: 1; stroke-width: 7; }
+.tile-fix-word.guess { fill: #f3d27a; }
+.tile-fix-key .guess::before { background: repeating-linear-gradient(90deg, #f3d27a 0 5px, transparent 5px 8px); }
+.tile-fix-tick { display: inline-flex; align-items: center; gap: 0.3rem; }
+.tile-fix-layer { mix-blend-mode: screen; }
+.tile-fix-score, .tile-fix-send { margin-top: 1rem; }
+.tile-fix-trend { display: flex; align-items: flex-end; gap: 4px; height: 3.5rem; margin: 0.5rem 0; }
+.tile-fix-trend span { flex: 0 0 1.4rem; border-radius: 2px 2px 0 0; background: var(--accent); }
+/* What happens in a tile (app/js/tile-tags.js): a line on its card, dots on its drawing, the list to confirm. */
+.tile-tags { font-size: 0.85em; color: var(--ok); }
+.tile-tag-dot { fill: #5ac88c; stroke: #0d1420; stroke-width: 1; }
+.tile-tag-dot text { fill: #0d1420; stroke: none; font-size: 8.5px; font-weight: 700; pointer-events: none; }
+.tile-tag-dot.weak { fill: #0d1420; stroke: #5ac88c; }
+.tile-tag-dot.weak text { fill: #5ac88c; }
+.tile-tag-dot.gone { opacity: 0.4; }
+.tile-tag-dot.on { stroke: #f3d27a; stroke-width: 2.5; }
+.tile-fix-map .tile-tag-dot { cursor: pointer; }
+.tile-fix-spot .tile-tag-dot, .tile-fix-split .tile-tag-dot, .tile-fix-move .tile-tag-dot, .tile-fix-door .tile-tag-dot { pointer-events: none; }
+.tile-spot-key { display: inline-block; min-width: 1.4em; margin-right: 0.4em; border-radius: 1em; background: #5ac88c; color: #0d1420; font-size: 0.85em; font-weight: 700; text-align: center; }
+.tile-tag-list { margin: 0.4rem 0; padding: 0; list-style: none; }
+.tile-fix-card .tile-tag-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.8rem; padding: 0.3rem 0; border-top: 1px solid var(--line); }
+.tile-fix-card .tile-tag-list .row-actions { margin-top: 0; }
+.tile-tag-wrong > span:first-child { text-decoration: line-through; opacity: 0.7; }
+.tile-tag-add { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.tile-tag-add .field { max-width: 100%; }
+.tile-tag-add input { width: 6rem; }

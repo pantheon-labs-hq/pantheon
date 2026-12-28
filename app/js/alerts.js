@@ -106,7 +106,7 @@ function alertsSection(redraw) {
   const save = (change, note) => alertsSave(Object.assign({}, p, change), redraw, note);
   const saveArb = change => save({ arb: Object.assign({}, p.arb, change) });
 
-  box.append(el('p', {}, any ? 'Pantheon tells you when something you picked below comes up, once each, and nothing else.' : 'Pick what you want to hear about. Until you do, Pantheon stays quiet.'));
+  box.append(el('p', {}, any || p.lines.length ? 'Pantheon tells you when something you picked below comes up, once each, and nothing else.' : 'Pick what you want to hear about. Until you do, Pantheon stays quiet.'));
 
   // What comes up with these picks.
   const next = (alertsState.next || []).slice(0, 8);
@@ -176,13 +176,22 @@ function alertsSection(redraw) {
     el('p', {}, type), found,
     others.length ? el('ul', { class: 'alert-picked' }, ...others.map(i => el('li', {}, i.name, ' ', el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Remove ' + i.name, onclick: () => alertsToggleItem(i.name, redraw) }, 'Remove')))) : null));
 
+  // Radio lines, told as they come (2026-12-28).
+  const radio = alertsState.radio || { topics: [], speakers: [] }, linesOf = kind => p.lines.filter(l => l.startsWith(kind)).map(l => l.slice(kind.length));
+  const saveLines = (kind, list) => save({ lines: p.lines.filter(l => !l.startsWith(kind)).concat(list.map(x => kind + x)) });
+  const topicText = id => (radio.topics.find(t => t.id === id) || { text: id }).text;
+  if (radio.topics.length || radio.speakers.length) box.append(alertsPart('lines', 'Radio lines in a mission', p.lines.length,
+    el('p', {}, 'What is said:'), alertsTicks(radio.topics.map(t => t.id), linesOf('topic:'), list => saveLines('topic:', list), topicText),
+    plainDetails('kairos.alerts.speakers', 'Everything one person says' + (linesOf('who:').length ? ' (' + linesOf('who:').length + ' picked)' : ''), alertsTicks(radio.speakers, linesOf('who:'), list => saveLines('who:', list))),
+    el('p', { class: 'dim' }, 'These are told over the game, during the mission, and the same one at most every 15 seconds. The game\u2019s log can be up to about 10 seconds late, so an alert may come after the voice. They need EE.log reading, and \u201cAlerts over the game\u201d on Heimdall.')));
+
   // Where it is told.
   const phoneOn = !!(typeof kairosState !== 'undefined' && kairosState && kairosState.phone && kairosState.phone.on && kairosState.phone.topic);
   const tick = (on, label, change) => { const cb = el('input', { type: 'checkbox' }); cb.checked = on; cb.addEventListener('change', () => change(cb.checked)); return el('p', {}, el('label', { class: 'sec-toggle' }, cb, ' ' + label)); };
   box.append(el('h3', {}, 'Where'),
     tick(p.pc, 'On this PC: a Windows notification and Pantheon’s bell', pc => save({ pc })),
     tick(p.phone, 'On my phone' + (phoneOn ? '' : ' (switch on Phone alerts below first)'), phone => save({ phone })),
-    el('p', { class: 'dim' }, 'On this PC an alert waits until your mission is over, and is dropped if the thing has ended by then. Pantheon knows you are in a mission from the game’s log; with EE.log reading off, it waits until Warframe is closed. The phone is told at once.'),
+    el('p', { class: 'dim' }, 'On this PC an alert, other than a radio line, waits until your mission is over, and is dropped if the thing has ended by then. Pantheon knows you are in a mission from the game’s log; with EE.log reading off, it waits until Warframe is closed. The phone is told at once.'),
     ...pageNodes(plainStatus(alertsNote)),   // (nothing to say is no line: append() would write the word "null")
     el('p', { class: 'dim' }, 'Arbitrations and incursions: schedule from browse.wf, tiers from the Arbitration Goons (arbi.guide).'));
   return box;

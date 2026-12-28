@@ -6,10 +6,13 @@
 // What it sends where: my posts, sealed, as the "Posts" part of my feed on the relay, through help.js as the help parts
 // go; only while connected, and only to the friends the Sharing tab gives them to. Nobody by default: the first post asks.
 // Posts also go in the share files those friends get.
+// How it is laid out (the owner, 2026-12-28: "the 'make posts' buttons are all over the place and the layout make reading
+// existing posts hard"): one column of posts, with one box above it that opens when pressed; who is playing, squads and
+// automatic posts stand beside it. What is seldom needed on a post is behind its "..." button.
 // What it refuses: a post nobody would get; links and markup in posts (shown as plain text, so nothing a friend writes can be opened or loaded).
 'use strict';
 
-const feedView = { show: 'all', text: '', tag: '', card: null, toAll: true, busy: false, message: '', open: {} };
+const feedView = { show: 'all', text: '', tag: '', card: null, toAll: true, busy: false, message: '', open: {}, writing: false };
 const feedMine = () => (social.me && Array.isArray(social.me.posts) ? social.me.posts : []);
 // No list at all means I never posted, so nothing goes out; an empty one still goes (it takes the last post away).
 HELP_MAKERS.posts = async () => (social.me && Array.isArray(social.me.posts) ? { kind: 'posts', data: PantheonPosts.part(social.me.posts, Date.now(), feedShows) } : null);
@@ -127,68 +130,91 @@ async function feedReact(owner, postId, kind) {
 
 // ---------- the page ----------
 function feedGo(tab) { PantheonBlocks.rememberTab('mitra', tab); show('friends'); }
-// Friends playing now, one card each, with the line to invite them. Their state is a word too, never only a colour.
+// From another page: the box to write in, open, with this card in it. Nothing is posted before the player presses Post.
+function feedAttach(card, tag) { feedView.card = card; if (tag) feedView.tag = tag; feedView.message = ''; feedGo('feed'); }
+// Friends playing now, one row each, with the line to invite them. Their state is a word too, never only a colour.
 function feedPlaying(status) {
   const P = PantheonPresence, now = Date.now(), friends = (social.contacts.list || []).filter(c => c.state === 'friend' && !c.muted);
-  const cards = P.groups(friends.map(c => ({ id: c.id, p: presence.friends[c.id] })), now).flatMap(g => g.list.map(x => {
+  const rows = P.groups(friends.map(c => ({ id: c.id, p: presence.friends[c.id] })), now).flatMap(g => g.list.map(x => {
     const c = PantheonContacts.find(social.contacts, x.id), invite = P.inviteLine(c.name), where = P.placeText(x.data);
-    return el('li', { class: 'feed-friend' }, playerFace(c.id, c.name, { state: g.state }), el('b', { class: 'no-names' }, c.name || 'A friend'),
-      el('span', {}, g.label), where ? el('span', { class: 'dim' }, where) : null,
+    return el('li', { class: 'feed-friend' }, playerFace(c.id, c.name, { state: g.state }),
+      el('div', { class: 'feed-who' }, el('b', { class: 'no-names' }, c.name || 'A friend'), el('span', { class: 'dim' }, g.label + (where ? ' \u00b7 ' + where : ''))),
       invite ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'aria-label': 'Copy the invite line for ' + c.name, onclick: () => requestsCopy(invite, status) }, 'Copy /invite') : null);
   }));
   const mine = !relayOn() ? ['Friends show here once you connect to the relay. ', 'you', 'Connect on the You tab']
     : !presenceReaders().length ? ['Friends can\'t see when you are playing. ', 'sharing', 'Choose who sees it']
       : presenceAway() ? ['You show as away. ', 'friends', 'Change it on the Friends tab'] : null;
-  return el('section', { class: 'section' }, el('h2', {}, 'Friends playing'),
-    cards.length ? el('ul', { class: 'plain feed-friends' }, ...cards)
+  return el('section', { class: 'feed-box' }, el('h2', {}, 'Friends playing'),
+    rows.length ? el('ul', { class: 'plain feed-friends' }, ...rows)
       : el('p', { class: 'dim' }, friends.length ? 'No friend shows as online now. Friends choose who sees them.' : 'Add a friend on the Friends tab, and you see here when they play.'),
-    mine ? el('p', { class: 'dim' }, mine[0], el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => feedGo(mine[1]) }, mine[2])) : null);
+    mine ? el('p', { class: 'dim' }, mine[0], el('button', { class: 'feed-link', type: 'button', onclick: () => feedGo(mine[1]) }, mine[2])) : null);
 }
-function feedTagPick(now, onPick) {
-  const row = el('div', { class: 'chip-row', role: 'group', 'aria-label': 'What it is about (optional)' });
-  let tag = now;
-  const buttons = PantheonPosts.TAGS.map(t => el('button', { class: 'btn btn-secondary btn-small feed-pick', type: 'button', 'aria-pressed': String(tag === t.id), onclick: () => {
-    tag = tag === t.id ? '' : t.id; onPick(tag);
-    buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(PantheonPosts.TAGS[i].id === tag)));
-  } }, t.label));
-  row.append(...buttons);
-  return row;
+// What a post is about, as one small list. The first entry is "none".
+function feedTagPick(now, onPick, none, label) {
+  const pick = el('select', { class: 'field feed-topic', 'aria-label': label || 'What it is about (optional)' }, el('option', { value: '' }, none || 'No topic'),
+    ...PantheonPosts.TAGS.map(t => el('option', Object.assign({ value: t.id }, t.id === now ? { selected: '' } : {}), t.label)));
+  pick.addEventListener('change', () => onPick(pick.value));
+  return pick;
+}
+// The "..." button of a post or comment, with what is seldom needed behind it. A press elsewhere or Escape closes it.
+function feedMenu(about, items) {
+  const list = items.filter(Boolean);
+  if (!list.length) return null;
+  return el('details', { class: 'feed-menu' }, el('summary', { 'aria-label': 'More for ' + about, title: 'More' }, '\u22ef'), el('div', { class: 'feed-menu-list' }, ...list));
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  const shut = keep => { for (const d of document.querySelectorAll('.feed-menu[open]')) if (d !== keep) d.open = false; };
+  document.addEventListener('click', e => shut(e.target.closest && !e.target.closest('.feed-menu-list button') ? e.target.closest('.feed-menu') : null));
+  document.addEventListener('keydown', e => {
+    const d = e.key === 'Escape' && document.querySelector('.feed-menu[open]');
+    if (d) { shut(null); d.querySelector('summary').focus(); }
+  });
 }
 // The box to write a post. What is typed is kept in feedView, so a redraw never loses it.
 function feedCompose() {
   const readers = helpReaders('posts').length, friends = socialFriends().length, P = PantheonPosts;
   const status = el('p', { class: 'share-status', role: 'status' }, feedView.message);
-  const left = el('span', { class: 'dim' });
-  const box = el('textarea', { class: 'field feed-text', rows: '2', 'aria-label': 'Write a post', placeholder: 'Share a build, a run or a find' });
+  const left = el('span', { class: 'dim' }), open = typeof publicPostsOn === 'function' && publicPostsOn(), max = open ? PUBLIC_TEXT_MAX : P.TEXT_MAX;   // (public-posts.js)
+  const wide = feedView.writing || !!(feedView.text || feedView.card || feedView.message);
+  const box = el('textarea', { class: 'field feed-text', rows: wide ? '3' : '1', 'aria-label': 'Write a post', placeholder: 'Share a build, a run or a find' });
   box.value = feedView.text;
-  const send = el('button', { class: 'btn btn-main', type: 'button' }, 'Post');
+  const send = el('button', { class: 'btn btn-main', type: 'button' }, open ? 'Post to everyone' : 'Post');
   const count = () => {
     const n = P.cleanText(feedView.text).length;
-    left.textContent = n > P.TEXT_MAX - 200 ? (n > P.TEXT_MAX ? (n - P.TEXT_MAX) + ' too many' : (P.TEXT_MAX - n) + ' left') : '';
-    send.disabled = feedView.busy || (!n && !feedView.card) || n > P.TEXT_MAX;
+    left.textContent = n > max - 200 ? (n > max ? (n - max) + ' too many' : (max - n) + ' left') : '';
+    send.disabled = feedView.busy || (!n && !feedView.card) || n > max;
   };
   box.addEventListener('input', () => { feedView.text = box.value; feedView.message = status.textContent = ''; count(); });
-  const toAll = readers || !friends ? null : el('input', Object.assign({ type: 'checkbox' }, feedView.toAll ? { checked: '' } : {}));
+  const toAll = open || readers || !friends ? null : el('input', Object.assign({ type: 'checkbox' }, feedView.toAll ? { checked: '' } : {}));
   if (toAll) toAll.addEventListener('change', () => { feedView.toAll = toAll.checked; });
   send.onclick = async () => {
     if (feedView.busy) return;
     feedView.busy = true; send.disabled = true;
     try {
       if (toAll && toAll.checked) await socialSetAudience('posts', 'all');
-      const typed = feedView.text, r = await feedPost(typed, feedView.tag, feedView.card);
+      const typed = feedView.text, r = open ? await publicPostSend(typed, feedView.tag, feedView.card) : await feedPost(typed, feedView.tag, feedView.card);
       if (feedView.text === typed) { feedView.text = ''; feedView.tag = ''; feedView.card = null; }
-      feedView.message = r.sent ? 'Posted. Friends see it at their next check.' : 'Posted. It goes to friends once you are connected to the relay.';
+      feedView.message = open ? 'Posted. Everyone who is signed in on the posts page can read it now.' : r.sent ? 'Posted. Friends see it at their next check.' : 'Posted. It goes to friends once you are connected to the relay.';
       feedView.busy = false; socialRedraw();
     } catch (e) { feedView.busy = false; status.textContent = socialErr(e); count(); }
   };
   count();
-  return el('section', { class: 'section feed-compose', 'aria-label': 'Write a post' }, box,
-    feedView.card ? el('div', { class: 'feed-chosen' }, feedCardView(feedView.card, { mine: true }), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { feedView.card = null; socialRedraw(); } }, 'Remove the card'))
-      : el('div', {}, el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => feedCardWindow((card, tag) => { feedView.card = card; if (tag && !feedView.tag) feedView.tag = tag; feedView.message = ''; socialRedraw(); }) }, 'Add a card')),
-    feedTagPick(feedView.tag, t => { feedView.tag = t; }),
-    toAll ? el('label', { class: 'share-pick' }, toAll, el('span', {}, 'All my friends get my posts (change it on the Sharing tab)')) : null,
-    el('div', { class: 'feed-send' }, el('span', { class: 'dim' }, readers ? 'Goes to ' + PantheonFormat.plural(readers, 'friend', 'friends') + '. The relay can\'t read it.' : friends ? '' : 'Add a friend first: posts go to friends only.'), left, send),
-    status);
+  const me = (social.me.card && social.me.card.name) || 'You';
+  const card = feedView.card
+    ? el('div', { class: 'feed-chosen' }, feedCardView(feedView.card, { mine: true }), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { feedView.card = null; socialRedraw(); } }, 'Remove the card')) : null;
+  const add = feedView.card || open ? null
+    : el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => feedCardWindow((c, tag) => { feedView.card = c; if (tag && !feedView.tag) feedView.tag = tag; feedView.message = ''; socialRedraw(); }) }, 'Add a card');
+  const part = el('section', { class: 'feed-compose' + (wide ? ' feed-writing' : ''), 'aria-label': 'Write a post' },
+    el('div', { class: 'feed-write' }, playerFace(social.vault.dl.id, me), box),
+    el('div', { class: 'feed-tools' }, typeof publicPostsPick === 'function' ? publicPostsPick() : null, card,
+      toAll ? el('label', { class: 'share-pick' }, toAll, el('span', {}, 'All my friends get my posts (change it on the Sharing tab)')) : null,
+      el('div', { class: 'feed-send' }, add, feedTagPick(feedView.tag, t => { feedView.tag = t; }), left, send),
+      open || (!readers && friends) ? null : el('p', { class: 'dim feed-to' }, readers ? 'Goes to ' + PantheonFormat.plural(readers, 'friend', 'friends') + '. The relay can\'t read it.' : 'Add a friend first: posts go to friends only.'),
+      status));
+  // One line until it is pressed. It is folded again at the next redraw when nothing was written, never under the mouse.
+  part.addEventListener('focusin', () => { feedView.writing = true; part.classList.add('feed-writing'); box.rows = 3; });
+  part.addEventListener('focusout', e => { if (part.isConnected && !part.contains(e.relatedTarget)) feedView.writing = false; });
+  return part;
 }
 function feedEditWindow(p) {
   const w = socialWindow('Edit your post', socialRedraw);
@@ -210,32 +236,43 @@ function feedCommentRow(x, c) {
   const me = social.vault.dl.id, mine = c.from === me, k = mine ? null : PantheonContacts.find(social.contacts, c.from), known = k && k.state === 'friend';
   const name = mine ? 'You' : (known && k.name) || c.name || 'A player';
   const del = feedTry(async () => { if (await gameConfirm('Delete this comment?', 'DELETE')) await feedUncomment(x.mine ? '' : x.from, x.post.id, c.id); });
-  return el('li', { class: 'feed-comment' },
-    el('div', { class: 'feed-by' }, playerFace(c.from, mine ? social.me.card && social.me.card.name : name, { size: 's' }), el('b', mine ? {} : { class: 'no-names' }, name),
-      mine || known ? null : el('span', { class: 'dim no-names', title: 'Not your friend: this is a friend of ' + (x.mine ? 'yours' : x.name) }, el('span', { 'data-code-of': c.from }, '\u2026')),
-      el('span', { class: 'dim' }, c.waiting ? 'on its way to ' + x.name : PantheonFormat.when(c.at, 'short'))),
-    el('div', { class: 'feed-words' }, c.text),
-    el('div', { class: 'row-actions' }, mine || x.mine ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: del }, 'Delete') : null,
-      !mine && typeof reportButton === 'function' ? reportButton({ id: c.from, name, what: 'comment', text: c.text }) : null));
+  return el('li', { class: 'feed-comment' }, playerFace(c.from, mine ? social.me.card && social.me.card.name : name, { size: 's' }),
+    el('div', { class: 'feed-bubble' },
+      el('div', { class: 'feed-by' }, el('b', mine ? {} : { class: 'no-names' }, name),
+        mine || known ? null : el('span', { class: 'dim no-names', title: 'Not your friend: this is a friend of ' + (x.mine ? 'yours' : x.name) }, el('span', { 'data-code-of': c.from }, '\u2026')),
+        el('span', { class: 'dim', title: PantheonFormat.when(c.at, 'short') }, c.waiting ? 'on its way to ' + x.name : feedAgo(c.at))),
+      el('div', { class: 'feed-words' }, c.text)),
+    feedMenu('the comment by ' + (mine ? 'you' : name), [mine || x.mine ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: del }, 'Delete') : null,
+      !mine && typeof reportButton === 'function' ? reportButton({ id: c.from, name, what: 'comment', text: c.text }) : null]));
 }
+// "5 minutes ago" for a day, then the date: a post's exact time is in the tip.
+const feedAgo = at => (Date.now() - at < 60000 ? 'just now' : Date.now() - at < 86400000 ? PantheonFormat.ago(at, Date.now()) : PantheonFormat.when(at, 'short'));
 // Reactions, comments and the box to write one, under a post.
 function feedThread(x) {
   const T = PantheonThreads, p = x.post, o = feedOpen(p.id), me = social.vault.dl.id, mineKind = x.mine ? '' : (((social.me.said || {}).reacts || {})[p.id] || '');
   const counts = x.mine ? T.count(p.reacts) : Object.assign({}, p.reacts), hidden = k => { const c = PantheonContacts.find(social.contacts, k); return !!c && (c.state === 'blocked' || !!c.muted); };
   if (mineKind && !counts[mineKind]) counts[mineKind] = 1;   // mine shows at once, before the friend's Pantheon counts it
   const list = T.shown(p, x.mine ? null : social.me.said, me, x.mine ? null : hidden);
-  const chips = T.REACTIONS.filter(r => counts[r.id]).map(r => el('span', { class: 'feed-count' + (r.id === mineKind ? ' feed-count-mine' : '') }, r.label + ' ' + counts[r.id]));
   const set = kind => feedTry(async () => { o.pick = false; await feedReact(x.from, p.id, kind === mineKind ? '' : kind); });
-  const bar = el('div', { class: 'row-actions' }, ...chips,
-    x.mine ? null : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'aria-expanded': String(o.pick), onclick: () => { o.pick = !o.pick; socialRedraw(); } }, mineKind ? 'Change reaction' : 'React'),
-    p.closed ? el('span', { class: 'dim' }, 'Comments are off.') : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'aria-expanded': String(o.write), onclick: () => { o.write = !o.write; socialRedraw(); } }, 'Comment'));
+  // A friend's post: press a count to say the same, or to take yours back.
+  const chips = T.REACTIONS.filter(r => counts[r.id]).map(r => (x.mine ? el('span', { class: 'feed-count' }, r.label + ' ' + counts[r.id])
+    : el('button', { class: 'feed-count' + (r.id === mineKind ? ' feed-count-mine' : ''), type: 'button', 'aria-pressed': String(r.id === mineKind), title: r.id === mineKind ? 'Take yours back' : 'React with ' + r.label, onclick: set(r.id) }, r.label + ' ' + counts[r.id])));
+  const write = () => {
+    o.write = !o.write; socialRedraw();
+    const box = o.write && typeof document !== 'undefined' ? [...document.querySelectorAll('textarea[data-comment-on]')].find(b => b.dataset.commentOn === p.id) : null;
+    if (box) box.focus();
+  };
+  const bar = el('div', { class: 'feed-bar' },
+    x.mine ? null : el('button', { class: 'feed-act', type: 'button', 'aria-expanded': String(o.pick), onclick: () => { o.pick = !o.pick; socialRedraw(); } }, mineKind ? 'Change reaction' : 'React'),
+    p.closed ? el('span', { class: 'dim' }, 'Comments are off.') : el('button', { class: 'feed-act', type: 'button', 'aria-expanded': String(o.write), onclick: write }, 'Comment'),
+    chips.length ? el('span', { class: 'feed-counts' }, ...chips) : null);
   const parts = [bar];
   if (o.pick && !x.mine) parts.push(el('div', { class: 'chip-row', role: 'group', 'aria-label': 'Your reaction' }, ...T.REACTIONS.map(r => el('button', { class: 'btn btn-secondary btn-small feed-pick', type: 'button', 'aria-pressed': String(r.id === mineKind), onclick: set(r.id) }, r.label))));
   const show = o.all ? list : list.slice(-FEED_LAST);
-  if (list.length > show.length) parts.push(el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { o.all = true; socialRedraw(); } }, 'Show all ' + list.length + ' comments'));
+  if (list.length > show.length) parts.push(el('button', { class: 'feed-link', type: 'button', onclick: () => { o.all = true; socialRedraw(); } }, 'Show all ' + list.length + ' comments'));
   if (show.length) parts.push(el('ul', { class: 'plain feed-comments' }, ...show.map(c => feedCommentRow(x, c))));
   if (o.write && !p.closed) {
-    const status = el('p', { class: 'share-status', role: 'status' }), box = el('textarea', { class: 'field feed-text', rows: '2', maxlength: String(T.TEXT_MAX), 'aria-label': 'Write a comment', placeholder: 'Write a comment' }), send = el('button', { class: 'btn btn-main btn-small', type: 'button' }, 'Send');
+    const status = el('p', { class: 'share-status', role: 'status' }), box = el('textarea', { class: 'field feed-text', rows: '2', maxlength: String(T.TEXT_MAX), 'data-comment-on': p.id, 'aria-label': 'Write a comment', placeholder: 'Write a comment' }), send = el('button', { class: 'btn btn-main btn-small', type: 'button' }, 'Send');
     box.value = o.text; send.disabled = !box.value.trim();
     box.addEventListener('input', () => { o.text = box.value; send.disabled = !box.value.trim(); });
     send.onclick = async () => {
@@ -256,21 +293,23 @@ function feedPostCard(x) {
   // An automatic post (milestones.js) goes with one press, and its kind can be switched off from here.
   const back = async () => { try { await feedDelete(p.id); feedView.message = 'Taken back. It goes from your friends\' Pantheons at their next check.'; } catch (e) { feedView.message = socialErr(e); } socialRedraw(); };
   const auto = x.mine && p.auto && milesMine().on && milesMine().on[p.auto] ? PantheonMilestones.KINDS.find(k => k.id === p.auto) : null;
-  const about = [PantheonFormat.when(p.at, 'short'), PantheonPosts.tagLabel(p.tag), p.edited ? 'edited' : '', p.auto ? 'posted by Pantheon' : ''].filter(Boolean).join(' \u00b7 ');
+  const about = [PantheonPosts.tagLabel(p.tag), p.edited ? 'edited' : '', p.auto ? 'posted by Pantheon' : ''].filter(Boolean).map(t => ' \u00b7 ' + t).join('');
+  const act = (label, fn, title) => el('button', Object.assign({ class: 'btn btn-secondary btn-small', type: 'button', onclick: fn }, title ? { title } : {}), label);
+  const menu = x.mine
+    ? [act('Edit', () => feedEditWindow(p)), act(p.closed ? 'Turn comments on' : 'Turn comments off', feedTry(() => feedSave(PantheonThreads.setClosed(feedMine(), p.id, !p.closed)))),
+      p.auto ? act('Take back', back) : act('Delete', del), auto ? act('Stop posts like this', feedTry(() => milesSet(Object.assign({}, milesMine().on, { [p.auto]: false }))), auto.label) : null]
+    : [c ? requestsMuteButton(c) : null, typeof reportButton === 'function' ? reportButton({ id: x.from, name: x.name, what: 'post', text: [p.text, PantheonCards.words(p.card)].filter(Boolean).join(' ') }) : null];
   return el('li', { class: 'feed-card' },
     el('div', { class: 'feed-head' }, playerFace(x.mine ? social.vault.dl.id : x.from, x.mine ? (social.me.card && social.me.card.name) || 'You' : x.name),
-      el('div', {}, el('b', x.mine ? {} : { class: 'no-names' }, name), el('div', { class: 'dim' }, about))),
-    p.text ? el('p', { class: 'feed-words' }, p.text) : null, feedCardView(p.card, { mine: x.mine }),   // plain text: nothing in a post is ever a link or markup
-    el('div', { class: 'row-actions' }, ...(x.mine
-      ? [el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => feedEditWindow(p) }, 'Edit'),
-        el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: feedTry(() => feedSave(PantheonThreads.setClosed(feedMine(), p.id, !p.closed))) }, p.closed ? 'Turn comments on' : 'Turn comments off'), p.auto ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: back }, 'Take back') : el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: del }, 'Delete'),
-        auto ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', title: auto.label, onclick: feedTry(() => milesSet(Object.assign({}, milesMine().on, { [p.auto]: false }))) }, 'Stop posts like this') : null].filter(Boolean)
-      : [c ? requestsMuteButton(c) : null, typeof reportButton === 'function' ? reportButton({ id: x.from, name: x.name, what: 'post', text: [p.text, PantheonCards.words(p.card)].filter(Boolean).join(' ') }) : null].filter(Boolean))), feedThread(x));
+      el('div', { class: 'feed-who' }, el('b', x.mine ? {} : { class: 'no-names' }, name), el('span', { class: 'dim', title: PantheonFormat.when(p.at, 'short') }, feedAgo(p.at) + about)), feedMenu('the post by ' + (x.mine ? 'you' : x.name), menu)),
+    p.text ? el('p', { class: 'feed-words' }, p.text) : null, feedCardView(p.card, { mine: x.mine, post: p.id }),   // plain text: nothing in a post is ever a link or markup
+    feedThread(x));
 }
 // A friend's squad among the posts: squads.js's own row, with its "I'm in".
 function feedSquadCard(x, status) {
-  return el('li', { class: 'feed-card feed-squad' }, el('div', { class: 'feed-head' }, playerFace(x.id, x.name), el('div', {}, el('b', {}, 'Squad'), el('div', { class: 'dim' }, 'Friends only'))),
-    el('ul', { class: 'plain' }, squadsFriendRow(x, status)));
+  return el('li', { class: 'feed-card feed-squad' }, el('div', { class: 'feed-head' }, playerFace(x.id, x.name),
+    el('div', { class: 'feed-who' }, el('b', { class: 'no-names' }, x.name), el('span', { class: 'dim', title: PantheonFormat.when(x.at, 'short') }, feedAgo(x.at) + ' \u00b7 Squad')), feedMenu('the squad by ' + x.name, [squadsReport(x)])),
+    el('ul', { class: 'plain' }, squadsFriendRow(x, status, true)));
 }
 function feedTab() {
   if (social.state === 'error') return [el('p', {}, social.message)];
@@ -282,15 +321,21 @@ function feedTab() {
         el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => feedGo('friends') }, 'Friends\' files')))];
   }
   const status = el('p', { class: 'share-status', role: 'status' });
-  const views = [['all', 'Everything'], ['squads', 'Squads'], ['mine', 'My posts']].concat(PantheonPosts.TAGS.map(t => [t.id, t.label]));
+  const views = [['all', 'Everything'], ['squads', 'Squads'], ['mine', 'My posts']], showing = views.some(v => v[0] === feedView.show) ? '' : feedView.show;
   const list = PantheonPosts.timeline({ mine: feedMine(), friends: feedFriends(), squads: squadsFriends(), show: feedView.show });
   const empty = { all: 'Nothing here yet. Your friends\' posts and squads show here, newest first.', squads: 'No friend has a squad posted.', mine: 'You have not posted anything yet.' }[feedView.show] || 'No posts about this yet.';
-  const page = el('div', { class: 'feed' }, feedPlaying(status),
-    finderSection(), squadsMineRow(status), status, feedCompose(), milesSection(),
-    el('section', { class: 'section' }, el('h2', {}, 'Posts'),
-      el('div', { class: 'chip-row', role: 'group', 'aria-label': 'What to show' }, ...views.map(([id, label]) => el('button', { class: 'btn btn-secondary btn-small feed-pick', type: 'button', 'aria-pressed': String(feedView.show === id),
-        onclick: () => { feedView.show = id; socialRedraw(); } }, label))),
-      list.length ? el('ul', { class: 'plain feed-list' }, ...list.map(x => (x.kind === 'squad' ? feedSquadCard(x, status) : feedPostCard(x)))) : el('p', { class: 'dim' }, empty)));
+  // While a squad is being put together it is what the player is doing, so it stands above the posts; its buttons, at the side.
+  const squad = finderSection(), idle = finderWhere().step === 'pick' && !finder.open;
+  const page = el('div', { class: 'feed-page' }, el('div', { class: 'feed' },
+    el('div', { class: 'feed-side feed-now' }, feedPlaying(status), idle ? el('section', { class: 'feed-box' }, el('h2', {}, 'Squads'), squad) : null),
+    el('div', { class: 'feed-main' }, idle ? null : squad, squadsMineRow(status), status, feedCompose(),
+      el('div', { class: 'feed-filter' },
+        el('div', { class: 'feed-views', role: 'group', 'aria-label': 'What to show' }, ...views.map(([id, label]) => el('button', { class: 'feed-view', type: 'button', 'aria-pressed': String(feedView.show === id),
+          onclick: () => { feedView.show = id; socialRedraw(); } }, label))),
+        feedTagPick(showing, t => { feedView.show = t || 'all'; socialRedraw(); }, 'Any topic', 'Show one topic')),
+      feedView.show === 'mine' && typeof publicPostsSection === 'function' ? publicPostsSection() : null,
+      list.length ? el('ul', { class: 'plain feed-list' }, ...list.map(x => (x.kind === 'squad' ? feedSquadCard(x, status) : feedPostCard(x)))) : el('p', { class: 'dim feed-empty' }, empty)),
+    el('div', { class: 'feed-side feed-last' }, milesSection())));
   socialFillCodes(page);
   return [page];
 }

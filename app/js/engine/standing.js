@@ -253,7 +253,7 @@
         const rankFirst = r.roomBeforeRankUp != null && r.roomBeforeRankUp < Math.min(r.stashValue, r.roomToCap);
         const how = r.countsTowardLimit ? ' (' + r.daysToCap + PantheonFormat.word(r.daysToCap, ' day', ' days') + ' at the full daily limit).'
           : '. Medallions skip the daily limit' + (rankFirst ? '.' : ', so it can all go in today.');
-        tip(r.group, 'covered', r.name + ': your trade-ins cover the last ' + fmt(r.roomToCap) + ' to max, ' + r.timesOverMax + 'x over' + how);
+        tip(r.group, 'covered', r.name + ': your trade-ins cover the last ' + fmt(r.roomToCap) + ' to max, ' + (r.timesOverMax >= 100 ? fmt(r.timesOverMax) : r.timesOverMax) + 'x over' + how);
       }
       if (r.roomBeforeRankUp != null && r.roomBeforeRankUp < Math.min(r.stashValue, r.roomToCap)) tip(r.group, 'rank', r.name + ': only ' + fmt(r.roomBeforeRankUp) + ' fits before the next rank-up (rank ' + r.rank + ' of ' + r.maxRank + ').');
       if (r.stashValue < cap && r.stashValue < r.roomToCap && r.items.length > 0) { if (lowAt < 0) lowAt = tips.length; lowOnes.push(r); }

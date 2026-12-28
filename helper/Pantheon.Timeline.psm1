@@ -108,7 +108,8 @@ function ConvertTo-PantheonTimelineEntry {
             $name = Get-PantheonTimelineWord (Get-PantheonEventField $d 'name')
             $cnt = ConvertTo-PantheonEventLong (Get-PantheonEventField $d 'count')
             $amt = ConvertTo-PantheonEventLong (Get-PantheonEventField $d 'priceAmount'); $cur = Get-PantheonTimelineWord (Get-PantheonEventField $d 'priceCurrency')
-            $summary = 'Bought ' + $(if ($name) { $name } else { 'an item' }) + $(if ($cnt -and $cnt -gt 1) { ' x' + $cnt } else { '' }) + $(if ($amt -and $cur) { ' for ' + ('{0:N0}' -f $amt) + ' ' + $cur } else { '' })
+            $gift = (Get-PantheonEventField $d 'gift') -eq $true; if ($gift -and $amt -and $cnt) { $amt = $amt * $cnt }   # (a gift's price is for one)
+            $summary = $(if ($gift) { 'Given as a gift: ' } else { 'Bought ' }) + $(if ($name) { $name } else { 'an item' }) + $(if ($cnt -and $cnt -gt 1) { ' x' + $cnt } else { '' }) + $(if ($amt -and $cur) { ' for ' + ('{0:N0}' -f $amt) + ' ' + $cur } else { '' }) + $(if ((Get-PantheonEventField $d 'outcome') -eq 'unconfirmed') { ' (not seen to finish)' } else { '' })
         }
         'feeding' { $summary = 'The Helminth was fed' }
         'infusion' { $summary = 'A Helminth infusion' }
@@ -171,7 +172,12 @@ function Get-PantheonTimelineEntries {
     $list = New-Object System.Collections.ArrayList; $bad = 0; $prevStats = $null
     $Events = @(Select-PantheonCurrentMissions -Events $Events)   # (2026-12-26) each mission once, by its newest event
     $sorted = @(@($Events) | Where-Object { $_ -is [Collections.IDictionary] } | Sort-Object @{ Expression = { $t = ConvertTo-PantheonEventLong $_['sourceTime']; if ($t -and $t -gt 0) { $t } else { [long](ConvertTo-PantheonEventLong $_['at']) } } })
+    # (2026-12-27) A purchase read while it was going through was kept twice: not finished, then finished a second later.
+    $done = @{}; foreach ($e in $sorted) { if ([string]$e['kind'] -eq 'ee-purchase' -and $e['data'] -is [Collections.IDictionary] -and $e['data']['outcome'] -eq 'done') { $k = [string]$e['data']['item'] + '|' + [string]$e['data']['name']; if (-not $done[$k]) { $done[$k] = New-Object System.Collections.ArrayList }; [void]$done[$k].Add([long]$e['data']['at']) } }
     foreach ($e in $sorted) {
+        if ([string]$e['kind'] -eq 'ee-purchase' -and $e['data'] -is [Collections.IDictionary] -and $e['data']['outcome'] -eq 'unconfirmed') {
+            $t0 = [long]$e['data']['at']; if (@($done[[string]$e['data']['item'] + '|' + [string]$e['data']['name']] | Where-Object { $_ -and $_ -ge $t0 -and $_ - $t0 -le 120000 }).Count) { continue }
+        }
         $x = $null
         try { $x = ConvertTo-PantheonTimelineEntry -E $e -Prev $prevStats } catch { $bad++ }
         if ([string]$e['kind'] -eq 'de-stats' -and $e['data'] -is [Collections.IDictionary] -and $e['data']['stats'] -is [Collections.IDictionary]) { $prevStats = $e['data']['stats'] }

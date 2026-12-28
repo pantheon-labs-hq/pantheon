@@ -2229,7 +2229,7 @@
     {
       "prefix": "Sys [Info]: CipherAction::DoPostAction for ",
       "status": "noise",
-      "note": "a hacking console's modifiers"
+      "note": "a console pressed; in a Fornax Spy the press that its sound is learned from (Add-PantheonLivePressLine)"
     },
     {
       "match": "^(?:Sys|Game|AI) \\[Info\\]: (?:CreateRoadNetworkGraph|Nav init complete|====== Completed Initializing Nav|Creating road network graph|SetHighLevelGraph |\\s+RoadNodes |Creating high level graph|Initialized # NavZones|Initialization took #us|Cleaning up bridges)",
@@ -2619,7 +2619,7 @@
     {
       "prefix": "Script [Info]: RewardFocus.lua:",
       "status": "watch",
-      "note": "(2026-12-15) Focus XP for a kill by the Operator (not read yet)"
+      "note": "(2026-12-15) Focus XP for a kill by the Operator"
     },
     {
       "prefix": "Script [Info]: NarmerSortieArchonMission.lua:",

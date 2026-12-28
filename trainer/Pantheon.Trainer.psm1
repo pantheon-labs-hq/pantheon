@@ -260,7 +260,7 @@ function Read-PantheonWeaponHud {
 function Get-PantheonHitFactor {
     # How much a hit on this enemy is multiplied, compared with the same hit on a neutral, unarmoured target:
     # health layer = damage-mix weighted weakness/resistance of its health class x armour factor (armour at its level,
-    # less Heat and Corrosive strips; 1 - 0.9 x min(armour, 2700) / 2700, codex 6.1) x Viral [2 + 0.25 (stacks - 1)];
+    # less Heat and Corrosive strips; 1 - 0.9 x the square root of (armour / 2700), PantheonWeapon.armorPasses) x Viral [2 + 0.25 (stacks - 1)];
     # shield layer = weighted 'Shield' weakness x Magnetic [2 + 0.25 (stacks - 1)]; overguard: 1 (not modelled).
     param($Weapon, [string]$Faction, $Scaled, [string]$Layer, $Statuses, [double]$HeatSeconds = 0)
     $stack = { param($k) if ($Statuses -and $Statuses.Contains($k)) { [Math]::Min(10, [int]$Statuses[$k]) } else { 0 } }
@@ -277,7 +277,7 @@ function Get-PantheonHitFactor {
     $heat = if ((& $stack 'Heat') -gt 0) { $heatTable[[int][Math]::Min(4, [Math]::Floor($HeatSeconds / 0.5))] } else { 0 }
     $c = & $stack 'Corrosive'; $corr = if ($c -gt 0) { 0.2 + 0.06 * $c } else { 0 }
     $armor = if ($Scaled) { [double]$Scaled.Armor * (1 - $heat) * (1 - $corr) } else { 0 }
-    $af = 1 - 0.9 * [Math]::Min($armor, 2700) / 2700
+    $af = 1 - 0.9 * [Math]::Sqrt([Math]::Max(0.0, [Math]::Min($armor, 2700.0)) / 2700)
     $v = & $stack 'Viral'; $vir = if ($v -gt 0) { 2 + 0.25 * ($v - 1) } else { 1 }
     $w = & $weighted $Faction
     return @{ Factor = $w * $af * $vir; Parts = ('{0} weakness {1:N2} x armour {2:N2} (armour {3:N0}) x Viral {4:N2}' -f $Faction, $w, $af, $armor, $vir) }
@@ -1586,7 +1586,7 @@ function Get-PantheonInvigorationWeek {
 # The two readers themselves are app/js/engine/screenread.js (PantheonScreenRead), run in Windows' own JavaScript
 # engine (helper/PantheonJs.cs, as the helper's watch runs the engine): the same code the engine tests check on made-up
 # lines. Here: the screenshot's lines from Windows OCR, the game tables they check against (trimmed once per game build
-# into <trainer>\readers\screenread-<build>.json), the gold sets and the measurement. Screenshots only: nothing here
+# into <trainer>\readers\screenread2-<build>.json), the gold sets and the measurement. Screenshots only: nothing here
 # touches the game. A reading keeps item names, stats and numbers; other text on the screen (players' names) is dropped.
 $script:ScreenReadData = $null; $script:ScreenReadBuild = ''
 $script:NoReadData = 'no game data to check names against (update the game data in Pantheon)'
@@ -1617,7 +1617,7 @@ function Get-PantheonScreenReadData {
     $build = ''; try { $build = [string](([System.IO.File]::ReadAllText($cur) | ConvertFrom-Json).build) } catch { return '' }
     if (-not $build -or $build -notmatch '^[\w.\-]+$') { return '' }
     if ($script:ScreenReadData -and $script:ScreenReadBuild -eq $build) { return $script:ScreenReadData }
-    $keep = Join-Path $Root ('readers\screenread-' + $build + '.json')
+    $keep = Join-Path $Root ('readers\screenread2-' + $build + '.json')
     if (Test-Path -LiteralPath $keep) { $script:ScreenReadData = [System.IO.File]::ReadAllText($keep, $script:Utf8); $script:ScreenReadBuild = $build; return $script:ScreenReadData }
     $raw = Join-Path $gd ($build + '\raw')
     $need = @('Drops.json', 'ExportUpgrades.json', 'ExportWeapons.json')
@@ -1628,7 +1628,7 @@ function Get-PantheonScreenReadData {
     foreach ($c in @(@('C1', 'weapon-slots.json'), @('C2', 'weapon-extras.json'))) { $p = Join-Path $wiki $c[1]; if (Test-Path -LiteralPath $p) { $g[$c[0]] = [System.IO.File]::ReadAllText($p, $script:Utf8) } }
     $json = Invoke-PantheonScreenReadEngine -Globals $g -Script 'JSON.stringify(PantheonScreenRead.prepare(DROPS, UPS, WPS, [C1, C2]))' -MaxMegabytes 1536
     $dir = Split-Path $keep -Parent; if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
-    foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'screenread-*.json' -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Force }
+    foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'screenread*-*.json' -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Force }
     [System.IO.File]::WriteAllText($keep, $json, $script:Utf8)
     $script:ScreenReadData = $json; $script:ScreenReadBuild = $build
     return $json
@@ -3663,21 +3663,28 @@ function Get-PantheonEnemyScaled {
     param($Record, [double]$Level)
     $g = $Record.General; $st = $Record.Stats
     $f = [string](Get-PantheonValue $g 'Faction' '')
-    $own = if ($f -and $f -notmatch '^(Unknown|\?)$') { $f } else { 'Grineer' }
+    $own = if ($f -and $f -notmatch '^(Unknown|\?)$') { $f } else { 'Unaffiliated' }
     $base = [double](Get-PantheonValue $st 'BaseLevel' 1); if ($base -le 0) { $base = 1 }
-    $q = [Math]::Max(0, $Level - $base)
-    $t = [Math]::Min(1, [Math]::Max(0, ($q - 70) / 10)); $s = $t * $t * (3 - 2 * $t)
+    # (2026-12-27: 0.0 and 1.0, not 0 and 1: with a whole number first, PowerShell rounds both, and the blend was lost.)
+    $q = [Math]::Max(0.0, $Level - $base)
+    $t = [Math]::Min(1.0, [Math]::Max(0.0, ($q - 70) / 10)); $s = $t * $t * (3 - 2 * $t)
     $blend = { param($a, $b) $a + ($b - $a) * $s }
     if ($own -match 'Corpus') { $h1 = 1 + 0.015 * [Math]::Pow($q, 2.12); $h2 = 1 + 13.4165 * [Math]::Pow($q, 0.55) }
     elseif ($own -match 'Infest') { $h1 = 1 + 0.0225 * [Math]::Pow($q, 2.12); $h2 = 1 + 16.0998 * [Math]::Pow($q, 0.72) }
     elseif ($own -match 'Techrot') { $h1 = 1 + 0.02 * [Math]::Pow($q, 2.12); $h2 = 1 + 15.0998 * [Math]::Pow($q, 0.7) }
-    else { $h1 = 1 + 0.015 * [Math]::Pow($q, 2.12); $h2 = 1 + 10.7332 * [Math]::Pow($q, 0.72) }
+    elseif ($own -match 'Orokin|Corrupted|Anarch') { $h1 = 1 + 0.015 * [Math]::Pow($q, 2.1); $h2 = 1 + 10.7332 * [Math]::Pow($q, 0.685) }
+    elseif ($own -match 'Grineer|Scaldra') { $h1 = 1 + 0.015 * [Math]::Pow($q, 2.12); $h2 = 1 + 10.7332 * [Math]::Pow($q, 0.72) }
+    else { $h1 = 1 + 0.015 * [Math]::Pow($q, 2); $h2 = 1 + 10.7332 * [Math]::Pow($q, 0.5) }
     if ($own -match 'Corpus') { $s1 = 1 + 0.02 * [Math]::Pow($q, 1.76); $s2 = 1 + 2 * [Math]::Pow($q, 0.76) }
+    elseif ($own -match 'Techrot') { $s1 = 1 + 0.02 * [Math]::Pow($q, 1.76); $s2 = 1 + 3.5 * [Math]::Pow($q, 0.76) }
+    elseif ($own -match 'Orokin|Corrupted|Anarch') { $s1 = 1 + 0.02 * [Math]::Pow($q, 1.75); $s2 = 1 + 2 * [Math]::Pow($q, 0.75) }
     else { $s1 = 1 + 0.02 * [Math]::Pow($q, 1.75); $s2 = 1 + 1.6 * [Math]::Pow($q, 0.75) }
     $a1 = 1 + 0.005 * [Math]::Pow($q, 1.75); $a2 = 1 + 0.4 * [Math]::Pow($q, 0.75)
     $health = [double](Get-PantheonValue $st 'Health' 0) * (& $blend $h1 $h2)
     $shield = [double](Get-PantheonValue $st 'Shield' 0) * (& $blend $s1 $s2)
-    $armor = [Math]::Min(2700.0, [double](Get-PantheonValue $st 'Armor' 0) * (& $blend $a1 $a2))
+    # (An enemy with armour never starts below 200, and the game keeps a whole number, rounded down.)
+    $bare = [double](Get-PantheonValue $st 'Armor' 0)
+    $armor = if ($bare -gt 0) { [Math]::Floor([Math]::Max(200.0, [Math]::Min(2700.0, $bare * (& $blend $a1 $a2))) + 1e-9) } else { 0.0 }
     return @{ Faction = $own; Level = $Level; Health = $health; Shield = $shield; Armor = $armor }
 }
 

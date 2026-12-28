@@ -9,7 +9,7 @@
 
 (function (global) {
   const GOALS_MAX = 40, MISSING_MAX = 60, NAME_MAX = 80, FARM_KINDS = ['Mission', 'Activity', 'Key', 'Sortie', 'Enemy'];
-  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '');
   const n0 = v => Math.max(0, Math.floor(Number(v) || 0));
 
   // What I send: { goals: [{ item, n, missing: [{ part, n }] }], updated }. planned: PantheonGoals.plan(...).goals;
@@ -92,9 +92,9 @@
     return out;
   }
   // Whether players can trade a thing, by the game's rules as its id and name show them: mods, arcanes, stances and
-  // Warframe augments (not Flawed, Umbral, Antique or Peculiar mods, transmute cores, unrevealed Rivens, Focus ways or any
-  // cosmetic under Upgrades/Skins), relics, Prime parts and blueprints (not Forma), syndicate, Wraith, Vandal and Prisma
-  // weapons, Ayatan sculptures, Captura scenes, songs, companion precepts, damaged Necramech parts and Abyssal
+  // Warframe augments (not Flawed or Umbral mods or Focus ways; of the cosmetics under Upgrades/Skins only the syndicates'
+  // armor and the old Arcane helmets), relics, Prime parts and blueprints (not Forma), syndicate and Prisma weapons, Baro Ki'Teer's
+  // Wraith and Vandal weapons (those built from parts cannot, their blueprints can), Ayatan sculptures, Captura scenes, songs, companion precepts, damaged Necramech parts and Abyssal
   // beacons. Everything else (resources, non-Prime parts and blueprints) cannot be traded. Checked on 2026-12-20 against
   // the wiki's tradeable flags in app/data/wiki/shops.json (what shops sell).
   const PRIME_PART = /\b(Blueprint|Barrel|Receiver|Stock|Blade|Blades|Handle|Hilt|Neuroptics|Chassis|Systems|Link|Grip|String|Upper Limb|Lower Limb|Gauntlet|Ornament|Pouch|Stars|Head|Disc|Boot|Carapace|Cerebrum|Band|Buckle|Harness|Wings|Guard|Chain)$/;
@@ -109,15 +109,26 @@
   // Mods that cannot be traded though their ids look like any other's: the Daily Tribute's primed ones, Amalgam mods and
   // a few more. From the game's own flags in warframe-public-export-plus (ExportUpgrades, read 2026-12-25) [S].
   const NO_TRADE_MOD = /^(Flawed\b.*|Amalgam .*|Primed (Fury|Shred|Sure Footed|Vigor|Charged Chamber)|Helminth Ferocity|Resilient Focus|Magnetic Might|Cannonade|Mentor's Legacy)$/;
+  // Built from parts, so the finished weapon stays with its owner (its blueprint and parts can be traded), and weapons
+  // Baro Ki'Teer sells that can be traded without a Prisma, Wraith or Vandal in their name. Both from the game's own
+  // flags in warframe-public-export-plus 0.6.15 (ExportWeapons, read 2026-12-27) [S].
+  const NO_TRADE_WEAPON = /^((Strun|Furax|Latron|Twin Vipers|Gorgon|Karak|Ignis) Wraith|(Snipetron|Braton|Lato|Imperator|Spectra|Dera) Vandal|Gammacor|Exalted Prime Blade)$/;
+  const TRADE_WEAPON = /^(Mara Detron|Gotva Prime|Vastilok|Vericres|Zylok)$/;
+  // The cosmetics that can be traded (ExportCustoms, the same day) [S].
+  const TRADE_SKIN = /^Arcane .+ Helmet$|^(Hexis (Arm Plates|Chest Plate|Spurs)|Suda (Arm Spurs|Chest Piece|Leg Spurs)|Meridian (Arm Spurs|Chest Plate|Leg Spurs)|Lokan (Arm Plates|Chest Piece|Knee Spurs)|Ostron (Arm Guards|Chest Guard|Leg Guards)|Perrin (Arm Guards|Chest Piece|Leg Guards)|Red Veil (Arm Insignia|Chest Piece|Knee Guards)|Solaris (Arm Guards|Chest Marker|Leg Spurs))$/;
   // flags (optional, the lead on 2026-12-20: "where an item is in shops.json, let the wiki's trade flag win"): the
   // shop table's flags by id (tradeFlags()); an id there is decided by its flag, the rule decides the rest.
   function tradable(id, name, flags) {
     const i = String(id || ''), n = String(name || '');
     if (TRADE_RESOURCES.has(n.toLowerCase()) || LENS.test(n)) return true;
+    if (/\/Randomized\//.test(i)) return false;   // a Riven can be traded, but each has stats of its own: a name says too little for a list
     if (flags && flags.has(plainOf(i))) return flags.get(plainOf(i));
     if (/\/Projections\//.test(i)) return true;
     if (/\/Focus\/\w*LensOstron$/.test(i)) return true;   // Eidolon lenses
-    if (/\/Upgrades\/(Skins|Focus)\/|\/Antiques\/|\/Sets\/(Umbra|Sacrifice)\/|\/Randomized\/|\/TransmuteCores\/|\/Peculiars\//.test(i)) return false;
+    if (/^\/Lotus\/(Weapons|Powersuits)\//.test(i) && NO_TRADE_WEAPON.test(n)) return false;
+    if (/^\/Lotus\/Weapons\//.test(i) && TRADE_WEAPON.test(n)) return true;
+    if (/\/Upgrades\/Skins\//.test(i)) return TRADE_SKIN.test(n);
+    if (/\/Upgrades\/Focus\/|\/Sets\/(Umbra|Sacrifice)\//.test(i)) return false;
     if (/\/Upgrades\//.test(i)) return !NO_TRADE_MOD.test(n);
     // A Warframe part cannot be traded once it is built; its blueprint can (the wiki's Trading page, 2026-12-25).
     if (/\/WarframeRecipes\/\w+Component$/.test(i)) return false;

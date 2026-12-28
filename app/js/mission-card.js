@@ -101,6 +101,27 @@ function missionCard(m) {
   return el('div', { class: 'mission-card', role: 'group', 'aria-label': 'Mission summary' }, el('div', { class: 'hero' }, ...tiles), el('p', { class: 'dim' }, about));
 }
 
+// (2026-12-28, the owner: a dialogue log for each mission) What was said on the radio in it, asked for when it is opened.
+const missionRadioKept = new Map();   // mission id -> its lines
+function missionRadio(m) {
+  const box = el('div', {}), key = (currentAccountMeta() || {}).key;
+  const show = lines => box.replaceChildren(lines.length ? radioTable(lines, m.startedAt) : el('p', { class: 'dim' }, 'No radio lines are kept for this mission. They are kept from this version on, when Pantheon is running and EE.log reading is on as the mission ends.'),
+    lines.length ? el('p', { class: 'dim' }, RADIO_NOTE) : '');
+  const ask = async () => {
+    if (missionRadioKept.has(m.id)) { show(missionRadioKept.get(m.id)); return; }
+    box.replaceChildren(el('p', { class: 'dim' }, 'Reading\u2026'));
+    try {
+      const lines = (await api('/api/account/mission-radio?key=' + key + '&at=' + Math.round(m.startedAt))).rows || [];
+      if (lines.length) missionRadioKept.set(m.id, lines);
+      show(lines);
+    } catch (e) { box.replaceChildren(plainStatus(plainProblem('Couldn\'t read the radio lines.', e))); }
+  };
+  const part = plainDetails('lachesis.radio', 'What was said on the radio', box);
+  part.addEventListener('toggle', () => { if (part.open) ask(); });
+  if (part.open) ask();
+  return part;
+}
+
 // The card for a mission of the live reading (Heimdall's Last mission), once it is in the records; else null. With it, the
 // missions it belongs with (mission-groups.js), when it is one of three.
 function missionCardLive(a) {

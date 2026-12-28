@@ -53,7 +53,7 @@ async function socialOpenAnyFile(file, status) {
     try {
       const r = await socialImportBundle(text);
       if (!r.ok) { status.textContent = r.error; return; }
-      const who = (r.card.name || 'Someone') + ' (' + socialShortCode(r.code) + ')';
+      const who = (PantheonContacts.shownName(r.card.name) || 'Someone') + ' (' + socialShortCode(r.code) + ')';
       status.textContent = r.status === 'blocked' ? 'This share file is from a key you blocked; it was left out.'
         : r.status === 'pending' ? 'A share file from ' + who + ', who is not your friend yet: see the Requests tab.'
           : r.status === 'conflict' ? 'A share file from ' + who + ', but two PCs claim this identity; nothing from it is read until that is settled.'
@@ -87,7 +87,7 @@ async function socialCheckWindow(card, how, status) {
     } catch (e) { w.status.textContent = socialErr(e); add.disabled = false; }
   };
   w.box.append(...[
-    el('p', {}, 'Name, as they claim it: ', el('b', { class: 'no-names' }, card.name || '(none given)')),
+    el('p', {}, 'Name, as they claim it: ', el('b', { class: 'no-names' }, PantheonContacts.shownName(card.name) || '(none given)')),
     el('p', { class: 'dim' }, 'Their friend code'),
     el('p', { class: 'social-code-big no-names' }, c.code),
     old ? el('p', { class: 'social-note' }, 'Their key changed: you have ' + (old.name || 'a friend') + ' with another code. If they lost their PC and their kit, this may be them; check the code with them.') : null,

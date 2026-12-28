@@ -138,7 +138,7 @@
   function computeMode(compute, build, mode) {
     // (A mode that carries its own extraSum, from withPerks, is worked out with it: an Incarnon form's evolutions.)
     const own = mode.extraSum ? { extraSum: mode.extraSum } : null;
-    const parts = mode.attacks.map(a => ({ name: a.name, shotType: a.shotType, falloff: a.falloff, punchThrough: a.punchThrough, result: compute(Object.assign({}, build, own, { weapon: a.weapon })) }));
+    const parts = mode.attacks.map(a => ({ name: a.name, shotType: a.shotType, falloff: a.falloff, punchThrough: a.punchThrough, result: Object.assign(compute(Object.assign({}, build, own, { weapon: a.weapon })), { area: a.shotType === 'AoE' }) }));
     const first = parts[0].result;
     const sum = k => parts.reduce((s, p) => s + (p.result[k] || 0), 0);
     const combined = Object.assign({}, first, {
@@ -154,8 +154,9 @@
   function versusMode(versus, combined, target, damageTypes, strip) {
     const parts = combined.attacks.map(p => versus(p.result, target, damageTypes, strip));
     const healthDps = parts.reduce((s, v) => s + v.healthDps, 0), shieldDps = parts.reduce((s, v) => s + v.shieldDps, 0);
-    const ttk = (target.shield ? target.shield / Math.max(shieldDps, 1e-9) : 0) + target.health / Math.max(healthDps, 1e-9);
-    return Object.assign({}, parts[0], { healthDps, shieldDps, ttk, perShotToHealth: parts.reduce((s, v) => s + v.perShotToHealth, 0), parts });
+    const pastDps = parts.reduce((s, v) => s + (v.pastDps || 0), 0);
+    const ttk = global.PantheonWeapon.secondsToKill(target, healthDps, shieldDps, pastDps);
+    return Object.assign({}, parts[0], { healthDps, shieldDps, pastDps, ttk, perShotToHealth: parts.reduce((s, v) => s + v.perShotToHealth, 0), parts });
   }
 
   // A sourced correction to a weapon's base record in DE's export, for a record that holds a placeholder
@@ -377,7 +378,10 @@
         // engine's hit is after it. An Ack & Brunt, 2026-11-29: heavy 2,291 = 895 x 2.56 shown, 2,282.3 = 895 x
         // 2.55 after rounding. Only a rounding step is put back (under 2%).
         const back = (shown, hit) => { const k = hit > 0 && shown > 0 ? shown / hit : 1; return Math.abs(k - 1) < 0.02 ? k : 1; };
-        const k = back(first.total, r.perShot), kF = back(first.totalFull, rF.perShot);
+        // (2026-12-28) A bonus to the whole hit (a ticked ability buff such as Strangledome) is in no number of the Arsenal
+        // column: the normal attack's leaves it out (kataExpected), so its heavy attack, slams and slide do too.
+        const whole = r.finalMultiplier > 0 ? r.finalMultiplier : 1;
+        const k = back(first.total, r.perShot / whole) / whole, kF = back(first.totalFull, rF.perShot);
         // (s54) A gunblade: the game's Arsenal lists the heavy attack as five normal hits, with elemental mods working
         // on four of them, though the shot really deals more (the wiki's figure, which the fight keeps). Read in the
         // game, 2026-11-29: Stropha (base 220), three configs: 13,891 = 3.85 x 220 x (5 + 4 x 2.85), 7,812 = 2.65 x 220 x

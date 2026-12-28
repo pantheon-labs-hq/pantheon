@@ -7,6 +7,8 @@ tests/fixtures/export*/** -text
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 *.psm1 text eol=crlf
+# (2026-12-27) The common map tiles stay byte-exact: their SHA-256 is in the index beside them.
+app/data/tiles/*.json -text
 # (Social step 1) The vendored QR libraries stay byte-exact: their SHA-256 is in app/js/vendor/LICENSES.txt.
 app/js/vendor/*.js -text
 # (Looks, step 5) The picture button's vendored runtime and model stay byte-exact: their SHA-256 is in helper/onnx/LICENSES.txt.

@@ -76,6 +76,8 @@
     W.frameArcaneFits(acceleration, braton) && !W.frameArcaneFits(acceleration, hek) && W.frameArcaneFits(velocity, lex) && !W.frameArcaneFits(velocity, braton) &&
     W.frameArcaneFits(fury, fragor) && !W.frameArcaneFits(fury, braton) && W.frameArcaneFits(arachne, braton) && W.frameArcaneFits(arachne, lex) && !W.frameArcaneFits(arachne, fragor) &&
     W.frameArcaneFits(primaryCharger, braton) && W.frameArcaneFits(avenger, fragor) && !W.frameArcaneFits(guardian, braton) && !W.frameArcaneFits(merciless, braton));
+  T('a Warframe arcane listed without any rank fits no weapon and breaks nothing',
+    () => W.frameArcaneFits({ ...avenger, levelStats: [] }, braton) === false);
   T('Arcane Hot Shot: a Warframe arcane for every weapon, 6% critical chance x 50 stacks (12% x (1 + 3) = 48%)', () => {
     const hot = { name: 'Arcane Hot Shot', uniqueName: '/Lotus/Upgrades/CosmeticEnhancers/Offensive/AbilityHeatProcsGiveCritChance', levelStats: [{ stats: ['Gain 6% weapon Critical Chance for 10s, when using abilities to inflict <DT_FIRE_COLOR>Heat Status effect on enemies. Maximum 50x stacks.\r\n+1 Arcane Revive', '+1 Arcane Revive'] }] };
     return W.frameArcaneFits(hot, braton) && W.frameArcaneFits(hot, lex) && W.frameArcaneFits(hot, fragor) && W.frameArcaneFits(hot, hek) && !W.arcaneFits(hot, lex) &&

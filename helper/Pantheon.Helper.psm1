@@ -14,6 +14,7 @@
 
 Set-StrictMode -Version 2.0
 
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read-PantheonOwnFile (no -Force: one copy with the modules that use it)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Data.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Pictures.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Cutout.psm1') -Force   # (looks step 5) the Look panel's pictures and their cut-out
@@ -39,6 +40,8 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Goals.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1') -Force   # (2026-12-19, step 2c) the stores kept per account
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.MissionTally.psm1') -Force   # (2026-12-25) each mission's kills and downs, kept when it is over
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Radio.psm1') -Force   # (2026-12-28) what was said on the radio in each mission, and the lines picked to be told
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.ArchimedeaWeeks.psm1') -Force   # (2026-12-28) your past Archimedea setups
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Fusions.psm1') -Force   # (2026-12-25) what each mod's rank-up cost and when, from the log
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.PortauGames.psm1') -Force   # (2026-12-25) each game of Portau move by move, kept when it is over
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Schedules.psm1') -Force
@@ -46,6 +49,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Invigorations.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Oracle.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Market.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.RelicScreen.psm1') -Force   # (2026-12-18) the relic reward screen, read by itself
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.VaultMarks.psm1') -Force   # (2026-12-27) a Fornax Spy vault's consoles marked in the code's order
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.RivenScreen.psm1') -Force   # (2026-12-26) the Riven check: a Riven card's rolls read off the game's screen, while you ask for it
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.VendorPrices.psm1') -Force   # (2026-12-22) vendors' prices read from their confirm panels (off until turned on)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.CalendarOwned.psm1') -Force   # (2026-12-25) how many you have of what the 1999 calendar offers, over the game
@@ -61,7 +65,10 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Updater.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overlay.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Trail.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AppUpdate.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.OldCopies.psm1') -DisableNameChecking   # (2026-12-28) older versions taken off this PC (no -Force: it uses the two above)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.BrowserFiles.psm1')   # (2026-12-25) the browser profiles kept small
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # why a save failed, in words (Get-PantheonSaveTrouble)
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Storage.psm1') -DisableNameChecking   # (2026-12-25) what Pantheon keeps, and its limits
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1') -Force   # (2026-12-19) the site browser: a locked-down browser of the player's sites
 # (0.1.89, wave C [67]) The modules only some pages, apps or jobs use are loaded the first time one of their commands is
@@ -77,7 +84,9 @@ $script:LateModules = @('Pantheon.Friends.psm1', 'Pantheon.Social.psm1', 'Panthe
     'Pantheon.UpdaterPanel.psm1', 'Pantheon.Relay.psm1',   # (social step 2) Relay: loaded on the first /api/social/relay* call
     'Pantheon.Alerts.psm1',   # (2026-12-25) the player's own alerts: loaded once something is picked, or Kairos asks
     'Pantheon.Tiles.psm1',   # the tile library's page: loaded on the first /api/tiles call
+    'Pantheon.TileSync.psm1',   # (2026-12-27) the common map tiles: loaded at the first look for them
     'Pantheon.TileShare.psm1',   # (2026-12-25) sending map tiles: loaded on the first /api/tiles/share call
+    'Pantheon.Dialogue.psm1',   # (2026-12-27) dialogue lines learned in play: loaded in development builds, or when the page Review asks
     'Pantheon.ErrorReports.psm1')   # (2026-12-26) sending what went wrong: loaded on the first /api/errors/share call
 $script:LateFile = @{}     # command -> its module's file
 $script:LateLoaded = [ordered]@{}   # module file -> how long loading it took (ms), in the order they were loaded (/api/perf)
@@ -117,7 +126,7 @@ foreach ($lateF in $script:LateModules) {
     foreach ($lateN in (Get-PantheonLateCommands -File $lateF)) { $script:LateFile[$lateN] = $lateF; Set-Item -Path "function:script:$lateN" -Value $script:LateStandIn }
 }
 
-$script:PantheonVersion = '0.1.96'
+$script:PantheonVersion = '0.1.97'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -165,7 +174,27 @@ function Write-PantheonRequestLog {
     if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
     $entry = [ordered]@{ at = (Get-PantheonNowMs); url = $Url; ok = $Ok; bytes = $Bytes; problem = $Problem }
     $line = ($entry | ConvertTo-Json -Compress) + "`n"
-    [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), $line, $script:Utf8NoBom)
+    # (2026-12-27) The log is only a record: on a full disk the answer it tells of is used all the same.
+    try { [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), $line, $script:Utf8NoBom) } catch { Add-PantheonFault -Step 'Request log' -Err $_ }
+}
+
+# (2026-12-27) Why nothing can be saved just now, for the page to say on every screen: @{ kind; text }, $null while saving
+# works. Until then a full disk was "Internal error", or blamed on another program.
+$script:SaveTrouble = $null
+
+function Set-PantheonSaveTrouble {
+    # Notes a failed save, when its error is one the player can mend. Returns what was noted, or $null.
+    param($Err, $Settings)
+    $t = Get-PantheonSaveTrouble -Err $Err -Folders @([string]$Settings.ConfigRoot, [string]$Settings.DataRoot)
+    if ($t) { $script:SaveTrouble = $t }
+    return $t
+}
+
+function Get-PantheonSaveTroubleNow {
+    # For /api/status: what was noted, looked at again, so the page's words go once saving works.
+    param($Settings)
+    if ($script:SaveTrouble) { $script:SaveTrouble = Get-PantheonSaveTrouble -Folders @([string]$Settings.ConfigRoot, [string]$Settings.DataRoot) }
+    return $(if ($script:SaveTrouble) { [string]$script:SaveTrouble.text } else { '' })
 }
 
 function Send-PantheonPhoneAlert {
@@ -178,7 +207,7 @@ function Send-PantheonPhoneAlert {
         if ($target -match '^https://') {
             if ($Settings.DryRun) { return 'Dry run: nothing is sent' }
             $bytes = $script:Utf8NoBom.GetBytes($Text)
-            [void](Invoke-WebRequest -Uri ($target.TrimEnd('/') + '/' + $Topic) -Method Post -Body $bytes -Headers @{ Title = 'Pantheon' } -UseBasicParsing -TimeoutSec 10)
+            [void](Invoke-PantheonWebRead -Uri ($target.TrimEnd('/') + '/' + $Topic) -Body $bytes -Headers @{ Title = 'Pantheon' } -TimeoutSec 10 -WholeSec 15 -MaxBytes 1048576)
         } else {
             [System.IO.File]::AppendAllText($target, ($Topic + "`t" + $Text + "`n"), $script:Utf8NoBom)
         }
@@ -198,6 +227,7 @@ function Get-PantheonWorldStateMeta {
 
 # (2026-12-15) The last fetch of the world state that took long to fail: @{ source; at; waitMs; problem }.
 $script:WorldStateFailure = $null
+$script:WorldLastProblem = ''   # (2026-12-27) why the last fetch gave nothing; '' after one that did, and before the first
 
 function Get-PantheonWorldStateWait {
     # How long (ms) a source is left alone after a fetch of it failed, by how long the failed try took (-TookMs):
@@ -226,7 +256,9 @@ function Get-PantheonWorldStateDue {
     $source = $Settings.WorldSource
     if (-not $Force -and $meta -and $meta.ok -and (($nowMs - [long]$meta.fetchedAt) -lt $maxAge)) { return @{ due = $false; meta = $meta; source = $source; nowMs = $nowMs } }
     $failed = $script:WorldStateFailure
-    if (-not $Force -and $failed -and $failed.source -ceq [string]$source -and $nowMs -ge $failed.at -and ($nowMs - $failed.at) -lt $failed.waitMs) {
+    # (2026-12-27) With nothing kept yet, a minute at most: a new player's pages stay empty until then.
+    $waitMs = $(if ($failed) { if ($meta -and $meta.ok) { [long]$failed.waitMs } else { [Math]::Min(60000L, [long]$failed.waitMs) } } else { 0L })
+    if (-not $Force -and $failed -and $failed.source -ceq [string]$source -and $nowMs -ge $failed.at -and ($nowMs - $failed.at) -lt $waitMs) {
         if ($meta -and $meta.ok) { $meta | Add-Member -NotePropertyName lastProblem -NotePropertyValue $failed.problem -Force; return @{ due = $false; meta = $meta; source = $source; nowMs = $nowMs } }
         return @{ due = $false; meta = ([pscustomobject]@{ ok = $false; fetchedAt = $failed.at; buildLabel = $null; source = $source; bytes = 0; problem = $failed.problem }); source = $source; nowMs = $nowMs }
     }
@@ -261,11 +293,25 @@ function Save-PantheonWorldStateAnswer {
     }
     Write-PantheonRequestLog -Settings $Settings -Url $source -Ok $ok -Bytes $bytes -Problem $problem
 
+    $script:WorldLastProblem = $problem
     if ($ok) {
-        [System.IO.File]::WriteAllText((Join-Path $cacheDir 'worldstate.json'), $text, $script:Utf8NoBom)
-        $meta = [pscustomobject]@{ ok = $true; fetchedAt = $nowMs; buildLabel = $label; source = $source; bytes = $bytes; problem = '' }
-        [System.IO.File]::WriteAllText((Join-Path $cacheDir 'worldstate.meta.json'), ($meta | ConvertTo-Json -Compress), $script:Utf8NoBom)
-        return $meta
+        $new = [pscustomobject]@{ ok = $true; fetchedAt = $nowMs; buildLabel = $label; source = $source; bytes = $bytes; problem = '' }
+        # (2026-12-27) Each put in place whole: written straight over the kept copy, a full disk or a stop in the middle
+        # left half a world state (or none) with a note beside it that said it was good.
+        try {
+            foreach ($one in @(@{ name = 'worldstate.json'; text = $text }, @{ name = 'worldstate.meta.json'; text = ($new | ConvertTo-Json -Compress) })) {
+                $path = Join-Path $cacheDir $one.name
+                try { [System.IO.File]::WriteAllText($path + '.part', $one.text, $script:Utf8NoBom); Move-PantheonFileOver -From ($path + '.part') -To $path }
+                catch { try { [System.IO.File]::Delete($path + '.part') } catch { Write-Verbose 'there is no unfinished file' }; throw }
+            }
+            return $new
+        } catch {
+            # Not kept: the copy from before stays in use, and the server is not asked again at once for the same.
+            $problem = 'The answer could not be saved: ' + $_.Exception.GetBaseException().Message
+            $script:WorldStateFailure = @{ source = [string]$source; at = (Get-PantheonNowMs); waitMs = 300000; problem = $problem }
+            Add-PantheonFault -Step 'World state' -Err $_
+            [void](Set-PantheonSaveTrouble -Err $_ -Settings $Settings)
+        }
     }
     if ($meta -and $meta.ok) {
         # Keep the last good copy; report the failed attempt beside it.
@@ -319,7 +365,7 @@ function Send-PantheonResponse {
     $Response.Headers['Cache-Control'] = $(if ($CacheSeconds -gt 0 -and $Immutable) { "private, max-age=$CacheSeconds, immutable" } elseif ($CacheSeconds -gt 0) { "private, max-age=$CacheSeconds" } elseif ($Revalidate) { 'private, no-cache' } else { 'no-store' })
     if ($Tag) { $Response.Headers['ETag'] = $Tag }
     $Response.Headers['Referrer-Policy'] = $Referrer
-    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
+    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" })
     if ($null -eq $Body) { $Body = [byte[]]@() }
     $Response.ContentLength64 = $Body.Length
     if ($Body.Length -gt 0) { $Response.OutputStream.Write($Body, 0, $Body.Length) }
@@ -894,6 +940,7 @@ function Get-PantheonUserSettings {
         liveOverlay = 'on'   # s59, plan 46 C6 (owner: overlay only for mission notifications): short toasts over the game
         liveTrail = 'off'   # (plan 55, asked 2026-12-18) the last seconds of movement drawn on the game's map (off until turned on)
         liveVendorPrices = 'off'   # (2026-12-22, asked 2026-12-21) vendors' prices read from the confirm panel on screen (Pantheon.VendorPrices.psm1; off until turned on)
+        liveDialogue = 'on'; liveDialogueSound = 'on'   # (2026-12-27, the owner: "Yes, on my PC only") dialogue lines learned from the box and the sound: development builds only (Update-PantheonDialogueLearning)
         liveTrailColour = 'cyan'   # (plan 55, the owner's defaults 2026-12-18) the last 10 seconds' line: cyan, green, yellow or magenta
         liveTrailBand = 'off'   # (2026-12-18, the owner: "I don't want the white trail for the map trail ovelay") the mission's faint white band on the overlay
         eelogPath = ''; alecaPath = ''   # (plan 62) the game's log and AlecaFrame's file as the player chose them ('' = found by Pantheon)
@@ -907,13 +954,13 @@ function Get-PantheonUserSettings {
         wikiData = 'on'
         # Plan 26 (the owner, 2026-11-27): the local AI is opt-in: off until switched on; the model chosen for it.
         cephalon = 'off'; cephalonModel = ''
+        # (2026-12-27, the owner) Cephalon Metis' built-in answers to basic questions, by fixed rules in the page (no AI,
+        # no program): on for everyone at first.
+        metisBasic = 'on'
         # s52 (the owner, 2026-11-27): the things the player has marked to keep (names: Pantheon never calls them safe
         # to use up or sell); platinum prices from a market-price service and build pages read from Overframe are
         # allowed, each with a switch.
         keep = @(); marketPrices = 'on'
-        # (the owner, 2026-12-25: "Sharing is default on, can be switched off in settings.") This PC's map tiles, sent to the
-        # relay to improve everyone's maps (Pantheon.TileShare.psm1); nothing goes before the player has seen the notice.
-        tileShare = 'on'
         # (2026-12-26, the owner chose "On, with a notice first") what went wrong in Pantheon goes to its maker
         # (Pantheon.ErrorReports.psm1); nothing goes before the player has seen the notice.
         errorShare = 'on'
@@ -925,9 +972,9 @@ function Get-PantheonUserSettings {
         gameUpdaterWake = 'off'; gameUpdaterWakeAt = ''
         # The hour of the day the wait for an expected update lasts until ("17:00", local time).
         gameUpdaterWakeUntil = '17:00'
-        # (s57, the owner) Pantheon's own updates from GitHub: looking for them is on (one plain request every 6 hours),
-        # installing them by itself is opt-in.
-        appUpdateCheck = 'on'; appAutoUpdate = 'off'
+        # (s57, the owner) Pantheon's own updates from GitHub: looking for them is on (one plain request an hour), and
+        # since 2026-12-27 (the owner: "needs to be more aggressive") so is installing them by itself; a player's own choice stays.
+        appUpdateCheck = 'on'; appAutoUpdate = 'on'
         # (Plan 54) The layout, and the desktop's windows, icons and options as the page saves them (JSON text, cleaned
         # by the page on read).
         layout = 'pages'; desktop = ''
@@ -971,10 +1018,12 @@ function Get-PantheonUserSettings {
     if ($null -ne $saved.PSObject.Properties['liveOverlay'] -and @('on', 'off') -contains $saved.liveOverlay) { $result.liveOverlay = [string]$saved.liveOverlay }
     if ($null -ne $saved.PSObject.Properties['liveTrail'] -and @('on', 'off') -contains $saved.liveTrail) { $result.liveTrail = [string]$saved.liveTrail }
     if ($null -ne $saved.PSObject.Properties['liveVendorPrices'] -and @('on', 'off') -contains $saved.liveVendorPrices) { $result.liveVendorPrices = [string]$saved.liveVendorPrices }
+    if ($null -ne $saved.PSObject.Properties['liveDialogue'] -and @('on', 'off') -contains $saved.liveDialogue) { $result.liveDialogue = [string]$saved.liveDialogue }
+    if ($null -ne $saved.PSObject.Properties['liveDialogueSound'] -and @('on', 'off') -contains $saved.liveDialogueSound) { $result.liveDialogueSound = [string]$saved.liveDialogueSound }
     if ($null -ne $saved.PSObject.Properties['liveTrailColour'] -and $script:TrailColours -contains $saved.liveTrailColour) { $result.liveTrailColour = [string]$saved.liveTrailColour }
     if ($null -ne $saved.PSObject.Properties['liveTrailBand'] -and @('on', 'off') -contains $saved.liveTrailBand) { $result.liveTrailBand = [string]$saved.liveTrailBand }
             if ($null -ne $saved.PSObject.Properties['keep']) { $result.keep = @(@($saved.keep) | Where-Object { $_ -is [string] -and $_.Length -ge 1 -and $_.Length -le 80 -and $_ -notmatch '[<>]' } | Select-Object -First 300) }
-            foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'marketPrices', 'tileShare', 'errorShare', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'metisBasic', 'marketPrices', 'errorShare', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeAt'] -and [string]$saved.gameUpdaterWakeAt -match '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { $result.gameUpdaterWakeAt = [string]$saved.gameUpdaterWakeAt }
             if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeUntil'] -and [string]$saved.gameUpdaterWakeUntil -match '^([01]\d|2[0-3]):[0-5]\d$') { $result.gameUpdaterWakeUntil = [string]$saved.gameUpdaterWakeUntil }
             if ($null -ne $saved.PSObject.Properties['cephalonModel'] -and $saved.cephalonModel -is [string] -and ($saved.cephalonModel -eq '' -or (Test-PantheonCephalonModelName $saved.cephalonModel))) { $result.cephalonModel = [string]$saved.cephalonModel }
@@ -1204,10 +1253,7 @@ function Test-PantheonGameLoading {
     if (-not $since -and $lvlAt -gt 0 -and ($now - $lvlAt) -lt 10000) { $since = $lvlAt; $why = 'a level just loaded' }
     if (-not $since -or ($now - $since) -ge 180000 -or $since -gt $now + 60000) { return $no }
     $running = $GameRunning
-    if ($null -eq $running) {
-        $ps = @([System.Diagnostics.Process]::GetProcessesByName('Warframe.x64'))
-        $running = [bool]$ps.Count; foreach ($p in $ps) { $p.Dispose() }
-    }
+    if ($null -eq $running) { $running = Test-PantheonProgramRuns -Name 'Warframe.x64' }
     if (-not $running) { return $no }
     return @{ loading = $true; since = $since; why = $why }
 }
@@ -1290,7 +1336,7 @@ function Update-PantheonGcAfterStart {
 function Test-PantheonCalm {
     # (2026-12-26, the helper's memory) Whether nothing is played: Warframe is closed and its log has not grown for 5 minutes.
     # With the game closed the helper's passes, two a second, made about 1 GB of throwaway memory a minute. While this is
-    # $true the loop makes its whole pass every 2 s (Start-PantheonHelper) and the live look follows (Update-PantheonLiveWatch);
+    # $true the loop looks at the game's files every 2 s (Start-PantheonHelper; every 10 while they rest, Test-PantheonQuiet);
     # the tray, the windows and the page's requests are answered as fast as ever. A log that grows or starts anew ends it at
     # the next look; the game is looked for every 15 s. -GameRuns: the tests.
     param($State, [long]$NowMs = 0, $GameRuns = $null)
@@ -1298,7 +1344,7 @@ function Test-PantheonCalm {
     $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMs })
     $length = $(if ($State.PSObject.Properties['Live'] -and $State.Live) { [long]$State.Live.fileLength } else { [long]0 })
     $c = $State.Calm
-    if (-not $c -or $c.length -ne $length) { $State.Calm = @{ length = $length; since = $now; gameAt = [long]0; on = $false }; return $false }
+    if (-not $c -or $c.length -ne $length) { $State.Calm = @{ length = $length; since = $now; gameAt = [long]0; on = $false; files = ''; busyAt = $now }; return $false }
     if (($now - $c.since) -lt 300000) { return $false }
     if (($now - $c.gameAt) -ge 15000) {
         $c.gameAt = $now
@@ -1308,12 +1354,57 @@ function Test-PantheonCalm {
     return $c.on
 }
 
+# The times the loop goes by, as 'Part.field' or 'Field' of its state (Move-PantheonLoopTimes).
+$script:LoopTimes = @('DoneJobsAt', 'GcClimbAt', 'GcDueSince', 'GcLast.at', 'LastRequestAt', 'GameFiles.checkedAt', 'AlecaWatch.checkedAt',
+    'AlecaWatch.changedAt', 'DeWatch.checkedAt', 'EventWatch.checkedAt', 'EeWatch.checkedAt', 'NewsWatch.checkedAt', 'DeDropsCheckedAt',
+    'VideosWatchAt', 'TilesWatchAt', 'TileShareAt', 'TileSyncAt', 'ErrorShareAt', 'Watch.checkedAt', 'Watch.trayAt', 'AlertsAt', 'UpdaterClock.at',
+    'AppUpdateWatch.checkedAt', 'AppUpdateWatch.downloadFailedAt', 'Calm.since', 'Calm.gameAt', 'Calm.busyAt')
+
+function Move-PantheonLoopTimes {
+    # (2026-12-27) The PC's clock was set back (a PC that also runs Linux can start hours ahead and then be corrected). The
+    # loop's checks are due so many milliseconds after the last one, by that clock: until it had caught up none would be made
+    # again, and a game started meanwhile would be missed. So each time the loop goes by is moved back as far (-By, below
+    # zero): what was due in ten seconds still is. One at zero (not made yet, or asked for at once) stays there.
+    param($State, [long]$By)
+    foreach ($name in $script:LoopTimes) {
+        $part, $field = $name -split '\.'
+        $of = $State
+        if ($field) { $of = $(if ($State.PSObject.Properties[$part]) { $State.$part } else { $null }) } else { $field = $part }
+        if ($null -eq $of) { continue }
+        if ($of -is [System.Collections.IDictionary]) { if ([long]$of[$field] -gt 0) { $of[$field] = [math]::Max([long]1, [long]$of[$field] + $By) } }
+        elseif ($of.PSObject.Properties[$field] -and [long]$of.$field -gt 0) { $of.$field = [math]::Max([long]1, [long]$of.$field + $By) }
+    }
+}
+
+# The jobs after whose end something is to be done by the loop's looks at the two files (Test-PantheonQuiet).
+$script:QuietJobs = @('AccountJob', 'LedgerJob', 'EeJob', 'EeKindsJob', 'DataJob', 'CatalogueJob')
+$script:QuietAfterMs = 20000
+
+function Test-PantheonQuiet {
+    # (2026-12-27, the helper's memory) While nothing is played (Test-PantheonCalm): whether the looks at EE.log and at
+    # AlecaFrame's file have nothing to find either. The loop then makes them every 10 s in place of every 2 (Start-
+    # PantheonHelper), which was most of what an idle Pantheon made and threw away. Quiet: for 20 s neither file has changed,
+    # none of their jobs ran, and the page asked for nothing to be changed (the loop then sets State.Calm.busyAt). The loop
+    # asks every 2 s, so a change of either file has its look as soon as before.
+    param($State, [long]$NowMs)
+    $c = $State.Calm
+    if (-not $c -or -not (Import-PantheonLoopCode)) { return $false }
+    $word = [Pantheon.LoopLook]::Files($(if ($State.Live) { [string]$State.Live.path } else { '' }), [string](Get-PantheonAlecaPath))
+    if ($word -cne [string]$c['files']) { $c['files'] = $word; $c['busyAt'] = $NowMs }
+    foreach ($n in $script:QuietJobs) { $j = $State.$n; if ($j -and -not $j.Handle.IsCompleted) { $c['busyAt'] = $NowMs; break } }
+    return ($NowMs - [long]$c['busyAt']) -ge $script:QuietAfterMs
+}
+
 function Update-PantheonGcAfterClimb {
     # (2026-12-26, the helper's memory) With the game closed the helper stood at 890 MB after a collection and at 1,302 MB 40
     # minutes later, with none of its own between: what it makes and throws away was left lying. Once its private bytes are
     # 250 MB over what the last collection left, and that is 10 minutes ago or more, one more is asked for ('climb'). It waits
     # as those not after an import do: never in a mission or while the game loads, and for 3 s without a request. Looked at
     # once a minute. -PrivateMb: the tests. $true when asked now.
+    # (2026-12-27) While nothing is played (Test-PantheonCalm) 100 MB are enough: with the game closed 170 to 270 MB of the
+    # 800 to 900 were such leavings an hour or two after a start, and a pause disturbs nobody then.
+    # (2026-12-27) While the game is open 3 minutes are enough: an account import's collection left 852 MB, two minutes later
+    # it was 1,170, and with ten to wait a mission began on top of that and ended at 1,345.
     param($State, [long]$NowMs = 0, [int]$PrivateMb = 0)
     if (-not $State.PSObject.Properties['GcClimbAt']) { $State | Add-Member -NotePropertyName 'GcClimbAt' -NotePropertyValue ([long]0) }
     $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMs })
@@ -1321,9 +1412,12 @@ function Update-PantheonGcAfterClimb {
     $State.GcClimbAt = $now
     # (neither is there before the first collection was asked for and made)
     if (-not $State.PSObject.Properties['GcLast'] -or -not $State.GcLast -or -not $State.PSObject.Properties['GcDueAt']) { return $false }
-    if (($now - [long]$State.GcLast.at) -lt 600000 -or [long]$State.GcDueAt -gt 0) { return $false }
+    $calm = [bool]($State.PSObject.Properties['Calm'] -and $State.Calm -and $State.Calm.on)
+    $rest = $(if (-not $calm -and $State.PSObject.Properties['Live'] -and $State.Live) { 180000 } else { 600000 })
+    if (($now - [long]$State.GcLast.at) -lt $rest -or [long]$State.GcDueAt -gt 0) { return $false }
     if ($PrivateMb -le 0) { $me = [System.Diagnostics.Process]::GetCurrentProcess(); $PrivateMb = [int]($me.PrivateMemorySize64 / 1MB); $me.Dispose() }
-    if (($PrivateMb - [int]$State.GcLast.privateMbAfter) -lt 250) { return $false }
+    $over = $(if ($calm) { 100 } else { 250 })
+    if (($PrivateMb - [int]$State.GcLast.privateMbAfter) -lt $over) { return $false }
     Set-PantheonGcDue -State $State -Why 'climb'
     return $true
 }
@@ -1342,6 +1436,38 @@ function Request-PantheonGcAfterEeRead {
     return $true
 }
 
+function Test-PantheonMissionPlayed {
+    # Whether a mission is being played by the live look's word: one began and has no outcome yet. -Live: State.Live.
+    param($Live)
+    $act = $(if ($Live -is [System.Collections.IDictionary]) { $Live['activity'] } elseif ($Live -and $null -ne $Live.PSObject.Properties['activity']) { $Live.activity } else { $null })
+    if (-not $act) { return $false }
+    $kind = $(if ($act -is [System.Collections.IDictionary]) { [string]$act['kind'] } else { [string]$act.kind })
+    $outcome = $(if ($act -is [System.Collections.IDictionary]) { $act['outcome'] } elseif ($null -ne $act.PSObject.Properties['outcome']) { $act.outcome } else { $null })
+    return [bool]($kind -eq 'mission' -and -not $outcome)
+}
+
+function Test-PantheonGcJobsBusy {
+    # Whether one of the jobs that a mission's end sets off still runs, or is due and not started: the account import, the
+    # missions after it, EE.log's reading and its line kinds, the watch list, the event log; and the making of the
+    # mission's whole map (2026-12-28: in a clean-up 40 s after a mission it still held some hundred MB).
+    param($State)
+    foreach ($n in 'AccountJob', 'LedgerJob', 'EeJob', 'EeKindsJob', 'WatchJob') {
+        $j = $(if ($State.PSObject.Properties[$n]) { $State.$n } else { $null })
+        if ($j -and $j.Handle -and -not $j.Handle.IsCompleted) { return $true }
+        if ($n -eq 'AccountJob' -and $j -and $j.Box -and $j.Box['ledgerDue'] -and -not $j.Box['ledgerStarted']) { return $true }
+    }
+    $w = $(if ($State.PSObject.Properties['EventWatch']) { $State.EventWatch } else { $null })
+    if ($w -and $w.job -and -not $w.job.Handle.IsCompleted) { return $true }
+    return Test-PantheonMapMaking -State $State
+}
+
+function Test-PantheonMapMaking {
+    # Whether a played mission's whole map is being made now (TrailWide.Building).
+    param($State)
+    $t = $(if ($State.PSObject.Properties['Trail']) { $State.Trail } else { $null })
+    return [bool]($t -and $t.Box -and $t.Box['Wide'] -and $t.Box['Wide'].Building)
+}
+
 function Invoke-PantheonGcAfterImport {
     # (0.1.89) The collection Set-PantheonGcDue asked for, from the request loop when no request has come for half a
     # second. Its pause and the process's private bytes before and after go to /api/perf ('a full collection after an
@@ -1356,13 +1482,16 @@ function Invoke-PantheonGcAfterImport {
     # mission is played (the overlay is in use then; an import's is made as before): it stays due and is made once the
     # mission has its outcome
     $causes = @($(if ($State.PSObject.Properties['GcDueWhy']) { ([string]$State.GcDueWhy) -split ',' } else { @() }) | Where-Object { $_ })
-    if ($causes.Count -and $causes -notcontains 'import') {
-        $lv = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
-        $act = $(if ($lv -is [System.Collections.IDictionary]) { $lv['activity'] } elseif ($lv -and $null -ne $lv.PSObject.Properties['activity']) { $lv.activity } else { $null })
-        $kind = $(if ($act -is [System.Collections.IDictionary]) { [string]$act['kind'] } elseif ($act) { [string]$act.kind } else { '' })
-        $outcome = $(if ($act -is [System.Collections.IDictionary]) { $act['outcome'] } elseif ($act -and $null -ne $act.PSObject.Properties['outcome']) { $act.outcome } else { $null })
-        if ($kind -eq 'mission' -and -not $outcome) { return $false }
-    }
+    $lv = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
+    $playing = Test-PantheonMissionPlayed -Live $lv
+    if ($playing -and $causes.Count -and $causes -notcontains 'import') { return $false }
+    $calm = [bool]($State.PSObject.Properties['Calm'] -and $State.Calm -and $State.Calm.on)
+    $dueFor = $(if ($State.PSObject.Properties['GcDueSince'] -and [long]$State.GcDueSince -gt 0) { (Get-PantheonNowMs) - [long]$State.GcDueSince } else { [long]0 })
+    # (2026-12-28) A mission's end sets off a chain: the import, the missions worked out after it, the watch list, the log's
+    # reading, the event log. A collection right after the import came in the middle of it: what the others still used stayed
+    # (570 to 670 MB in use, against 470 once they were done) and what they left lay there until the next. So with the game
+    # open it waits until none of them runs, an import's for half a minute at least; after 2 minutes it is made all the same.
+    if ($lv -and -not $calm -and $dueFor -lt 120000 -and ((Test-PantheonGcJobsBusy -State $State) -or ($causes -contains 'import' -and $dueFor -lt 30000))) { return $false }
     # (2026-12-23) for the start alone (a heap of several hundred MB), or after a collection that stood still over 400
     # ms: only when no request has come for 3 s (State.LastRequestAt, the loop's), so the page's answers are not caught
     # behind it. An import among the causes waits for that only after a pause over 400 ms. Once it has been due for
@@ -1370,7 +1499,6 @@ function Invoke-PantheonGcAfterImport {
     # half second without a request is enough.
     $lastMs = $(if ($State.PSObject.Properties['GcLast'] -and $State.GcLast) { [int]$State.GcLast.ms } else { 0 })
     $quiet = ((($causes -contains 'start' -or $causes -contains 'climb') -and $causes -notcontains 'import') -or $lastMs -gt 400)
-    $dueFor = $(if ($State.PSObject.Properties['GcDueSince'] -and [long]$State.GcDueSince -gt 0) { (Get-PantheonNowMs) - [long]$State.GcDueSince } else { [long]0 })
     if ($quiet -and $dueFor -lt 120000 -and $State.PSObject.Properties['LastRequestAt'] -and ((Get-PantheonNowMs) - [long]$State.LastRequestAt) -lt 3000) { return $false }
     $State.GcDueAt = [long]0; if ($State.PSObject.Properties['GcDueSince']) { $State.GcDueSince = [long]0 }
     $why = Get-PantheonGcWhyText -Causes $(if ($State.PSObject.Properties['GcDueWhy']) { [string]$State.GcDueWhy } else { '' }); $State.GcDueWhy = ''
@@ -1378,10 +1506,15 @@ function Invoke-PantheonGcAfterImport {
     $before = $me.PrivateMemorySize64; $managedBefore = [GC]::GetTotalMemory($false)   # (2026-12-23) managed too: what lives and what was garbage
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     [System.Runtime.GCSettings]::LargeObjectHeapCompactionMode = [System.Runtime.GCLargeObjectHeapCompactionMode]::CompactOnce
-    [GC]::Collect()
+    # (2026-12-27) .NET held 520 to 570 MB for 350 in use: it packs the ordinary objects together only when it thinks it worth
+    # the time. While nothing is played (Test-PantheonCalm) it is told to; that pause is longer and disturbs nobody.
+    # (2026-12-28) And between two missions: 340 to 520 MB of the private bytes lay beside what was in use after a collection
+    # in play, 300 with the game closed, and the next mission began on top of that. Never while a mission is played.
+    $tight = $calm -or ($lv -and -not $playing)
+    if ($tight) { [GC]::Collect(2, [GCCollectionMode]::Forced, $true, $true) } else { [GC]::Collect() }
     $ms = [int]$sw.ElapsedMilliseconds
     $me.Refresh(); $after = $me.PrivateMemorySize64; $me.Dispose(); $managedAfter = [GC]::GetTotalMemory($false)
-    $last = [ordered]@{ at = (Get-PantheonNowMs); ms = $ms; privateMbBefore = [int]($before / 1MB); privateMbAfter = [int]($after / 1MB); managedMbBefore = [int]($managedBefore / 1MB); managedMbAfter = [int]($managedAfter / 1MB); why = $why }
+    $last = [ordered]@{ at = (Get-PantheonNowMs); ms = $ms; privateMbBefore = [int]($before / 1MB); privateMbAfter = [int]($after / 1MB); managedMbBefore = [int]($managedBefore / 1MB); managedMbAfter = [int]($managedAfter / 1MB); why = $why; tight = $tight }
     if (-not $State.PSObject.Properties['GcLast']) { $State | Add-Member -NotePropertyName 'GcLast' -NotePropertyValue $null }
     $State.GcLast = $last
     Add-PantheonPerf -State $State -Name 'a full collection after an import' -Ms $ms -SlowMs 150 -Extra @{ privateMbBefore = $last.privateMbBefore; privateMbAfter = $last.privateMbAfter; managedMbBefore = $last.managedMbBefore; managedMbAfter = $last.managedMbAfter; why = $why }
@@ -1465,6 +1598,14 @@ function Get-PantheonDevMemoryLine {
         # steps above count every thread's
         $line.threadsMb = [ordered]@{ loop = (& $mb (Get-PantheonThreadMade)); trail = $null; overlay = $null; window = $null; tray = $null; sitebrowser = $null }
         foreach ($tn in 'Trail', 'Overlay', 'Window', 'Tray', 'SiteBrowser') { if ($State.PSObject.Properties[$tn] -and $State.$tn -and $State.$tn.Box) { $line.threadsMb[$tn.ToLower()] = & $mb $State.$tn.Box['Made'] } }
+        # (2026-12-28) the two readers of a mission and the vendors, since each last started; and what was in use just after each
+        # full clean-up since the line before, .NET's own ones too: the lowest, the highest, the mean, how many
+        $dr = $(if ($State.PSObject.Properties['Dialogue'] -and $State.Dialogue -and $State.Dialogue['d']) { $State.Dialogue.d.Reader } else { $null })
+        $line.threadsMb.dialogue = $(if ($dr) { & $mb $dr.Box['Made'] } else { $null })
+        $line.threadsMb.vendor = $(if ($State.PSObject.Properties['VendorReader'] -and $State.VendorReader -and $State.VendorReader.PSObject.Properties['Box']) { & $mb $State.VendorReader.Box['Made'] } else { $null })
+        $held = $State.Perf['held']; $State.Perf['held'] = $null
+        $line.heldMb = $(if ($held) { [ordered]@{ low = [math]::Round($held[0], 1); high = [math]::Round($held[1], 1); mean = [math]::Round($held[2] / $held[3], 1); n = [int]$held[3] } } else { $null })
+        $line.mapMaking = Test-PantheonMapMaking -State $State   # it holds much while it runs
         # and each kind of background job, all its runs together: how often, MB and ms
         $line.jobsMb = [ordered]@{}; $jm = [AppDomain]::CurrentDomain.GetData('PantheonJobsMade')
         if ($jm) { foreach ($jn in @($jm.Keys | Sort-Object)) { $jv = $jm[$jn]; $line.jobsMb[[string]$jn] = [ordered]@{ n = [int]$jv[0]; mb = [math]::Round([double]$jv[1], 1); ms = [long]$jv[2] } } }
@@ -1474,7 +1615,9 @@ function Get-PantheonDevMemoryLine {
     # could not be traced afterwards.
     if ($State.PSObject.Properties['Perf'] -and $State.Perf -and $State.Perf['slow']) {
         $since = $(if ($State.PSObject.Properties['DevMemory'] -and $State.DevMemory -and $State.DevMemory.ContainsKey('before')) { [long]$State.DevMemory.before } else { [long]0 })
-        $line.slow = @(@($State.Perf.slow | Where-Object { [int]$_.ms -ge 1000 -and [long]$_.at -gt $since }) | Sort-Object { -[int]$_.ms } | Select-Object -First 10 | ForEach-Object { [ordered]@{ at = [long]$_.at; step = [string]$_.step; ms = [int]$_.ms; gen2 = [int]$_.gen2 } })
+        # (2026-12-28) and each one at a mission's start: those after a start of Pantheon's, longer and more, took all ten places
+        $rows = @($State.Perf.slow | Where-Object { [int]$_.ms -ge 1000 -and [long]$_.at -gt $since } | Sort-Object { -[int]$_.ms }); $rows = @(@($rows | Where-Object { $_['start'] }) + @($rows | Where-Object { -not $_['start'] } | Select-Object -First 10))
+        $line.slow = @($rows | ForEach-Object { $e = [ordered]@{ at = [long]$_.at; step = [string]$_.step; ms = [int]$_.ms; gen2 = [int]$_.gen2 }; if ($_['during']) { $e.during = [string]$_['during'] }; if ($_['start']) { $e.start = $true }; $e })
     }
     if ($State.PSObject.Properties['Perf'] -and $State.Perf -and $State.Perf.steps -and $State.Perf.steps.ContainsKey('a full collection after an import')) { $line.collections.helpers = [int]$State.Perf.steps['a full collection after an import'].n }
     if ($State.PSObject.Properties['GcLast'] -and $State.GcLast) { $g = $State.GcLast; $line.collections.last = [ordered]@{ agoMin = [math]::Round(($now - [long]$g.at) / 60000, 1); why = [string]$g.why; ms = [int]$g.ms; privateMbBefore = [int]$g.privateMbBefore; privateMbAfter = [int]$g.privateMbAfter; managedMbBefore = $(if ($g.Contains('managedMbBefore')) { [int]$g.managedMbBefore } else { $null }); managedMbAfter = $(if ($g.Contains('managedMbAfter')) { [int]$g.managedMbAfter } else { $null }) } }
@@ -1489,8 +1632,6 @@ function Get-PantheonDevMemoryLine {
     $c.bundles = [ordered]@{ count = $script:StaticBundleBody.Count; mb = (& $mb $bb) }
     $lw = $(if ($State.PSObject.Properties['LogWatch']) { $State.LogWatch } else { $null })
     $c.logWatch = $(if ($lw) { [ordered]@{ types = @($lw['types'].Keys).Count; lexicon = @($lw['lexicon'].Keys).Count; pending = @($lw['pending']).Count } } else { $null })
-    # (late modules: counted only once loaded; asking would load them)
-    $c.tiles = $(if ($script:LateLoaded.Contains('Pantheon.Tiles.psm1')) { try { Get-PantheonTilesCacheCounts } catch { 'not read' } } else { 'not loaded' })
     $c.lateModules = $script:LateLoaded.Count
     # (2026-12-25) the mission's stitched maps (the trail reader's own, read as they stand): how many levels, and their size
     $trip = $(if ($State.PSObject.Properties['Trail'] -and $State.Trail -and $State.Trail.Box) { $State.Trail.Box.Trip } else { $null })
@@ -1535,13 +1676,15 @@ function Update-PantheonDevHeapCount {
         [IO.File]::WriteAllLines($path, [string[]]($old + (ConvertTo-Json -InputObject $doc -Compress -Depth 5)), $script:Utf8NoBom)
         return $true
     }
-    if ($null -eq $GameRuns) { $GameRuns = $false; foreach ($n in 'Warframe.x64', 'Warframe') { foreach ($p in [System.Diagnostics.Process]::GetProcessesByName($n)) { $GameRuns = $true; $p.Dispose() } } }
+    if ($null -eq $GameRuns) { $GameRuns = Test-PantheonEeGameOn }
     # (2026-12-26) And once a run while the game runs, half an hour or more after it was first seen, between two missions (why
     # 'play'): after a game the parts came to 374 MB where 612 were in use, and nothing told what play itself holds.
+    # (2026-12-28) Between two missions there may be no activity at all; that counts too, and it is looked for every minute
+    # (Write-PantheonDevMemoryLine): with a look every 10 minutes an evening of missions passed without a count.
     if ($GameRuns) {
         if (-not $dm.gameSeen) { $dm.gameSeen = $true; $dm.gameAt = $NowMs }
-        $act = $(if ($State.PSObject.Properties['Live'] -and $State.Live) { $State.Live.activity } else { $null })
-        if ($dm.playDone -or ($NowMs - [long]$dm.gameAt) -lt 1800000 -or -not $act -or ($act.kind -eq 'mission' -and -not $act.outcome)) { return $false }
+        $lv = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
+        if ($dm.playDone -or ($NowMs - [long]$dm.gameAt) -lt 1800000 -or -not $lv -or (Test-PantheonMissionPlayed -Live $lv)) { return $false }
         $dm.playDone = $true; $dm.heapWhy = 'play'
     }
     elseif ($dm.gameSeen) { $dm.gameSeen = $false; $dm.heapWhy = 'game' }
@@ -1572,9 +1715,16 @@ function Write-PantheonDevMemoryLine {
     $from = $(if ([long]$dm.at -gt 0) { [long]$dm.at } else { [long]$State.StartedAt })
     # The counters are asked for half a minute before the line is due, on a thread of their own.
     if (($now - $from) -ge ($every - 30000) -and [long]$dm['asked'] -ne $from) { $dm.asked = $from; if ('Pantheon.ClrFigures' -as [type]) { [void][Pantheon.ClrFigures]::Ask() } }
-    if (($now - $from) -lt $every) { return $false }
-    $dm.before = [long]$dm.at; $dm.at = $now
     $dir = Join-Path $State.Settings.DataRoot 'dev-logwatch'
+    if (($now - $from) -lt $every) {
+        # (2026-12-28) between two lines: once the game has been seen for half an hour, whether a count in play can begin
+        if ($dm['gameSeen'] -and -not $dm['playDone'] -and ($now - [long]$dm['gameAt']) -ge 1800000 -and ($now - [long]$dm['playAskedAt']) -ge 60000) {
+            $dm.playAskedAt = $now
+            try { [void](Update-PantheonDevHeapCount -State $State -Dir $dir -NowMs $now) } catch { $dm.heap = $null; Write-PantheonStepError -State $State -Step 'Heap count' -Err $_ }
+        }
+        return $false
+    }
+    $dm.before = [long]$dm.at; $dm.at = $now
     if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
     try { [void](Update-PantheonDevHeapCount -State $State -Dir $dir -NowMs $now) } catch { $dm.heap = $null; Write-PantheonStepError -State $State -Step 'Heap count' -Err $_ }
     $path = Join-Path $dir 'memory.jsonl'
@@ -2072,8 +2222,9 @@ function Sync-PantheonLiveClues {
         }
         if (-not $lv.clueFile) { return }
         if (-not $lv.cluesLoaded) {
+            $j = Read-PantheonOwnFile -Path $lv.clueFile -Needs 'found'
+            if (Test-PantheonOwnFileHeld -Path $lv.clueFile) { return }   # read again at the next step, never saved over
             $lv.cluesLoaded = $true
-            $j = Read-PantheonJsonFile -Path $lv.clueFile
             if ($j -and $null -ne $j.PSObject.Properties['found']) {
                 $f = @{}; foreach ($p in $j.found.PSObject.Properties) { $f[$p.Name] = @($p.Value) }
                 $had = @($lv.clues.Keys | ForEach-Object { @($lv.clues[$_]) }).Count
@@ -2090,6 +2241,29 @@ function Sync-PantheonLiveClues {
     } catch { Write-Host "Fornax clues: $($_.Exception.Message)" }
 }
 
+$script:LoopCodeFailed = $false
+
+function Import-PantheonLoopCode {
+    # helper/PantheonLoop.cs, compiled once for the process: $true when it is there. Pantheon's start compiles it with its
+    # clock; anything that runs without that start (the checks) here. Without it nothing is timed, and the loop looks at
+    # everything every 2 seconds while nothing is played, as it did before 2026-12-27.
+    if ('Pantheon.LoopMeter' -as [type]) { return $true }
+    if ($script:LoopCodeFailed) { return $false }
+    try { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonLoop.cs'), [System.Text.Encoding]::UTF8)) -Language CSharp; return $true }
+    catch { $script:LoopCodeFailed = $true; Add-PantheonFault -Step 'The loop''s compiled part' -Err $_; return $false }
+}
+
+function Get-PantheonLoopMeter {
+    # The loop's stopwatch (Pantheon.LoopMeter) over State.Perf, kept as State.Meter; $null where it does not compile.
+    param($State)
+    if (-not (Import-PantheonLoopCode)) { return $null }
+    if (-not $State.PSObject.Properties['Meter']) { $State | Add-Member -NotePropertyName 'Meter' -NotePropertyValue $null }
+    if (-not $State.PSObject.Properties['Perf']) { return $null }
+    if (-not $State.Perf) { $State.Perf = [Pantheon.LoopMeter]::NewTable() }
+    if (-not $State.Meter) { $State.Meter = New-Object Pantheon.LoopMeter $State.Perf } else { $State.Meter.Table = $State.Perf }
+    return $State.Meter
+}
+
 function Add-PantheonPerf {
     # (2026-12-15, the owner: "more resilient to freezing") How long the helper's own steps take, to see what holds the
     # live companion up (they run one after the other on one thread: a slow step stops the overlay's news). State.Perf:
@@ -2101,49 +2275,45 @@ function Add-PantheonPerf {
     if (-not $State -or -not $State.PSObject.Properties['Perf']) { return }
     if ($Watch) { $Ms = [int]$Watch.ElapsedMilliseconds; $Watch.Restart() }
     if ($Ms -lt 0) { return }
-    $p = $State.Perf
-    if (-not $p) { $p = @{ since = (Get-PantheonNowMs); steps = @{}; slow = (New-Object System.Collections.ArrayList); gen2 = [GC]::CollectionCount(2); pausesSeen = 0; stallAt = [long]0 }; $State.Perf = $p }
-    $g2 = [GC]::CollectionCount(2); $full = $g2 - [int]$p.gen2; $p.gen2 = $g2
-    # and the memory made (all threads; AppDomain monitoring, on once the pause clock runs), in MB
-    $made = 0.0
-    if ([AppDomain]::MonitoringIsEnabled) { $all = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize; if ($p.ContainsKey('alloc')) { $made = ($all - [long]$p.alloc) / 1MB }; $p.alloc = $all }
-    # (2026-12-26) and what the helper's own thread made of it (the rest is another thread's, at work meanwhile)
-    $own = 0.0; $mineNow = Get-PantheonThreadMade; if ($null -ne $mineNow) { if ($p.ContainsKey('mine')) { $own = ([long]$mineNow - [long]$p.mine) / 1MB }; $p.mine = [long]$mineNow }
-    if (-not $p.steps.ContainsKey($Name)) {
-        if ($p.steps.Count -ge 200) { $Name = 'other' }
-        if (-not $p.steps.ContainsKey($Name)) { $p.steps[$Name] = @{ n = 0; total = [long]0; max = 0; maxAt = [long]0; slow = 0; gen2 = 0; madeMb = 0.0; ownMb = 0.0 } }
-    }
-    $s = $p.steps[$Name]
-    $s.n++; $s.total += $Ms; $s.gen2 += $full; $s.madeMb += $made; $s.ownMb += $own
-    # (2026-12-19, the look waits) the last steps, each with when it ended: what a request that waited waited behind
-    if (-not $p.ContainsKey('last')) { $p.last = New-Object System.Collections.Generic.Queue[object] }
-    if ($Ms -gt 0) { $p.last.Enqueue(@{ step = $Name; ms = $Ms; at = (Get-PantheonNowMs) }); while ($p.last.Count -gt 24) { [void]$p.last.Dequeue() } }
-    if ($Ms -gt $s.max) { $s.max = $Ms; $s.maxAt = (Get-PantheonNowMs) }
-    if ($Ms -ge $SlowMs) {
-        $s.slow++
-        $e = @{ at = (Get-PantheonNowMs); step = $Name; ms = $Ms; gen2 = $full }
-        if ($Extra) { foreach ($k in @($Extra.Keys)) { $e[$k] = $Extra[$k] } }
-        [void]$p.slow.Add($e); while ($p.slow.Count -gt 60) { $p.slow.RemoveAt(0) }
-    }
-    if ($Ms -ge $script:StallMs -and $SlowMs -le $script:StallMs -and $Name -notmatch $script:StallNot) { Add-PantheonStall -State $State -Step $Name -Ms $Ms -Full $full -Extra $Extra }
+    if (-not (Import-PantheonLoopCode)) { return }
+    # The counting itself is compiled (Pantheon.LoopMeter, helper/PantheonLoop.cs), so that the loop's own steps can be counted
+    # without a call of this function: at every pass of the loop, some fifty calls of it made more than the steps did.
+    if (-not $State.Perf) { $State.Perf = [Pantheon.LoopMeter]::NewTable(); if ($State.PSObject.Properties['Meter'] -and $State.Meter) { $State.Meter.Table = $State.Perf } }
+    $full = [Pantheon.LoopMeter]::Count($State.Perf, $Name, $Ms, $SlowMs, $Extra)
+    if ($full -ge 0) { Add-PantheonStall -State $State -Step $Name -Ms $Ms -Full $full -Extra $Extra }
 }
 
 # (2026-12-26, the owner said yes to noticing freezes) While one of the helper's steps runs, nothing else is answered and
 # the live view stands still. One of a second or more is kept with the failed steps, one line for each step with how many
 # times it came. Not a stall of their own: the wait between two passes, a request's wait behind another step, the time
 # since the last live look, and the parts the live answer is timed by once more (SlowMs above a second marks a figure that
-# is no time, or a sum of steps timed one by one).
+# is no time, or a sum of steps timed one by one). Which those are: NoStall in helper/PantheonLoop.cs.
 $script:StallMs = 1000
 $script:StallMostMs = 600000   # more than that is a PC that slept
-$script:StallNot = '^(between the passes|live: gap since|a request |request /api/live: )'
+
+function Get-PantheonPerfDuring {
+    # The steps that ended in the last -Ms, the longest first, each once with its time in all ("live: clues 310; ..."), and for
+    # how long the whole process stood still. For a time no single step explains. Without the sums (the whole look, and the gap
+    # before), which would count a step twice.
+    param($State, [int]$Ms, [int]$Most = 4)
+    if (-not $State.PSObject.Properties['Perf'] -or -not $State.Perf) { return '' }
+    $now = Get-PantheonNowMs; $sum = @{}
+    foreach ($l in $State.Perf.last) { if ($l.at -ge $now - $Ms -and $l.step -notmatch '^live(: gap since| \(the whole look)') { $sum[$l.step] = [int]$sum[$l.step] + $l.ms } }
+    $still = [long]0
+    if ('Pantheon.Pauses' -as [type]) { foreach ($p in [Pantheon.Pauses]::Recent()) { $still += [Math]::Max([long]0, [Math]::Min($now, $p.At) - [Math]::Max($now - $Ms, $p.At - $p.Ms)) } }
+    $said = @($sum.Keys | Sort-Object { - $sum[$_] }, { $_ } | Select-Object -First $Most | ForEach-Object { "$_ $($sum[$_])" })
+    if ($still) { $said += "all of Pantheon stood still for $still" }
+    return ($said -join '; ')
+}
 
 function Add-PantheonStall {
     # -Full: the full clean-ups of memory since the step before it. -Extra: what the caller noted of the step; of a request,
     # whether it read or changed something. The detail also says how much of the time the whole process stood still
     # (a clean-up of memory, or a PC too busy to run it), which is no fault of the step itself.
-    param($State, [string]$Step, [int]$Ms, [int]$Full = 0, $Extra = $null)
+    # -At: when it ended, where that is a while ago (the loop's own steps are told at the end of a pass).
+    param($State, [string]$Step, [int]$Ms, [int]$Full = 0, $Extra = $null, [long]$At = 0)
     if ($Ms -gt $script:StallMostMs) { return }
-    $now = Get-PantheonNowMs; $State.Perf.stallAt = $now; $still = [long]0
+    $now = $(if ($At -gt 0) { $At } else { Get-PantheonNowMs }); $State.Perf.stallAt = $now; $still = [long]0
     if ('Pantheon.Pauses' -as [type]) { foreach ($p in [Pantheon.Pauses]::Recent()) { $still += [Math]::Max([long]0, [Math]::Min($now, $p.At) - [Math]::Max($now - $Ms, $p.At - $p.Ms)) } }
     $more = $(if ($Extra -and $Extra['method']) { " ($($Extra['method']))" } else { '' }) + $(if ($Full) { ", $Full full clean-ups of memory" } else { '' }) + $(if ($still) { ", all of Pantheon stood still for $still ms of it" } else { '' })
     Write-PantheonStepError -State $State -Step $Step -Err 'Pantheon stalled for over a second' -Quiet -About @{ type = 'Pantheon.Stall'; detail = "$Ms ms$more" }
@@ -2237,7 +2407,13 @@ function Write-PantheonProblemLine {
             $all = [IO.File]::ReadAllText($file); $cut = $all.IndexOf("`n", [int]($all.Length / 2))
             [IO.File]::WriteAllText($file, $all.Substring($cut + 1), $script:Utf8NoBom)
         }
-        [IO.File]::AppendAllText($file, (ConvertTo-Json -InputObject $line -Compress) + "`n", $script:Utf8NoBom)
+        # (2026-12-27) A line cut short (a full disk, a stop by force) is ended first: the next one was joined to it, and lost.
+        $torn = $false
+        if ([IO.File]::Exists($file)) {
+            $f = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+            try { if ($f.Length) { [void]$f.Seek(-1, 'End'); $torn = $f.ReadByte() -ne 10 } } finally { $f.Dispose() }
+        }
+        [IO.File]::AppendAllText($file, $(if ($torn) { "`n" } else { '' }) + (ConvertTo-Json -InputObject $line -Compress) + "`n", $script:Utf8NoBom)
     } catch { }
 }
 
@@ -2327,7 +2503,7 @@ function Update-PantheonLiveWatch {
         }
     }
     # (2026-12-15) How long since the last look (about half a second when nothing holds the helper up): /api/perf.
-    if ($State.Live -and $State.Live.checkedAt) { Add-PantheonPerf -State $State -Name 'live: gap since the last look' -Ms ([int][math]::Min(600000.0, [math]::Abs([double]$now - [double]$State.Live.checkedAt))) -SlowMs 1500 }
+    if ($State.Live -and $State.Live.checkedAt -and -not ($State.PSObject.Properties['Calm'] -and $State.Calm -and $State.Calm.on)) { $gap = [int][math]::Min(600000.0, [math]::Abs([double]$now - [double]$State.Live.checkedAt)); Add-PantheonPerf -State $State -Name 'live: gap since the last look' -Ms $gap -SlowMs 1200 -Extra $(if ($gap -ge 1200) { @{ during = (Get-PantheonPerfDuring -State $State -Ms $gap -Most 12); start = [bool]($State.Live.activity -and $State.Live.activity.kind -eq 'mission' -and [math]::Abs((Get-PantheonNowMs) - [long]$State.Live.activity.startedAt) -lt 15000) } }) }
     if (-not $State.Live) {
         $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath)
         # (2026-12-13) The squad's Warframes are named from the game data: each Warframe's folder ("/Lotus/Powersuits/
@@ -2455,56 +2631,83 @@ function Update-PantheonLiveWatch {
         }
     }
     $State.Live.checkedAt = $now
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $sw = [System.Diagnostics.Stopwatch]::StartNew(); $meter = Get-PantheonLoopMeter -State $State
     # (2026-12-23, the lead) Each step on its own: one that fails is written once (Write-PantheonStepError) and the
     # others still run, every tick. (A throw used to end the whole look: with the vendor prices on, a StrictMode slip
     # there stopped every tick before the boss bar, the panel, Portau and the squad were read.) A try costs nothing
     # while nothing fails.
-    try { [void](Update-PantheonLiveFile -Live $State.Live) } catch { Write-PantheonStepError -State $State -Step 'Live: reading the log' -Err $_ }
+    # (2026-12-27) A log read to its end that nothing was written to since is not read: the reading's own look at it (its
+    # place, its size, its first bytes) made a third of a megabyte each time, twice a second.
+    # (2026-12-28, the pauses at mission starts) A long piece of log, as a level's loading writes, was read a megabyte a look (0.5 to 1.1 s)
+    # and then sorted for the watcher (0.6 s), with nothing else done meanwhile. Now each look reads a quarter of that for
+    # 0.25 s at most and sorts for 0.15 s, and while lines are left the next look comes after 50 ms (Live.behind).
+    $fromByte = [long]$State.Live.offset; $toSort = $(if ($null -ne $State.Live.watchBuffer) { [int]$State.Live.watchBuffer.Count } else { 0 })
+    $word = $(if ($meter) { [Pantheon.LoopLook]::Log([string]$State.Live.path) } else { '' })
+    if (-not $word -or $word -cne [string]$State.Live['lookWord'] -or [long]$State.Live.offset -ne [long]$State.Live.fileLength -or $State.Live['tradeDirty']) {
+        try { [void](Update-PantheonLiveFile -Live $State.Live -MaxBytes 262144 -MaxMs 250); if ($State.Live) { $State.Live['lookWord'] = $word } } catch { Write-PantheonStepError -State $State -Step 'Live: reading the log' -Err $_ }
+    }
     # (2026-12-23) a log line that threw was skipped and the rest read (Update-PantheonLiveFile): written here, once a kind
     if ($State.Live -and $State.Live['badLines'] -and $State.Live['badLines'].Count) { foreach ($bm in @($State.Live['badLines'])) { Write-PantheonStepError -State $State -Step 'Live: a log line skipped' -Err $bm }; $State.Live['badLines'].Clear() }
+    if ($meter) { $meter.Step('live: reading the log', $sw) }   # (2026-12-27: each part by itself; they stood under one name, and a stall there could not be told)
     try { Save-PantheonDuviriSeen -State $State } catch { Write-PantheonStepError -State $State -Step 'Duviri seen' -Err $_ }
-    try { Update-PantheonMissionTally -Settings $State.Settings -Live $State.Live -KillsOf { param($A, $At) Get-PantheonLiveKillRate -Activity $A -NowMs $At } } catch { Write-PantheonStepError -State $State -Step 'Live: the mission''s tally' -Err $_ }
+    if ($meter) { $meter.Step('live: the Duviri rounds seen', $sw) }
+    try { Update-PantheonMissionTally -Settings $State.Settings -Live $State.Live -KillsOf { param($A, $At) Get-PantheonLiveKillRate -Activity $A -NowMs $At } -PausedOf { param($A) Get-PantheonLivePausedMs -Activity $A -From ([long]$A.startedAt) -To ([long]$A.endedAt) } } catch { Write-PantheonStepError -State $State -Step 'Live: the mission''s tally' -Err $_ }
+    if ($meter) { $meter.Step('live: the mission''s tally', $sw) }
+    try {
+        Update-PantheonRadio -Settings $State.Settings -Live $State.Live -PicksOf { (Get-PantheonAlerts -Settings $State.Settings).picks.lines } -Tell { param($At, $Text) Add-PantheonLiveEvent -Live $State.Live -At $At -Kind 'radio' -Text $Text -Notify } -WordsOf { param($Id) Get-PantheonLearnedWords -State $State -Id $Id }
+    } catch { Write-PantheonStepError -State $State -Step 'Live: the radio lines' -Err $_ }
+    if ($meter) { $meter.Step('live: the radio lines', $sw) }
     try { [void](Save-PantheonFusions -Settings $State.Settings -Live $State.Live) } catch { Write-PantheonStepError -State $State -Step 'Live: the mods ranked up' -Err $_ }
+    if ($meter) { $meter.Step('live: the mods ranked up', $sw) }
     try { Update-PantheonPortauResult -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the Portau result screen' -Err $_ }
     try { Update-PantheonPortauGames -Settings $State.Settings -Live $State.Live -StateOf { param($G) Get-PantheonPortauState -Game $G } } catch { Write-PantheonStepError -State $State -Step 'Live: the Portau game kept' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: reading the log' -Watch $sw
+    if ($meter) { $meter.Step('live: the Portau games', $sw) }
     try { Sync-PantheonLiveClues -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: clues' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: clues' -Watch $sw
+    if ($meter) { $meter.Step('live: clues', $sw) }
     if ($State.LogWatch) {
         # (2026-12-13) Each game launch's EE.log is mirrored before Warframe's next start writes over it.
         try { Update-PantheonLogWatchArchive -Watch $State.LogWatch -LogPath $State.Live.path -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { Write-PantheonStepError -State $State -Step 'Log mirror' -Err $_ }
-        Add-PantheonPerf -State $State -Name 'live: the log mirror' -Watch $sw
-        try { Update-PantheonLogWatch -Watch $State.LogWatch -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
+        if ($meter) { $meter.Step('live: the log mirror', $sw) }
+        try { Update-PantheonLogWatch -Watch $State.LogWatch -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -MaxMs 150 }
         catch { Write-PantheonStepError -State $State -Step 'Log watcher' -Err $_ }
     }
-    Add-PantheonPerf -State $State -Name 'live: the log watcher' -Watch $sw
+    if ($meter) { $meter.Step('live: the log watcher', $sw) }
+    # Behind only while this look got on: a log that is gone or can't be read is looked at as often as ever.
+    $sortLeft = $(if ($State.LogWatch -and $null -ne $State.Live.watchBuffer) { [int]$State.Live.watchBuffer.Count } else { 0 })
+    $State.Live['behind'] = ([long]$State.Live.offset -lt [long]$State.Live.fileLength -or $sortLeft -gt 0) -and ([long]$State.Live.offset -ne $fromByte -or $sortLeft -ne $toSort)
     # The next boss and Black Rain: a warning once their window opens (only once the log is read up to now).
     try { Update-PantheonLiveForecast -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { Write-PantheonStepError -State $State -Step 'Live: the forecast' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the forecast' -Watch $sw
+    if ($meter) { $meter.Step('live: the forecast', $sw) }
     try { Update-PantheonOverlay -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the toasts' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the toasts' -Watch $sw
+    if ($meter) { $meter.Step('live: the toasts', $sw) }
     try { Update-PantheonBossGauge -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the boss and Black Rain rings' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the boss and Black Rain rings' -Watch $sw
-    try { Update-PantheonSiphonRings -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the siphon rings' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the siphon rings and the time left' -Watch $sw
-    try { Update-PantheonJoker -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the Joker look' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the Joker look' -Watch $sw
-    try { Update-PantheonBoosterColumn -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the booster column' -Err $_ }
-    try { Update-PantheonHexOverrides -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the Hex Overrides' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the booster column' -Watch $sw
+    if ($meter) { $meter.Step('live: the boss and Black Rain rings', $sw) }
+    # (2026-12-27) These draw only in a mission being played, and say so themselves; asked here once for all of them.
+    $act = $State.Live.activity
+    $playing = [bool]($act -and $act.kind -eq 'mission' -and $act.state -eq 'playing')
+    if ($playing) { try { Update-PantheonSiphonRings -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the siphon rings' -Err $_ } }
+    if ($meter) { $meter.Step('live: the siphon rings and the time left', $sw) }
+    if ($playing -or $State.Joker) { try { Update-PantheonJoker -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the Joker look' -Err $_ } }   # (after one: its box and its listening ended)
+    if ($meter) { $meter.Step('live: the Joker look', $sw) }
+    if ($playing) {
+        try { Update-PantheonBoosterColumn -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the booster column' -Err $_ }
+        try { Update-PantheonHexOverrides -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the Hex Overrides' -Err $_ }
+    }
+    if ($meter) { $meter.Step('live: the booster column', $sw) }
     try { Update-PantheonCalendarOwned -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the 1999 calendar''s prizes' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the 1999 calendar''s prizes' -Watch $sw
-    try { Update-PantheonKillRate -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the kill rate' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the kill rate' -Watch $sw
+    if ($meter) { $meter.Step('live: the 1999 calendar''s prizes', $sw) }
+    if ($playing) { try { Update-PantheonKillRate -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the kill rate' -Err $_ } }
+    if ($meter) { $meter.Step('live: the kill rate', $sw) }
     try { Update-PantheonTrail -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the movement trail' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the movement trail' -Watch $sw
+    if ($meter) { $meter.Step('live: the movement trail', $sw) }
     try { Update-PantheonDuviriDecreeShots -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the Duviri decree pictures' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the Duviri decree pictures' -Watch $sw
+    if ($meter) { $meter.Step('live: the Duviri decree pictures', $sw) }
     try { Update-PantheonRelicScreen -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the relic reward screen' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the relic reward screen' -Watch $sw
+    if ($meter) { $meter.Step('live: the relic reward screen', $sw) }
     try { Update-PantheonVendorPrices -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the vendor prices' -Err $_ }
-    Add-PantheonPerf -State $State -Name 'live: the vendor prices' -Watch $sw
+    if ($meter) { $meter.Step('live: the vendor prices', $sw) }
+    try { Update-PantheonDialogueLearning -State $State } catch { Write-PantheonStepError -State $State -Step 'Live: the dialogue lines' -Err $_ }
+    if ($meter) { $meter.Step('live: the dialogue lines', $sw) }
     # (2026-12-23, the lead) a new longest game window picture over 250 ms: one line in the helper's log
     if ('Pantheon.Vision' -as [type]) { foreach ($pwNote in [Pantheon.Vision]::TakeLongestNotes()) { Write-Host $pwNote } }
     # (2026-12-23) The look at the game's picture, one group: which reads are due, the window, the one picture they
@@ -2570,36 +2773,21 @@ function Read-PantheonLiveGamePicture {
             $State.Live.panelLookAt = $nowMs
             # (2026-12-23) Pantheon's own boxes are no longer blanked out first: the picture is the game window's own
             # (PrintWindow), which never holds the overlay, so the game's text under a box is read too.
-            $tokens = Read-PantheonLivePanel -Bitmap $bmp -Tall:($siphonsUp -or [string]$State.Live.activity.objective.mode -eq 'excavation') -Faint:([string]$State.Live.activity.objective.mode -eq 'disruption')
-            if ($null -ne $tokens -and [string]$State.Live.activity.objective.mode -eq 'survival') {
-                # (2026-12-26) Life support by a reader of its own; where it stands on the way out only when it isn't at its usual place.
-                $ls = [Pantheon.NumberAt]::Read($bmp, $bmp.Height, [Pantheon.NumberAt]::LifeSupport)
-                $low = $(if ($ls.Score -lt 0.6 -or $ls.Sign -lt 0.45) { [Pantheon.NumberAt]::Read($bmp, $bmp.Height, [Pantheon.NumberAt]::LifeSupportLow) } else { $null })
-                $tokens = @(Merge-PantheonLiveLifeSupport -Tokens $tokens -Seen $ls -Low $low)
-            }
-            if ($null -ne $tokens -and [string]$State.Live.activity.objective.mode -in 'armageddon', 'mirrordefense', 'interception', 'alchemy', 'netracell', 'disruption', 'excavation', 'defense', 'extermination') {
-                # (2026-12-26) The other modes' numbers at their own places, by the same reader.
-                $reads = @()
-                foreach ($stage in 1, 2) {
-                    $reads += @(foreach ($w in @(Get-PantheonLiveNumberWants -Activity $State.Live.activity -Tokens $tokens -Stage $stage -Reads $reads)) {
-                        @{ want = $w; read = [Pantheon.NumberAt]::Read($bmp, $bmp.Height, (New-Object Pantheon.NumberField $w.left, $w.top, $w.slack, $w.rows, ([string[]]$w.forms), ([int[]]$w.heights) -Property @{ Hue = [string]$w.hue })) }
-                    })
-                }
-                $tokens = @(Merge-PantheonLiveNumbers -Tokens $tokens -Reads $reads)
-            }
+            $tokens = Read-PantheonLivePanelLook -Bitmap $bmp -Activity $State.Live.activity -Siphons:$siphonsUp -Hud ([Pantheon.HudPlace]::Of($bmp.Width, $bmp.Height))
             if ($null -ne $tokens) { Add-PantheonLivePanelSample -Live $State.Live -At $nowMs -Tokens $tokens }
             Add-PantheonPerf -State $State -Name 'live: reading the objective panel' -Watch $sw
         } catch { Write-PantheonStepError -State $State -Step 'Live: the objective panel' -Err $_ } }
         if ($keepPanel) { try {
-            $seen = $(if ($panel -and $null -ne $tokens) { $tokens } else { Read-PantheonLivePanel -Bitmap $bmp -Tall })
+            $seen = $(if ($panel -and $null -ne $tokens) { $tokens } else { Read-PantheonLivePanel -Bitmap $bmp -Tall -Hud ([Pantheon.HudPlace]::Of($bmp.Width, $bmp.Height)) })
             [void](Save-PantheonPanelLook -Keep $State.LogWatch['panelKeep'] -Bitmap $bmp -Tokens $seen -Activity $sa -NowMs $nowMs)
             Add-PantheonPerf -State $State -Name 'live: keeping a picture' -Watch $sw
         } catch { $State.LogWatch['panelKeep'].at = $nowMs; Write-PantheonStepError -State $State -Step 'Objective panel pictures' -Err $_ } }
         if ($squad) { try {
             $State.Live.squadLookAt = $nowMs
-            $rows = Read-PantheonLiveSquad -Bitmap $bmp
+            $hud = [Pantheon.HudPlace]::Of($bmp.Width, $bmp.Height)   # where a picture of this shape has it
+            $rows = Read-PantheonLiveSquad -Bitmap $bmp -Hud $hud
             # Own reactant from the ring around the panel's drop icon, where its place is known (Interception).
-            $ring = $(if ($State.Live.activity.objective.mode -eq 'interception') { [Pantheon.Vision]::ReactantRing($bmp, 70.5, 166) } else { -1 })
+            $ring = $(if ($State.Live.activity.objective.mode -eq 'interception') { [Pantheon.Vision]::ReactantRing($bmp, $hud.X(70.5), 166) } else { -1 })
             if ($null -ne $rows) { Add-PantheonLiveSquadSample -Live $State.Live -At $nowMs -Rows $rows -Own $ring }
             if (@($rows).Count) { Save-PantheonScreenExample -State $State -Kind 'reactant' -Mission ([string]$State.Live.activity.startedAt) -Bitmap $bmp -Said (@($rows | ForEach-Object { $(if ($_.text) { $_.text } else { 'x' }) }) -join '_') }
         } catch { Write-PantheonStepError -State $State -Step 'Live: the squad panel' -Err $_ } }
@@ -3052,7 +3240,7 @@ function Show-PantheonPortauPanel {
     param($State, [string[]]$Lines, [IntPtr]$Window, $Cards = $null)
     if ((Get-PantheonUserSettings -Shared -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($Window)
     $State.Overlay.Box.Panel = $Lines
     $State.Overlay.Box.PanelAt = [DateTime]::UtcNow
@@ -3115,7 +3303,7 @@ function Update-PantheonBossGauge {
     $win = (Get-PantheonOverlayWindow)
     if ($win -eq [IntPtr]::Zero) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($ring) {
         $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring['note']; colour = $ring['colour']; inner = $ring['inner']; label = $ring['label']; state = $ring['state']; clocks = $ring['clocks']; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
@@ -3131,12 +3319,9 @@ $script:VendorScreenFailed = $false   # (2026-12-23) set first: under StrictMode
 function Import-PantheonVendorScreen {
     # (2026-12-22) The vendor price reader's crop and watch (PantheonVendor.cs), compiled the first time it is needed.
     if ('Pantheon.VendorScreen' -as [type]) { return $true }
-    if ($script:VendorScreenFailed) { return $false }
-    try {
-        Add-Type -AssemblyName System.Drawing
-        Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonVendor.cs'))) -Language CSharp -ReferencedAssemblies System.Drawing
-        return $true
-    } catch { $script:VendorScreenFailed = $true; Write-Host "Vendor prices: the screen reader did not load: $($_.Exception.Message)"; return $false }
+    if ($script:VendorScreenFailed -or -not (Wait-PantheonCodeAhead -Part 'vendor')) { return $false }
+    if ('Pantheon.VendorScreen' -as [type]) { return $true }
+    try { [void](& $script:AddPlayCode $PSScriptRoot @{ vendor = $script:PlayCode.vendor }); return $true } catch { $script:VendorScreenFailed = $true; Write-Host "Vendor prices: the screen reader did not load: $($_.Exception.Message)"; return $false }
 }
 
 function Get-PantheonVendorDoubt {
@@ -3148,6 +3333,103 @@ function Get-PantheonVendorDoubt {
     foreach ($c in @($Reading.costs)) { if ($c -and $c.uncertain) { $why += @(@($c.why) | Where-Object { $_ -and $_ -notmatch 'currency|icon|once so far' }) } }
     return @($why | Select-Object -Unique)
 }
+
+function Import-PantheonDialogue {
+    # (2026-12-27) The dialogue lines' ear, matcher and book (four C# files that go together), compiled the first time.
+    if ('Pantheon.DialogueBook' -as [type]) { return $true }
+    if ($script:DialogueFailed -or -not (Wait-PantheonCodeAhead -Part 'dialogue' -NoWait)) { return $false }
+    if ('Pantheon.DialogueBook' -as [type]) { return $true }
+    try {
+        $code = @(foreach ($f in 'PantheonVoice.cs', 'PantheonVoiceListen.cs', 'PantheonPressCue.cs', 'PantheonPickupCue.cs', 'PantheonDialogue.cs') { Join-Path $PSScriptRoot $f })
+        if ($PSVersionTable.PSVersion.Major -le 5) { Add-Type -Path $code -ReferencedAssemblies System.Core } else { Add-Type -Path $code }   # (newer PowerShell, in the cloud tests, has it by itself)
+        return $true
+    } catch { $script:DialogueFailed = $true; Write-Host "Dialogue lines: they can't be learned: $($_.Exception.Message)"; return $false }
+}
+
+function Get-PantheonDialogueState {
+    # What this PC has learned of the dialogue lines, read from its file the first time. $null where it isn't learned: any
+    # copy but the maintainer's own development folder (the owner: "Yes, on my PC only").
+    param($State)
+    if (-not $State.PSObject.Properties['Dialogue']) { $State | Add-Member -NotePropertyName Dialogue -NotePropertyValue @{ dev = [bool](Test-PantheonOwnerBuild -Settings $State.Settings); d = $null } }
+    if (-not $State.Dialogue.dev) { return $null }
+    if (-not $State.Dialogue.d) { if (-not (Import-PantheonDialogue)) { return $null }; $State.Dialogue.d = New-PantheonDialogue -Settings $State.Settings }
+    return $State.Dialogue.d
+}
+
+function Get-PantheonLearnedWords {
+    # (2026-12-28) The spoken words of a radio line, where this PC learned them for sure or the player confirmed them; else ''.
+    # Nothing in a player's build: Get-PantheonDialogueState gives none there.
+    param($State, [string]$Id)
+    $d = Get-PantheonDialogueState -State $State
+    if (-not $d) { return '' }
+    $l = $d.Book.Get($Id)
+    if ($l -and $l.Words -and ($l.Answer -in 'right', 'fixed' -or (-not $l.Answer -and $l.Sure -ge 90))) { return [string]$l.Words }
+    return ''
+}
+
+function Update-PantheonDialogueLearning {
+    # (2026-12-27) Dialogue lines learned while a mission is played (Pantheon.Dialogue.psm1): what the log named, the box on the
+    # screen and Warframe's own sound. Nothing outside missions, and nothing in a player's build.
+    param($State)
+    if ($State.PSObject.Properties['Dialogue'] -and (-not $State.Dialogue.dev -or $State.Dialogue['off'])) { return }
+    $a = $(if ($State.Live) { $State.Live.activity } else { $null })
+    $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
+    $wanted = $user.liveDialogue -eq 'on' -and $env:PANTHEON_DIALOGUE -ne 'off'
+    $on = [bool]($wanted -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and [long]$State.Live.caughtUpAt -gt 0)
+    if (-not $on -and -not ($State.PSObject.Properties['Dialogue'] -and $State.Dialogue.d)) { return }
+    if (-not (Wait-PantheonCodeAhead -Part 'dialogue' -NoWait)) { return }
+    $d = Get-PantheonDialogueState -State $State
+    if (-not $d) { $State.Dialogue['off'] = $true; return }
+    if ($null -eq $State.Live['voiceLines']) { $State.Live['voiceLines'] = New-Object System.Collections.ArrayList }
+    $lines = @(); if ($State.Live['voiceLines'].Count) { $lines = @($State.Live['voiceLines'].ToArray()); $State.Live['voiceLines'].Clear() }
+    $screen = $user.liveScreen -ne 'off' -and -not $env:PANTHEON_NO_SCREEN; $program = 0
+    if ($on) {
+        if (-not (Import-PantheonLiveVision)) { $screen = $false } elseif ($user.liveDialogueSound -eq 'on' -and (Import-PantheonGameSound)) { $program = [Pantheon.GameSound]::ProcessOf([Pantheon.Vision]::WarframeWindow()) }
+    }
+    $players = @(if ($a -and $a.Contains('players')) { $a.players })
+    Update-PantheonDialogue -D $d -On $on -Kind $(if ($a) { [string]$a['missionType'] } else { '' }) -Which $(if ($a) { [string]$a['startedAt'] } else { '' }) -Lines $lines -Events $State.Live.events -Players $players `
+        -Sound ($user.liveDialogueSound -eq 'on') -Screen $screen -Program $program -Write ${function:Write-PantheonDialogueFile}
+    # (2026-12-28, the owner: "some of them even make an ambient sound when you get close") A reward popup of which the log does not
+    # say what it was: a medallion when its hum was heard before it (PantheonPickupCue.cs). It goes on the mission's map, where it
+    # teaches the tile the medallion's spot.
+    $listens = $on -and $program -gt 0
+    if ($listens -or $d['Medal']) {
+        if ($null -eq $State.Live['pickupLines']) { $State.Live['pickupLines'] = New-Object System.Collections.ArrayList }
+        # Those of the last second stay: the log's next line can still say that the newest one was another reward.
+        $popups = @(foreach ($l in @($State.Live['pickupLines'].ToArray())) { if ((Get-PantheonNowMs) - [long]$l.at -ge 1000) { $l; $State.Live['pickupLines'].Remove($l) } })
+        foreach ($n in @(Update-PantheonPickupCue -D $d -On $listens -Lines $popups -Write ${function:Write-PantheonDialogueFile})) {
+            if (-not $n) { continue }
+            $by = @{}; if ($a -and [int]$a['squad'] -eq 1) { $by['Who'] = 'you' }
+            Add-PantheonLiveMapEvent -Live $State.Live -At $n.At -Kind 'pickup' -Text 'Syndicate medallion picked up' @by
+            Set-PantheonLiveMapField -Live $State.Live -At $n.At -Starts 'Syndicate medallion picked up' -Fields @{ heard = $true }
+        }
+    } else { $State.Live['pickupLines'] = $null }
+    # (2026-12-27, the owner: "There is a specific sound cue for successfully interacting with the spy consoles") In a Fornax Spy
+    # the same listener learns that sound (PantheonPressCue.cs).
+    $spy = $on -and $program -gt 0 -and (Test-PantheonFornaxSpy -Activity $a)
+    if (-not $spy -and -not $d['Cue']) { $State.Live['pressLines'] = $null; return }
+    if ($null -eq $State.Live['pressLines']) { $State.Live['pressLines'] = New-Object System.Collections.ArrayList }
+    $pressed = @(); if ($State.Live['pressLines'].Count) { $pressed = @($State.Live['pressLines'].ToArray()); $State.Live['pressLines'].Clear() }
+    $wake = $(if ('Pantheon.Chime' -as [type]) { [Pantheon.Chime]::Rang } else { $null })
+    foreach ($n in @(Update-PantheonPressCue -D $d -Spy $spy -Lines $pressed -Alone ([bool]($a -and [int]$a['squad'] -eq 1)) -Wake $wake -Write ${function:Write-PantheonDialogueFile})) {
+        if ($n) { Add-PantheonJokerRow -State $State -Row ([ordered]@{ at = $n.At; press = $n.Kind; what = $n.What; off = $n.Off; need = $n.Need; told = $n.Told; lateMs = $n.LateMs; known = $(if ($d['Cue']) { $d['Cue'].Known } else { 0 }) }) }
+    }
+    Send-PantheonVaultPresses -State $State
+}
+function Test-PantheonFornaxSpy {
+    # Whether a Spy on Fornax is being played.
+    param($Activity)
+    return [bool]($Activity -and $Activity.kind -eq 'mission' -and $Activity.state -eq 'playing' -and [string]$Activity['missionType'] -eq 'MT_INTEL' -and ([string]$Activity.node -match '^Tau' -or [string]$Activity.name -match 'FORNAX'))
+}
+function Send-PantheonVaultPresses {
+    # Hands each press that was heard for sure to the marks on the vault's consoles (Pantheon.VaultMarks.psm1).
+    param($State)
+    $cue = $(if ($State.PSObject.Properties['Dialogue'] -and $State.Dialogue.d) { $State.Dialogue.d['Cue'] } else { $null })
+    if (-not $cue) { return }
+    foreach ($at in $cue.Take()) { if ($State.VaultMarks) { Add-PantheonVaultPress -Marks $State.VaultMarks.Run -At $at } }
+}
+
+function Write-PantheonDialogueFile { param([string]$Path, [string]$Json) Write-PantheonJsonFile -Path $Path -Json $Json }
 
 function Update-PantheonVendorPrices {
     # (2026-12-22; the owner, 2026-12-21: "I want this to work for all vendors with items that have variable prices",
@@ -3255,10 +3537,14 @@ function Update-PantheonVendorPrices {
             $br = Select-PantheonVendorBuyReading -Readings $mine -OpenMs $o -ConfirmMs (ConvertTo-PantheonVendorWall -Track $w.track -LogSeconds @($d.confirmed)[$i]) -Name ([string](& $nameOf $d.path)) -Path ([string]$d.path)
             New-PantheonVendorBuy -AtMs $(if ($start) { $start + [long][math]::Round([double]@($d.bought)[$i] * 1000) } else { [long]$bought[$i] }) -Path ([string]$d.path) -Reading $br
         })
+        # (2026-12-27) A pack of Platinum is sold for real money, which is no price for the reader: neither a miss nor a picture to keep.
+        $money = [string]$d.path -match '/Packages/\w*Plat(inum)?Pack\w*$'
+        # (2026-12-27) In a gift, the windows for the player and the message lie over the panel; the log's question has its price.
+        if ($d['gift']) { $money = $true }
         # (2026-12-26) One up for 1.5 s with the reader looking all the while should have been read. (The other two: below.)
-        if (-not $j.reading -and $d.path -and $e - $o -ge 1500 -and [long]$w['onSince'] -and [long]$w['onSince'] + 5000 -le $o) { Write-PantheonWrongResult -State $State -Step 'Own check: prices' -Problem 'A price panel was not read' -Detail "$($d.path), up for $($e - $o) ms$(if ($bought.Count) { ', bought' })" }
+        if (-not $j.reading -and $d.path -and -not $money -and $e - $o -ge 1500 -and [long]$w['onSince'] -and [long]$w['onSince'] + 5000 -le $o) { Write-PantheonWrongResult -State $State -Step 'Own check: prices' -Problem 'A price panel was not read' -Detail "$($d.path), up for $($e - $o) ms$(if ($bought.Count) { ', bought' })" }
         if ($j.reading) { [void]$keep.Add(@{ at = $o; reading = $j.reading; path = [string]$d.path; bought = $bought; buys = $buys; within = $within; up = $e - $o }) }
-        elseif ($null -ne $reader.Box['Notes'] -and $State.LogWatch -and $State.LogWatch['vendorKeep']) {
+        elseif (-not $money -and $null -ne $reader.Box['Notes'] -and $State.LogWatch -and $State.LogWatch['vendorKeep']) {
             # Development builds: a panel no look had read, with the looks around it (times only).
             try { Add-PantheonVendorKeepMiss -Root $State.LogWatch['vendorKeep'].root -Notes $reader.Box.Notes.ToArray() -OpenMs $o -CloseMs $e; [void]$reader.Box.Missed.Add(@{ open = $o; close = $e }) } catch { Add-PantheonFault -Step 'Vendor prices: a missed panel''s notes' -Err $_ }
         }
@@ -3301,7 +3587,7 @@ function Show-PantheonRelicReading {
     $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
     if ($user.liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_ } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_ } }
     if (-not $State.Overlay) { return }
     $win = $(if (Import-PantheonLiveVision) { (Get-PantheonOverlayWindow) } else { [IntPtr]::Zero })
     if ($win -ne [IntPtr]::Zero) { $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win) }
@@ -3417,7 +3703,7 @@ function Update-PantheonRivenScreen {
     if (-not $l -or ([int]$l.seq -eq [int]$c.Shown -and ([long]$c.ShownUntil - $nowMs -gt 5000 -or $nowMs - [long]$c.Box.SeenAt -gt 6000))) { return }
     $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
     if ($user.liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { $c.Shown = [int]$l.seq; return }
-    if (-not $box) { $State.Overlay = $null; try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_ } }
+    if (-not $box) { $State.Overlay = $null; try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_ } }
     $c.Shown = [int]$l.seq
     if (-not $State.Overlay) { return }
     $win = Get-PantheonOverlayWindow
@@ -3440,6 +3726,19 @@ function Save-PantheonScreenExample {
     } catch { Write-PantheonStepError -State $State -Step 'Pictures for the screen readers' -Err $_ }
 }
 
+$script:VaultCodeFailed = $false
+function Import-PantheonVaultCode {
+    # (2026-12-27) The reader of the code's symbols (PantheonVault.cs), compiled the first time a code is found. False when
+    # it cannot be: the code is then shown without numbers.
+    if ('Pantheon.VaultCode' -as [type]) { return $true }
+    if ($script:VaultCodeFailed) { return $false }
+    try {
+        Add-Type -AssemblyName System.Drawing
+        Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonVault.cs'))) -Language CSharp -ReferencedAssemblies System.Drawing
+        return $true
+    } catch { $script:VaultCodeFailed = $true; Write-Host "Vault code: the symbol reader did not load: $($_.Exception.Message)"; return $false }
+}
+
 function Remove-PantheonJokerPictures {
     # (2026-12-18, wave C [71]) A Joker code's pictures (the code shown and the shots taken for it), when it ends or a
     # new vault's code takes its place: handed to the overlay to free (Add-PantheonOverlayRetired), each once.
@@ -3453,19 +3752,112 @@ function Remove-PantheonJokerPictures {
     }
 }
 
+function Update-PantheonVaultMarks {
+    # (2026-12-27, the owner's ask) The thread that marks the consoles (Pantheon.VaultMarks.psm1): one for each code shown, from
+    # its first known symbol on. Code: the three numbers, $null when none is to be marked now; Key: which code it is.
+    param($State, $Code, [string]$Key = '')
+    $m = $State.VaultMarks
+    if ($m -and $m.Run.Box.Sample) {
+        # (2026-12-28, the owner: "it doesn't highlight the console correctly") Kept with the consoles told and the code in the name.
+        $ex = $m.Run.Box.Sample
+        try { Save-PantheonScreenExample -State $State -Kind $(if ($ex.told) { 'vault' } else { 'vaultmiss' }) -Mission $m.Key -Bitmap $ex.img -Said "$(if ($ex.told) { $ex.told } else { 0 })_$(@($m.Run.Box.Code) -join '')" } finally { $ex.img.Dispose(); $m.Run.Box.Sample = $null }
+    }
+    if ($m) {
+        if (-not $Code -or $m.Key -ne $Key) { Stop-PantheonVaultMarks -Marks $m.Run }
+        if (Complete-PantheonVaultMarks -Marks $m.Run) {
+            if (-not $m.Told) {
+                $m.Told = $true; $mb = $m.Run.Box
+                Write-Host "Vault consoles: $($mb.Looks) looks ($($mb.Whole) whole), $($mb.Marked) with a mark, the gold frame flickered $($mb.Flickers) times, $(if ($mb.Looks) { [int]($mb.LookMs / $mb.Looks) } else { 0 }) ms each, the longest $($mb.LongestMs) ms, $($mb.Pressed) pressed (shown:$(if ($mb.Shown) { $mb.Shown + ' UTC' } else { ' none' }); heard: $($mb.HeardAll), $($mb.HeardOnly) of them not shown yet)"
+                Add-PantheonJokerRow -State $State -Row ([ordered]@{ at = (Get-PantheonNowMs); consoles = $m.Key; code = (@($mb.Code) -join ''); looks = $mb.Looks; whole = $mb.Whole; marked = $mb.Marked; flickers = $mb.Flickers; lookMs = $(if ($mb.Looks) { [int]($mb.LookMs / $mb.Looks) } else { 0 }); longestMs = $mb.LongestMs; pressed = $mb.Pressed; shown = $mb.Shown.Trim(); heard = $mb.HeardAll; heardOnly = $mb.HeardOnly })
+                if ($mb.Error) { Write-PantheonStepError -State $State -Step 'Vault consoles' -Err $mb.Error }
+            }
+            # (one that ended by itself, after failed looks, is not started again for the same code)
+            if (-not $Code -or $m.Key -ne $Key) { $State.VaultMarks = $null; $m = $null }
+        }
+    }
+    if (-not $Code -or -not $State.Overlay -or $State.Overlay.Box.Ended) { return }
+    if ($m) { if ($m.Key -eq $Key) { $m.Run.Box.Overlay = $State.Overlay.Box }; return }
+    if (-not (Import-PantheonVaultCode)) { return }
+    $State.VaultMarks = @{ Key = $Key; Told = $false; Run = (Start-PantheonVaultMarks -Code $Code -Overlay $State.Overlay.Box -Samples $(if ($State.PSObject.Properties['LogWatch'] -and $State.LogWatch) { 12 } else { 0 })) }
+}
+
+function Set-PantheonJokerShown {
+    # (2026-12-27) Of the shots taken for a code, the best one so far is shown (Select-PantheonJokerShot, on copies of the marks:
+    # it takes away a number two shots disagree on). codeKey changes only with the numbers, so the consoles' thread goes on
+    # when just the picture gets better; settled: two shots gave the same three numbers, or the round is over. The consoles are
+    # marked only then, because a wrong one sets off the alarm.
+    param($Joker, [int]$Now)
+    $copies = @($Joker.shots | ForEach-Object { @{ score = $_.score; img = $_.img; marks = @($_.marks | ForEach-Object { @{ n = $_.n; x = $_.x; g = $_['g'] } }) } })
+    $best = Select-PantheonJokerShot -Shots $copies
+    $of = { param($marks) @($marks | ForEach-Object { $_.n }) -join '' }
+    $code = & $of $best.marks
+    if (-not [object]::ReferenceEquals($best.img, $Joker.img) -or $code -ne $Joker.code) { $Joker.key++ }
+    if ($code -ne $Joker.code) { $Joker.code = $code; $Joker.codeKey++; $Joker.settled = $false; $Joker['alarms'] = $null }
+    $Joker.img = $best.img; $Joker['marks'] = @($best.marks); $Joker.imgAt = $Now
+    if ($code -match '^[1-5]{3}$' -and @($Joker.shots | Where-Object { (& $of $_.marks) -eq $code }).Count -ge 2) { $Joker.settled = $true }
+}
+
+function Write-PantheonJokerTiming {
+    # (2026-12-27, the owner: "The listener for the joker needs to get more and more accurate for faster and faster
+    # registering") One line for each code: how long after the first chime it was shown, what the looks cost and how clear the
+    # chime was. -Ended: a vault or the mission is over with no code shown: whether a chime was heard, and how near the
+    # strongest other sound came to one, so a chime that was missed can be told from a vault nobody was at. In a development
+    # build the same numbers go to dev-logwatch\joker.jsonl, to improve the listener from; no sound is in them.
+    param($State, $Joker, [switch]$Ended)
+    if ($Joker.told -or -not ('Pantheon.Chime' -as [type])) { return }
+    $row = [ordered]@{ at = (Get-PantheonNowMs); shown = -not $Ended; ms = [Pantheon.Chime]::Since(); chimes = [Pantheon.Chime]::HitsWithin(60000); best = [math]::Round([Pantheon.Chime]::Best, 1); near = [math]::Round([Pantheon.Chime]::Near, 1); looks = $Joker.looks; lookMs = $(if ($Joker.looks) { [int]($Joker.lookMs / $Joker.looks) } else { 0 }) }
+    if ($Ended -and -not $row.looks -and $row.near -le 0) { return }   # (nothing was heard at all: the listener had not begun)
+    $Joker.told = $true
+    # On the mission's map: where the player stood as the Joker told the code (known at once, not a log line's second late).
+    if (-not $Ended -and $State.Live) { Add-PantheonLiveMapEvent -Live $State.Live -At (Get-PantheonNowMs) -Kind 'objective' -Text 'The Joker told the vault code' }
+    $cost = "$($row.looks) looks, $($row.lookMs) ms each; strongest chime $($row.best) dB"
+    if (-not $Ended) { Write-Host "Joker: code shown $($row.ms) ms after the first chime; $cost" }
+    elseif ($row.looks) { Write-Host "Joker: a chime was heard and no code found; $cost" }
+    else { Write-Host "Joker: no chime was heard; the strongest sound came to $($row.near) dB of the $([Pantheon.Chime]::ChordDb) a chime needs" }
+    # Each chime since the last line and the strongest sound that was none: [Unix ms, chord, note, note, note, note] in dB.
+    if ($row.looks) { $row['takeMs'] = [int]($Joker['takeMs'] / $row.looks); $row['findMs'] = [int]($Joker['findMs'] / $row.looks) }   # of each look: taking the picture, finding the code
+    if ($Joker['tried']) { $row['tried'] = @($Joker['tried'].ToArray()); $Joker['tried'].Clear() }
+    $row['rung'] = @([Pantheon.Chime]::Rung()); $row['nearest'] = [Pantheon.Chime]::Nearest()
+    Add-PantheonJokerRow -State $State -Row $row
+}
+
+function Add-PantheonJokerRow {
+    # One line of numbers about a Spy vault (its Joker, a console pressed, or its consoles' marks) in dev-logwatch\joker.jsonl, in a development build only.
+    param($State, $Row)
+    if (-not ($State.PSObject.Properties['LogWatch'] -and $State.LogWatch)) { return }
+    try {
+        $path = Join-Path (Join-Path $State.Settings.DataRoot 'dev-logwatch') 'joker.jsonl'
+        $fi = New-Object IO.FileInfo $path; if (-not $fi.Directory.Exists) { return }
+        if ($fi.Exists -and $fi.Length -gt 64KB) { $keep = @([IO.File]::ReadAllLines($path) | Select-Object -Last 200); [IO.File]::WriteAllLines($path, [string[]]$keep, $script:Utf8NoBom) }
+        [IO.File]::AppendAllText($path, (ConvertTo-Json -InputObject $Row -Depth 4 -Compress) + "`n", $script:Utf8NoBom)
+    } catch { Write-PantheonStepError -State $State -Step 'The Joker''s timing' -Err $_ }
+}
+
+function Hide-PantheonJokerBox {
+    # The code box's own place in a picture of the game, painted black, so that the box is never read as a Joker.
+    param($Bitmap, $Place)
+    $gx = [System.Drawing.Graphics]::FromImage($Bitmap)
+    $gx.FillRectangle([System.Drawing.Brushes]::Black, [int]$Place[0], [int]$Place[1], [int]$Place[2], [int]$Place[3]); $gx.Dispose()
+}
+
 function Update-PantheonJoker {
     # (2026-12-13, the owner's ask: "Heimdall needs to be able to listen for this audio cue and start looking for the
-    # joker") In a Fornax Spy mission: listen for a vault Joker's chime (Pantheon.Chime, what the PC plays); while it
-    # rings, look at the game about once a second for the Joker's reels (Pantheon.Joker) and show the clearest look
-    # (the biggest) over the game until the next vault is cracked. Frames are looked at in memory and thrown away.
+    # joker") In a Fornax Spy mission: listen for a vault Joker's chime (Pantheon.Chime, in Warframe's
+    # own sound and no other program's, PantheonSound.cs); while it
+    # rings, look at the game twice a second for the Joker's reels (Pantheon.Joker), show the first good look at once and
+    # the clearest of three soon after, over the game until the next vault is cracked, each symbol's terminal (1 to 5) under it. Frames are looked at in memory and thrown away.
     param($State)
     $a = $(if ($State.Live) { $State.Live.activity } else { $null })
-    $spy = $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and [string]$a['missionType'] -eq 'MT_INTEL' -and ([string]$a.node -match '^Tau' -or [string]$a.name -match 'FORNAX')
+    # (2026-12-27) Not while the log is being caught up after a start: a Spy in lines of an hour ago is not being played, and its
+    # vaults were counted as chimes missed.
+    $spy = [long]$State.Live.caughtUpAt -gt 0 -and (Test-PantheonFornaxSpy -Activity $a)
     # (2026-12-15: "when all three vaults are done the overlay should turn off for sure") No more codes: nothing listens.
     if ($spy -and $a.Contains('spy') -and $a['spy']['allDone']) { $spy = $false }
     $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
     if (-not $spy -or $user.liveScreen -eq 'off' -or $user.liveOverlay -eq 'off' -or $env:PANTHEON_NO_SCREEN -or $env:PANTHEON_OVERLAY -eq 'off') {
+        if ($State.Joker) { Write-PantheonJokerTiming -State $State -Joker $State.Joker -Ended }
         if ('Pantheon.Chime' -as [type]) { [Pantheon.Chime]::Stop() }
+        Update-PantheonVaultMarks -State $State -Code $null
         # (2026-12-15) The code box goes at once (the overlay would keep it for 2 minutes after its last update).
         if ($State.Joker -and $State.Overlay -and $State.Overlay.Box.Joker) { $State.Overlay.Box.Joker = $null }
         if ($State.Joker) { Remove-PantheonJokerPictures -State $State -Joker $State.Joker }   # (2026-12-18, wave C [71])
@@ -3473,65 +3865,103 @@ function Update-PantheonJoker {
         return
     }
     if (-not (Import-PantheonLiveVision)) { return }
-    [Pantheon.Chime]::Start()
+    if (-not (Import-PantheonGameSound)) { return }
     # A vault cracked (the host's "Vault Status") ends its code. (2026-12-15, a Stropha's Spy joined as a client: a client
     # has no such line, and its reward popup does not say which vault, so a teammate's vault would end one's own code:
     # "Replace on next code") A code shown is replaced by the next vault's: when the chime is heard again 20 s or more
     # after it was shown, three more shots are taken, the old code staying until the best of them is shown.
     $cracked = $(if ($a.Contains('spy')) { [int]$a['spy'].cracked } else { 0 })
     if ($State.Joker -and $State.Joker.cracked -ne $cracked) { Remove-PantheonJokerPictures -State $State -Joker $State.Joker }   # (2026-12-18, wave C [71])
-    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null; shotsUntil = $null; renew = $false; imgAt = 0 } }
+    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) {
+        $first = -not $State.Joker; if (-not $first) { Write-PantheonJokerTiming -State $State -Joker $State.Joker -Ended }
+        $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null; renew = $false; imgAt = 0; codeKey = 0; code = ''; settled = $false; looks = 0; lookMs = 0; told = $false; soon = $false; tried = New-Object System.Collections.ArrayList }
+        # (2026-12-27) The symbols' reader is compiled as the mission begins, not when the first code is on the screen.
+        if ($first) { [void](Import-PantheonVaultCode) }
+    }
     $j = $State.Joker
+    # The consoles in the code's order, until an alarm: what was pressed is not known then.
+    $steps = @(@($j['marks']) | Where-Object { $_ } | ForEach-Object { [int]$_.n })
+    $alarms = $(if ($a.Contains('spy') -and $a['spy'].Contains('alarm')) { $a['spy']['alarm'].Count } else { 0 })
+    if ($j.img -and $null -eq $j['alarms']) { $j['alarms'] = $alarms }
+    Update-PantheonVaultMarks -State $State -Code $(if ($j.img -and $j.settled -and $steps.Count -eq 3 -and $steps[0] -and $alarms -eq $j['alarms']) { $steps } else { $null }) -Key "$cracked|$($j.codeKey)"
     if ($State.Live.escMenuAt) { return }
     $win = (Get-PantheonOverlayWindow)
+    # (2026-12-27) The game's own process; with no window (0) nothing is listened to.
+    [Pantheon.Chime]::Start([Pantheon.GameSound]::ProcessOf($win))
     if ($win -eq [IntPtr]::Zero) { return }
+    if ([Pantheon.GameSound]::Error -and [Pantheon.GameSound]::Error -ne $j['soundError']) { $j['soundError'] = [Pantheon.GameSound]::Error; Write-PantheonStepError -State $State -Step 'The Joker''s chime' -Err ([Pantheon.GameSound]::Error) }
     $now = [Environment]::TickCount
-    # (2026-12-13, the owner: "it should take 3 good shots and pick the best amongst them") While the chime rings, a look
-    # about once a second; from the first look that finds the code row, three seconds of shots (three at most), and the
-    # best of them (by score) is shown. If the chime stops before any, nothing.
-    $ringing = [Pantheon.Chime]::HitsWithin(5000) -ge 2
-    if ($j.img -and -not $j.renew -and $ringing -and [math]::Abs($now - [int]$j.imgAt) -ge 20000) { $j.renew = $true; $j.shots.Clear(); $j.shotsFrom = $null; $j.shotsUntil = $null }
-    $want = -not $j.img -or $j.renew
-    $shooting = $null -ne $j.shotsFrom -and $want
-    if (($ringing -or $shooting) -and $want -and $j.shots.Count -lt 3 -and [math]::Abs($now - $j.lookedAt) -ge 1000) {
-        $j.lookedAt = $now
-        $bmp = [Pantheon.Vision]::CaptureWindow($win)
+    # (2026-12-13, the owner: "it should take 3 good shots and pick the best amongst them"; 2026-12-27: "more and more
+    # accurate for faster and faster registering") One chime is enough to look, twice a second; the loop wakes for it
+    # (Pantheon.Chime.Rang). The first good shot is shown at once, then the best of up to three taken within 3 seconds. After a
+    # single chime, which a game's noise might be, a shot counts only when all three symbols are told; after two, always.
+    $heard = [Pantheon.Chime]::HitsWithin(5000); $ringing = $heard -ge 2
+    if ($j.img -and -not $j.renew -and $null -eq $j.shotsFrom -and $heard -and [math]::Abs($now - [int]$j.imgAt) -ge 20000) { $j.renew = $true }
+    $shooting = $null -ne $j.shotsFrom
+    $want = -not $j.img -or $j.renew -or $shooting
+    # (2026-12-28, a Spy's numbers: 0.6 to 1.7 s from the first chime to the code, each look 63 to 109 ms, with half a second
+    # between them) In the 2.5 s after a chime the next look comes as soon as the last one's cost allows; the loop waits
+    # shorter for it.
+    $soon = $want -and -not $shooting -and [Pantheon.Chime]::HitsWithin(2500) -gt 0; $j['soon'] = $soon
+    if (($heard -or $shooting) -and $want -and [math]::Abs($now - $j.lookedAt) -ge [math]::Max($(if ($shooting) { 900 } elseif ($soon) { 150 } else { 450 }), 2 * [int]$j['lastMs'])) {   # (a slow PC: the looks take a half of the helper's time at most)
+        $j.lookedAt = $now; $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $bmp = [Pantheon.Vision]::CaptureWindow($win); $findMs = 0; $j['takeMs'] = [long]$j['takeMs'] + $sw.ElapsedMilliseconds
         if ($bmp) {
             try {
                 # Never itself: the code box is blanked out first.
                 $jr = $(if ($State.Overlay) { $State.Overlay.Box.JokerRect } else { $null })
-                if ($jr) { $gx = [System.Drawing.Graphics]::FromImage($bmp); $gx.FillRectangle([System.Drawing.Brushes]::Black, [int]$jr[0], [int]$jr[1], [int]$jr[2], [int]$jr[3]); $gx.Dispose() }
+                if ($jr) { Hide-PantheonJokerBox -Bitmap $bmp -Place $jr }
                 $score = 0.0
-                $r = [Pantheon.Joker]::Find($bmp, [ref]$score)
-                if ($score -ge [Pantheon.Joker]::MinScore -and $r.Width -gt 0) {
-                    Save-PantheonScreenExample -State $State -Kind 'code' -Mission ([string]$a.startedAt) -Bitmap $bmp -Said ('{0:0}' -f (10 * $score)) -Area ([System.Drawing.Rectangle]::Intersect($r, (New-Object System.Drawing.Rectangle 0, 0, $bmp.Width, $bmp.Height)))
-                    [void]$j.shots.Add(@{ score = $score; img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(120, 170 * $bmp.Height / 1080.0)) })
-                    if ($null -eq $j.shotsFrom) { $j.shotsFrom = $now; $j.shotsUntil = (Get-PantheonNowMs) + 3000 }
-                } elseif ($ringing) { Save-PantheonScreenExample -State $State -Kind 'nocode' -Mission ([string]$a.startedAt) -Bitmap $bmp -Said '0' }
-            } finally { $bmp.Dispose() }
+                $findAt = $sw.ElapsedMilliseconds; $r = [Pantheon.Joker]::Find($bmp, [ref]$score); $findMs = $sw.ElapsedMilliseconds - $findAt
+                $syms = @(); $found = $score -ge [Pantheon.Joker]::MinScore -and $r.Width -gt 0
+                if ($found) {
+                    # (2026-12-27, the owner: "number below the symbols") Each symbol's terminal, 1 to 5 from left to right.
+                    $part = $r
+                    if (Import-PantheonVaultCode) { try { $syms = @([Pantheon.VaultCode]::Read($bmp, $r)); $part = [Pantheon.VaultCode]::Shown($syms, $r) } catch { $syms = @(); $part = $r; Write-PantheonStepError -State $State -Step 'Live: the vault code''s symbols' -Err $_ } }
+                }
+                # What each look made of it, for joker.jsonl: ms after the first chime, how sure, the numbers (0: not told).
+                if (-not $shooting -and $j['tried'].Count -lt 40) { [void]$j['tried'].Add(@([Pantheon.Chime]::Since(), [math]::Round($score, 1), $(@($syms | ForEach-Object { $_.Number }) -join ''))) }
+                if ($found -and ($ringing -or $shooting -or ($syms.Count -eq 3 -and -not @($syms | Where-Object { -not $_.Number }).Count))) {
+                    $said = ('{0:0}' -f (10 * $score)) + $(if ($syms.Count) { '_' + (@($syms | ForEach-Object { $_.Number }) -join '') } else { '' })
+                    Save-PantheonScreenExample -State $State -Kind $(if ($syms.Count -eq 3 -and -not @($syms | Where-Object { -not $_.Number }).Count) { 'code' } else { 'codemiss' }) -Mission ([string]$a.startedAt) -Bitmap $bmp -Said $said -Area ([System.Drawing.Rectangle]::Intersect($r, (New-Object System.Drawing.Rectangle 0, 0, $bmp.Width, $bmp.Height)))
+                    $tall = [int][math]::Max(80, 110 * $bmp.Height / 1080.0); $by = $tall / [double]$r.Height   # the row's scale, also for a part of it
+                    $marks = @($syms | ForEach-Object { @{ n = [int]$_.Number; x = ($_.X - ($part.X - $r.X)) * $by; g = $(if ($_.PSObject.Properties['Guess']) { [int]$_.Guess } else { 0 }) } })   # (g: the number that fits best where none is sure)
+                    $img = [Pantheon.Joker]::Crop($bmp, $part, [int][math]::Max(24, [math]::Round($by * $part.Height)))
+                    if (-not $shooting) {
+                        # A new code: the one it replaces is handed to the overlay, which frees it once it shows the new one
+                        # (2026-12-18, wave C [71]).
+                        Remove-PantheonJokerPictures -State $State -Joker $j
+                        $j.img = $null; $j.shots.Clear(); $j.shotsFrom = $now; $j.renew = $false; $j.told = $false; $shooting = $true; $j['soon'] = $false; $j['lost'] = 0
+                    }
+                    [void]$j.shots.Add(@{ score = $score; img = $img; marks = $marks })
+                    Set-PantheonJokerShown -Joker $j -Now $now; $j['lost'] = 0
+                } elseif ($shooting) { $j['lost']++ } elseif ($ringing) { Save-PantheonScreenExample -State $State -Kind 'nocode' -Mission ([string]$a.startedAt) -Bitmap $bmp -Said '0' }
+            } finally { $bmp.Dispose(); $j.looks++; $j.lookMs += $sw.ElapsedMilliseconds; $j['lastMs'] = $sw.ElapsedMilliseconds; $j['findMs'] = [long]$j['findMs'] + $findMs }
         }
     }
-    $elapsed = $(if ($null -ne $j.shotsFrom) { [math]::Abs($now - $j.shotsFrom) } else { 0 })
-    if ($want -and $j.shots.Count -and ($j.shots.Count -ge 3 -or $elapsed -ge 3000)) {
-        $best = @($j.shots | Sort-Object { -[double]$_.score })[0]
-        foreach ($sh in $j.shots) { if (-not [object]::ReferenceEquals($sh, $best)) { $sh.img.Dispose() } }
-        # The code it replaces is not disposed here: the overlay may be drawing it (as when a vault cracked ends one).
-        # (2026-12-18, wave C [71]) It is handed to the overlay, which frees it once it shows the new one.
-        if ($j.img -and -not [object]::ReferenceEquals($j.img, $best.img)) { Add-PantheonOverlayRetired -Overlay $State.Overlay -Image $j.img }
-        $j.img = $best.img; $j.key++; $j.shots.Clear(); $j.shots.Add($best) | Out-Null
-        $j.renew = $false; $j.imgAt = $now; $j.shotsFrom = $null; $j.shotsUntil = $null
+    $over = $shooting -and ($j.shots.Count -ge 3 -or [math]::Abs($now - $j.shotsFrom) -ge 3000)
+    # (2026-12-28, the owner: "question marks sometimes for unrecognized symbols") While a symbol is not told, more shots are
+    # taken: until it is, the Joker is out of sight three times running, or after 12 shots or 20 s. The code as far as it is
+    # known counts as settled meanwhile, so its first consoles are marked as before.
+    if ($over -and $j.code -notmatch '^[1-5]{3}$' -and $j.shots.Count -lt 12 -and [int]$j['lost'] -lt 3 -and [math]::Abs($now - $j.shotsFrom) -lt 20000) { $over = $false; $j.settled = $true }
+    if ($over) {
+        # The round is over: the shot shown stays, the others go.
+        $read = @($j.shots | ForEach-Object { @($_.marks | ForEach-Object { $_.n }) -join '' })
+        $rest = @($j.shots | Where-Object { -not [object]::ReferenceEquals($_.img, $j.img) })
+        Remove-PantheonJokerPictures -State $State -Joker @{ img = $null; shots = $rest }
+        foreach ($sh in $rest) { $j.shots.Remove($sh) }
+        # What the round's shots read and the code shown, for the same file (0: a symbol not told).
+        Add-PantheonJokerRow -State $State -Row ([ordered]@{ at = (Get-PantheonNowMs); code = $j.code; shots = $read; settled = $j.settled })
+        $j.shotsFrom = $null; $j.settled = $true
     }
-    # (2026-12-13, the owner's ask) Before the code is shown, the box says the chime is heard and the Joker looked for;
-    # while the shots are taken, a ring counts the three seconds down.
-    $status = $(if ($j.img) { $null } elseif ($null -ne $j.shotsFrom) { @{ mode = 'shooting'; left = [math]::Max(0.0, 1.0 - $elapsed / 3000.0) } } elseif ($ringing) { @{ mode = 'listening'; left = 1.0 } } else { $null })
+    if ($j.img -and -not $j.told) { Write-PantheonJokerTiming -State $State -Joker $j }
+    # (2026-12-13, the owner's ask) Before the code is shown, the box says the chime is heard and the Joker looked for.
+    $status = $(if (-not $j.img -and $ringing) { @{ mode = 'listening'; left = 1.0 } } else { $null })
     if (-not $j.img -and -not $status) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
-    $State.Overlay.Box.Joker = $(if ($j.img) { @{ img = $j.img; key = $j.key } } else { @{ img = $null; key = "$($status.mode)|$([int]($status.left * 30))"; mode = $status.mode; left = $status.left
-            # (2026-12-15) The three seconds are counted down by the overlay itself (the share of the span left), so the ring
-            # keeps turning while a picture is being looked at.
-            clocks = $(if ($status.mode -eq 'shooting' -and $j['shotsUntil']) { @(@{ field = 'left'; to = [long]$j['shotsUntil']; span = 3000 }) } else { $null }) } })
+    $State.Overlay.Box.Joker = $(if ($j.img) { @{ img = $j.img; key = $j.key; marks = @($j['marks']) } } else { @{ img = $null; key = $status.mode; mode = $status.mode; left = $status.left } })
     $State.Overlay.Box.JokerAt = [DateTime]::UtcNow
 }
 
@@ -3551,6 +3981,10 @@ function Update-PantheonTrail {
     # Switched off: the reader stops and the mission's trail (kept only in its memory) goes with it. A pause (the Esc
     # menu, the ship between missions) only stops its looking.
     if (-not $wanted -and $State.Trail) { try { Stop-PantheonTrailReader -Reader $State.Trail } catch { }; $State.Trail = $null }
+    # (2026-12-28, a review) The log is read in short looks, so in the middle of a mission it can be a moment behind. That is no
+    # pause: before, each such look stopped the reader and made and wrote the mission's picture. All stays as it is for the moment.
+    if (-not $on -and $wanted -and $State.Trail -and $State.Trail.Box['On'] -and [long]$State.Live.offset -lt [long]$State.Live.fileLength -and $a -and
+        $a.kind -eq 'mission' -and $a.state -eq 'playing' -and [long]$a['startedAt'] -eq [long]$State.Trail.Box['MissionAt'] -and -not $State.Live.escMenuAt) { return }
     # (phase 3) Not looking (the mission ended, a pause): what the mission's trail has new is saved for Lachesis.
     if (-not $on) {
         if ($State.Trail) {
@@ -3568,13 +4002,13 @@ function Update-PantheonTrail {
         return
     }
     if (-not $State.Trail) {
-        if (-not (Import-PantheonLiveVision) -or -not (Import-PantheonTrail)) { return }
-        try { $State.Trail = Start-PantheonTrailReader -CornerKeep $(if ($State.PSObject.Properties['LogWatch'] -and $State.LogWatch) { $State.LogWatch['cornerKeep'] }) } catch { Write-PantheonStepError -State $State -Step 'Movement trail' -Err $_; return }
+        if (-not (Import-PantheonLiveVision) -or -not (Import-PantheonTrail) -or -not (Wait-PantheonCodeAhead -Part 'trailReader' -NoWait)) { return }
+        try { $State.Trail = Receive-PantheonMadeAhead -Part 'trailReader'; if (-not $State.Trail) { $State.Trail = Start-PantheonTrailReader -CornerKeep $(if ($State.PSObject.Properties['LogWatch'] -and $State.LogWatch) { $State.LogWatch['cornerKeep'] }) } } catch { Write-PantheonStepError -State $State -Step 'Movement trail' -Err $_; return }
     }
     $win = (Get-PantheonOverlayWindow)
     if ($win -ne [IntPtr]::Zero) {
         if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-        if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+        if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
         $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     }
     $b = $State.Trail.Box
@@ -3584,7 +4018,7 @@ function Update-PantheonTrail {
     $keys = Get-PantheonTrailKeys -Activity $a
     if ($b['LevelKey'] -ne $keys.level) {
         # Another mission: the last one's trail is saved first (the reader drops it at the new one).
-        if ($b['Mission'] -and $b['Mission'] -ne $keys.mission) { Save-PantheonTrailNow -State $State -Over; Save-PantheonTrailTileNames -Box $b; $b.SavedLooks = 0; $b.TileSet = ''; $b.TilePlace = ''; $b.Jumps = @(); $b.Places = @(); $b.Events = @(); $b.Health = @(); $b.ClockOff = $null; $b.TileNames = @() }
+        if ($b['Mission'] -and $b['Mission'] -ne $keys.mission) { Save-PantheonTrailNow -State $State -Over; Save-PantheonTrailTileNames -Box $b; $b.SavedLooks = 0; $b.TileSet = ''; $b.TilePlace = ''; $b.World = ''; $b.Woke = @(); $b.Jumps = @(); $b.Places = @(); $b.Near = @(); $b.Events = @(); $b.Health = @(); $b.Tags = $null; $b.ClockOff = $null; $b.TileNames = @() }
         $b.LevelKey = $keys.level; $b.Mission = $keys.mission; $b.MissionName = [string]$a['name']; $b.MissionAt = [long]$a['startedAt']; $b.Level = [int]$b.Level + 1
     }
     Set-PantheonTrailLog -Box $b -Live $State.Live
@@ -3616,13 +4050,20 @@ function Set-PantheonTrailLog {
     $level = $(if ($set -and $a.Contains('levels')) { [string](@($a['levels'] | ForEach-Object { [string]$_.path } | Where-Object { $_ -like "/Lotus/Levels/Proc/$set/*" }) | Select-Object -Last 1) } else { '' })
     if ($set) { $own = [string](Get-PantheonTileLevelPlace -Level $level).set; $b.TileSet = $(if ($own) { $own } else { $set }) }
     $place = [string](Get-PantheonTilePlace -Node ([string]$a['node']) -Name ([string]$a['name']) -Nodes (Get-PantheonLiveNodeNames) -Level $level); if ($place) { $b.TilePlace = $place }
+    # An open world, whose map never changes (Pantheon.Trail.psm1). Once told, it stays for the mission.
+    if (-not $b['World'] -and $a['kind'] -eq 'mission') { $b.World = Get-PantheonWorldPlace -Levels @($(if ($a.Contains('levels')) { $a['levels'] | ForEach-Object { [string]$_.path } })) -Name ([string]$a['name']) }
     # When the log says the player was moved, the places it wrote of the player's own, and what happened. Its times are the
     # lines' own, never when they were read; ClockOff is what they lack to the PC's clock (the log says when it began
     # only to the second).
     $seen = Get-PantheonLiveClockOff -Live $Live; $off = $(if ($null -ne $seen) { [long]$seen } else { 0L }); $b.ClockOff = $seen
     if ($a['jumps']) { $b.Jumps = @($a['jumps'] | ForEach-Object { [long]$_.at + $off }) }
     if ($a['ownPositions']) { $b.Places = @($a['ownPositions'] | ForEach-Object { @{ at = [long]$_.at + $off; pos = $_.pos } }) }
+    if ($a['nearPositions']) { $b.Near = @($a['nearPositions'] | ForEach-Object { @{ at = [long]$_.at + $off; pos = $_.pos } }) }   # (things the player was at, or a squad mate)
+    if ($b['World'] -and $a['wokePositions']) { $b.Woke = @($a['wokePositions'] | ForEach-Object { @{ at = [long]$_.at + $off; pos = $_.pos } }) }   # (about where the squad was)
     if ($a['mapEvents']) { $b.Events = @($a['mapEvents']) }
+    # What says which tile is the start, a vault, the extraction (Get-PantheonTileTagEvents). The most players it had: someone who left may have done a step.
+    $most = [math]::Max([int]$a['squad'], $(if ($b['Tags']) { [int]$b.Tags.squad } else { 0 }))
+    $b.Tags = @{ type = [string]$a['missionType']; squad = $most; client = [bool]$a['client']; spawnedAt = $a['spawnedAt']; extractAt = $a['extractAt'] }
     # The guarded things' health as it changed, for the playback (read and kept by Pantheon.Live.psm1).
     $guard = @(Get-PantheonLiveTargetHealth -Activity $a); if ($guard.Count) { $b.Health = $guard }
     if ($a['tileNames']) { $b.TileNames = @($a['tileNames'].Keys) }   # (written as the player leaves the level)
@@ -3649,7 +4090,9 @@ function Save-PantheonTrailNow {
     if (-not $trip -or -not $b['MissionAt'] -or ($looks -le [int]$b['SavedLooks'] -and (-not $wide -or $b['WideDone'] -eq [string]$b['Mission']))) { return }
     $dev = $false; try { $dev = [bool](Test-PantheonDevBuild -Settings $State.Settings) } catch { Write-Verbose "Taken for no development build: $_" }
     # (2026-12-23) Counted as saved only when it was: a failed save is tried again at the next pause.
-    try { [void](Save-PantheonTrailRecord -Settings $State.Settings -Trip $trip -Name ([string]$b['MissionName']) -StartedAt ([long]$b['MissionAt']) -Wide $wide -TileSet ([string]$b['TileSet']) -Place ([string]$b['TilePlace']) -Jumps @($b['Jumps']) -Places @($b['Places']) -Events @($b['Events']) -Health @($b['Health']) -ClockOff $b['ClockOff'] -Other $b['Other'] -KeepLooks:$dev); $b.SavedLooks = $looks; if ($wide) { $b.WideDone = [string]$b['Mission'] } }
+    try {
+        $marks = $(if ($wide -and $b['Tags']) { @(Get-PantheonTileTagEvents -Mission $b.Tags -Events @($b['Events']) -ClockOff $b['ClockOff']) } else { @() })
+        [void](Save-PantheonTrailRecord -Settings $State.Settings -Trip $trip -Name ([string]$b['MissionName']) -StartedAt ([long]$b['MissionAt']) -Wide $wide -TileSet ([string]$b['TileSet']) -Place ([string]$b['TilePlace']) -Jumps @($b['Jumps']) -Places @($b['Places']) -Near @($b['Near']) -Events @($b['Events']) -Health @($b['Health']) -ClockOff $b['ClockOff'] -Other $b['Other'] -TagMission $(if ($b['Tags']) { $b.Tags.type } else { '' }) -TagEvents $marks -KeepLooks:$dev -World ([string]$b['World']) -Woke @($b['Woke'])); $b.SavedLooks = $looks; if ($wide) { $b.WideDone = [string]$b['Mission'] } }
     catch { Write-PantheonStepError -State $State -Step 'Movement trail: the mission''s picture was not saved' -Err $_ }
 }
 
@@ -3684,16 +4127,26 @@ function Update-PantheonKillRate {
     $win = (Get-PantheonOverlayWindow)
     if ($win -eq [IntPtr]::Zero) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     $State.Overlay.Box.Kills = @{ text = [string]$kr.text; exact = [bool]$kr.exact }
     $State.Overlay.Box.KillsAt = [DateTime]::UtcNow
 }
 
+function Get-PantheonOverlayAccount {
+    # (2026-12-27, a review) The account whose boosters, Hex Overrides and calendar prizes the overlay shows: the one that
+    # is logged in to the game, else the one chosen in Pantheon (Get-PantheonPlayAccountKey). Nothing when there is none.
+    # Before, it was the account read last, so with two accounts on one PC the other one's could stand over the game.
+    param($State)
+    $key = Get-PantheonPlayAccountKey -Settings $State.Settings
+    if ($key -notmatch '^[0-9a-f]{64}$') { return }
+    Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.key -ceq $key } | Select-Object -First 1
+}
+
 function Update-PantheonBoosterColumn {
     # (2026-12-15, asked) In a mission, the running boosters in a column of circles at the right edge, each
     # with its time left under it (Pantheon.Overlay.psm1 draws them, Box.Boosts; Get-PantheonLiveBoosterColumn says
-    # which). The booster log is read again every 30 s, for the account last imported. They go when the helper stops
+    # which). The booster log is read again every 30 s, for the account playing (Get-PantheonOverlayAccount). They go when the helper stops
     # refreshing them (the mission over, the Esc menu, Warframe not in front).
     param($State)
     if (-not $State.Live -or [long]$State.Live.offset -lt [long]$State.Live.fileLength) { return }
@@ -3705,7 +4158,7 @@ function Update-PantheonBoosterColumn {
     if (-not $State.BoostLog -or ($nowMs - [long]$State.BoostLog.at) -gt 30000) {
         $spans = @()
         try {
-            $acc = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.key -match '^[0-9a-f]{64}$' } | Sort-Object { [string]$_.importedAt } | Select-Object -Last 1)
+            $acc = @(Get-PantheonOverlayAccount -State $State)
             if ($acc.Count) { $spans = @((Get-PantheonBoosterLog -Settings $State.Settings -Key ([string]$acc[0].key)).spans) }
         } catch { $spans = @() }
         $State.BoostLog = @{ at = $nowMs; spans = $spans }
@@ -3717,7 +4170,7 @@ function Update-PantheonBoosterColumn {
     $win = (Get-PantheonOverlayWindow)
     if ($win -eq [IntPtr]::Zero) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     # (2026-12-26, wasted work) What is drawn is made once for the circles kept, not anew twice a second.
     $kept = $State.BoostLog['kept']
@@ -3742,7 +4195,7 @@ function Update-PantheonHexOverrides {
     if (-not $State.HexTaken -or ($nowMs - [long]$State.HexTaken.at) -gt 30000) {
         $taken = $null; $calendar = $null
         try {
-            $acc = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.key -match '^[0-9a-f]{64}$' } | Sort-Object { [string]$_.importedAt } | Select-Object -Last 1)
+            $acc = @(Get-PantheonOverlayAccount -State $State)
             if ($acc.Count) { $taken = Get-PantheonCalendarTaken -Settings $State.Settings -Key ([string]$acc[0].key) }
             $view = Get-PantheonWorldViewKept -State $State
             if ($view -and $view.Contains('calendar')) { $calendar = $view.calendar }
@@ -3755,7 +4208,7 @@ function Update-PantheonHexOverrides {
     $win = (Get-PantheonOverlayWindow)
     if ($win -eq [IntPtr]::Zero) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     $pics = Join-Path (Join-Path $State.Settings.AppRoot 'img') 'calendar'
     $State.Overlay.Box.Hex = @{ note = [string]$hex.note; rows = @($hex.rows | ForEach-Object { @{ text = $(if ([int]$_.count -gt 1) { "$($_.name) x$($_.count)" } else { [string]$_.name }); kind = [string]$_.kind; icon = $(if ($_.member) { Join-Path $pics ('hex-' + ([string]$_.member).ToLowerInvariant() + '.png') } else { '' }) } }) }
@@ -3798,7 +4251,7 @@ function Update-PantheonCalendarOwned {
         $lk.readAt = $nowMs
         $view = Get-PantheonWorldViewKept -State $State
         $cal = $(if ($view -and $view.Contains('calendar')) { $view.calendar } else { $null })
-        $acc = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.key -match '^[0-9a-f]{64}$' } | Sort-Object { [string]$_.importedAt } | Select-Object -Last 1)
+        $acc = @(Get-PantheonOverlayAccount -State $State)
         $file = $(if ($acc.Count) { Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $State.Settings) ([string]$acc[0].key)) 'inventory.json' } else { '' })
         $stamp = $(if ($file -and [IO.File]::Exists($file)) { "$file|$([IO.File]::GetLastWriteTimeUtc($file).Ticks)|$(if ($cal) { "$($cal.season)$($cal.year)" })" } else { '' })
         $lk.calendar = $cal
@@ -3838,7 +4291,7 @@ function Update-PantheonCalendarOwned {
     if ($r.Found) { $lk.seenAt = $nowMs; $lk.miss = 0; if ($off -eq 0 -and $mid -gt $area.Height * 4 / 3.0 + 2) { $lk.x = $r.X } } else { $lk.miss = [int]$lk.miss + 1; $lk.x = -1.0 }
     if (-not $labels) { & $gone; return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = $area
     $State.Overlay.Box.Prizes = $labels
     $State.Overlay.Box.PrizesAt = [DateTime]::UtcNow
@@ -3876,14 +4329,15 @@ function Update-PantheonSiphonRings {
     $win = (Get-PantheonOverlayWindow)
     if ($win -eq [IntPtr]::Zero) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($rings.Count) { $State.Overlay.Box.Siphons = $rings; $State.Overlay.Box.SiphonsAt = [DateTime]::UtcNow }
     if ($lsl) {
+        $hud = [Pantheon.HudPlace]::Of($State.Overlay.Box.Area.Width, $State.Overlay.Box.Area.Height)   # beside the percentage as this window shows it
         # (2026-12-15, the owner: "more resilient to freezing") clocks: the overlay counts the time down itself to when it
         # runs out, so it keeps going while the helper is busy (a bounty's seconds rounded up, as its text here is).
         $lsLabel = $(if ($lsl['label']) { $lsl['label'] + ': ' } else { 'Time Left: ' })
-        $State.Overlay.Box.LifeLeft = @{ text = ($lsLabel + '{0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$lsl.x; y = [int]$lsl.y
+        $State.Overlay.Box.LifeLeft = @{ text = ($lsLabel + '{0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$hud.X($lsl.x); y = [int]$lsl.y
             clocks = $(if ($lsl['until']) { @(@{ field = 'text'; text = $lsLabel + '{t}'; to = [long]$lsl['until']; up = [bool]$lsl['up'] }) } else { $null }) }
         $State.Overlay.Box.LifeLeftAt = [DateTime]::UtcNow
     }
@@ -3903,7 +4357,7 @@ function Update-PantheonOverlay {
     $toasts = @(Get-PantheonOverlayToasts -Live $State.Live -Seen $State.OverlaySeen -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
     if (-not $toasts.Count) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { if ($State.Overlay.Box.Error) { Write-PantheonStepError -State $State -Step 'Overlay stopped' -Err $State.Overlay.Box.Error }; $State.Overlay = $null }
-    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
+    if (-not $State.Overlay) { try { $State.Overlay = Open-PantheonOverlay } catch { Write-PantheonStepError -State $State -Step 'No overlay' -Err $_; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     foreach ($t in $toasts) { [void]$State.Overlay.Box.Queue.Add($t) }
 }
@@ -3912,12 +4366,17 @@ function Update-PantheonOverlay {
 # no alerts over the game, and no boss bar, panel or reactant was read, in 0.1.36 to 0.1.38).
 $script:LiveVisionFailed = $false; $script:SquadGlyphsFailed = $false; $script:PanelGlyphsFailed = $false; $script:PortauGlyphsFailed = $false
 $script:PortauRankNames = @('A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K')   # slots 0-12
+$script:DialogueFailed = $false   # (2026-12-27) the dialogue lines' code would not compile
+$script:GameSoundReady = $false
+$script:GameSoundFailed = $false   # (2026-12-27) Warframe's own sound can't be had on this PC
 $script:TrailFailed = $false   # (plan 55) the movement trail's map matcher would not compile
 
 function Read-PantheonLiveSquad {
     # (s59) Each teammate's reactant count in the squad panel (top right), top to bottom, as @{ y; text } (text '' or
     # with ? when not read). $null when the taught digits cannot be loaded.
-    param([System.Drawing.Bitmap]$Bitmap)
+    # Hud: how the window's shape places it (Pantheon.HudPlace); none: a 21:9 picture's places.
+    param([System.Drawing.Bitmap]$Bitmap, $Hud = $null)
+    if (-not $Hud) { $Hud = [Pantheon.HudPlace]::Measured }
     if ([Pantheon.Vision]::SquadGlyphCount -eq 0) {
         if ($script:SquadGlyphsFailed) { return $null }
         try {
@@ -3925,7 +4384,7 @@ function Read-PantheonLiveSquad {
             [Pantheon.Vision]::SetSquadGlyphs([string[]]@($j.glyphs.label), [string[]]@($j.glyphs.bits), [double[]]@($j.glyphs.aspect))
         } catch { $script:SquadGlyphsFailed = $true; return $null }
     }
-    return @([Pantheon.Vision]::SquadRows($Bitmap) | ForEach-Object { @{ y = $_.Y; text = $_.Text } })
+    return @([Pantheon.Vision]::SquadRows($Bitmap, $Hud) | ForEach-Object { @{ y = $_.Y; text = $_.Text } })
 }
 
 function Read-PantheonLivePanel {
@@ -3933,7 +4392,9 @@ function Read-PantheonLivePanel {
     # $null when the taught characters cannot be loaded.
     # -Tall: down to 520 rows, for the Kuva siphons' blocks under life support (two reach about 380).
     # -Faint: a fourth read for a timer the others did not find (Disruption's).
-    param([System.Drawing.Bitmap]$Bitmap, [switch]$Tall, [switch]$Faint)
+    # -Hud: how the window's shape places the panel (Pantheon.HudPlace); none: as on 21:9. The places given are always 21:9's.
+    param([System.Drawing.Bitmap]$Bitmap, [switch]$Tall, [switch]$Faint, $Hud = $null)
+    if (-not $Hud) { $Hud = [Pantheon.HudPlace]::Measured }
     if ([Pantheon.Vision]::PanelGlyphCount -eq 0) {
         if ($script:PanelGlyphsFailed) { return $null }
         try {
@@ -3944,42 +4405,185 @@ function Read-PantheonLivePanel {
         } catch { $script:PanelGlyphsFailed = $true; return $null }
     }
     $s = $Bitmap.Height / 1080.0
-    $area = New-Object System.Drawing.Rectangle ([int](30 * $s)), ([int](60 * $s)), ([int](430 * $s)), ([int]($(if ($Tall) { 460 } else { 260 }) * $s))
+    $area = New-Object System.Drawing.Rectangle ([int]($Hud.X(30) * $s)), ([int](60 * $s)), ([int](430 * $s)), ([int]($(if ($Tall) { 460 } else { 260 }) * $s))
     # (2026-12-26, freezes) The three reads and what is taken from each are Pantheon.Vision's (ReadPanel). The reads were put together
     # here, each token held against each other one: a busy scene gives hundreds, and the look then took 1 to 3 s, with
     # everything the helper does waiting (53 times in one evening).
-    return @(foreach ($m in [Pantheon.Vision]::ReadPanel($Bitmap, $area, $s, [bool]$Faint)) { @{ kind = $m.Kind; value = $(if ($m.Kind -eq 'bar') { $m.Share } else { $m.Value }); of = $(if ($m.Kind -eq 'bar') { $null } else { $m.Of }); x = $m.X; y = $m.Y; after = $m.After; lead = $(if ($m.Kind -eq 'bar') { $null } else { $m.Lead }); hue = $m.Hue } })
+    return @(foreach ($m in [Pantheon.Vision]::ReadPanel($Bitmap, $area, $s, [bool]$Faint, $Hud)) { @{ kind = $m.Kind; value = $(if ($m.Kind -eq 'bar') { $m.Share } else { $m.Value }); of = $(if ($m.Kind -eq 'bar') { $null } else { $m.Of }); x = $m.X; y = $m.Y; after = $m.After; lead = $(if ($m.Kind -eq 'bar') { $null } else { $m.Lead }); hue = $m.Hue } })
+}
+
+function Read-PantheonLivePanelLook {
+    # (2026-12-26) One look at the objective panel: what the panel's reader has, then each number read again at its own place by
+    # NumberAt (PantheonVision.cs), the surer one taken. Used by the live look and by tools\Measure-PantheonPanel.ps1. $null when
+    # nothing was read or the taught characters cannot be loaded.
+    # Hud: as for Read-PantheonLivePanel.
+    param([System.Drawing.Bitmap]$Bitmap, $Activity, [switch]$Siphons, $Hud = $null)
+    if (-not $Hud) { $Hud = [Pantheon.HudPlace]::Measured }
+    $mode = [string]$Activity.objective.mode
+    # (2026-12-27: with nothing at all from the panel's reader, a faded panel, the second reader was never asked.)
+    $tokens = @(Read-PantheonLivePanel -Bitmap $Bitmap -Tall:($Siphons -or $mode -eq 'excavation') -Faint:($mode -eq 'disruption') -Hud $Hud)
+    if ([Pantheon.Vision]::PanelGlyphCount -eq 0) { return $null }
+    if ($mode -eq 'survival') {
+        # (2026-12-26) Life support by a reader of its own; where it stands on the way out only when it isn't at its usual place.
+        # (2026-12-27: with the small map open it came up to 15 s late, as only the panel's reader saw it there) The panel stands
+        # under the small map while that is shown. Looked for first where it was last, and at the other place when it isn't there.
+        $under = [Pantheon.NumberAt]::UnderMap
+        foreach ($down in $(if ($Activity.objective['panelDown']) { $under, 0 } else { 0, $under })) {
+            $ls = [Pantheon.NumberAt]::Read($Bitmap, $Bitmap.Height, $(if ($down) { [Pantheon.NumberAt]::LifeSupportMap } else { [Pantheon.NumberAt]::LifeSupport }), $Hud)
+            $low = $(if ($ls.Score -lt 0.6 -or $ls.Sign -lt 0.45) { [Pantheon.NumberAt]::Read($Bitmap, $Bitmap.Height, $(if ($down) { [Pantheon.NumberAt]::LifeSupportMapLow } else { [Pantheon.NumberAt]::LifeSupportLow }), $Hud) } else { $null })
+            $tokens = @(Merge-PantheonLiveLifeSupport -Tokens $tokens -Seen $ls -Low $low -Down $down)
+            if (@($tokens | Where-Object { $_.kind -eq 'percent' -and $_.x -ge 104 -and $_.x -le 126 -and $_.y -ge 136 + $down -and $_.y -le 196 + $down }).Count) { $Activity.objective['panelDown'] = $down; break }
+        }
+    }
+    if ($mode -in 'armageddon', 'mirrordefense', 'interception', 'alchemy', 'netracell', 'disruption', 'excavation', 'defense', 'extermination', 'mobiledefense', 'sabotage') {
+        # (2026-12-26) The other modes' numbers at their own places, by the same reader.
+        $reads = @()
+        foreach ($stage in 1, 2) {
+            $reads += @(foreach ($w in @(Get-PantheonLiveNumberWants -Activity $Activity -Tokens $tokens -Stage $stage -Reads $reads)) {
+                @{ want = $w; read = [Pantheon.NumberAt]::Read($Bitmap, $Bitmap.Height, (New-Object Pantheon.NumberField $w.left, $w.top, $w.slack, $w.rows, ([string[]]$w.forms), ([int[]]$w.heights) -Property @{ Hue = [string]$w.hue }), $Hud) }
+            })
+        }
+        $tokens = @(Merge-PantheonLiveNumbers -Tokens $tokens -Reads $reads)
+    }
+    return $tokens
+}
+
+# (2026-12-28) The code a mission needs, compiled ahead beside the loop once Warframe runs. It was compiled in the loop at its
+# first use, so the first mission after a start stood still for seconds (once 7.8 s, noted under the boss and Black Rain rings).
+# In this order; each part's files are compiled together. The functions Import-PantheonLiveVision, -Trail and -VendorScreen use
+# the same list, and wait for a part that is under way: two threads compiling it would make two of each class.
+$script:PlayCode = [ordered]@{
+    vision = @(@{ files = @('PantheonVision.cs') })
+    trail  = @(@{ files = @('PantheonTrail.cs') },
+        # (2026-12-25) The whole map after a mission and the tile library, with a person's corrections of the tiles (PantheonTileFix.cs,
+        # PantheonTileReview.cs) and what happens in them (PantheonTileTags.cs, PantheonTileTagFill.cs), on their own: without them the trail is still read.
+        @{ files = @('PantheonTrailWide.cs', 'PantheonTileLib.cs', 'PantheonTileCommon.cs', 'PantheonTileFix.cs', 'PantheonTileReview.cs', 'PantheonTileTags.cs', 'PantheonTileTagFill.cs'); use = @('Pantheon.TileFixes', 'Pantheon.TileTags'); without = "the whole map's part" },
+        # The corner minimap, on its own too: without it only the big map is read.
+        @{ files = @('PantheonTrailMini.cs'); without = "the minimap's part" })
+    vendor = @(@{ files = @('PantheonVendor.cs') })
+    sound  = @(@{ files = @('PantheonSound.cs'); refs = @('System.Core') })
+    # The dialogue lines' ear, matcher and book (development builds only).
+    dialogue = @(@{ files = @('PantheonVoice.cs', 'PantheonVoiceListen.cs', 'PantheonPressCue.cs', 'PantheonPickupCue.cs', 'PantheonDialogue.cs'); refs = @('System.Core') })
+    # What a mission starts on a thread of its own, started ahead too: the loop waited for each to come up. Neither shows
+    # or looks at anything before the loop has taken it (Receive-PantheonMadeAhead).
+    overlay = @(@{ files = @(); start = 'overlay' })
+    trailReader = @(@{ files = @(); start = 'trailReader' })
+}
+$script:MadeAhead = $null   # what was started ahead and not taken yet: overlay, trailReader
+$script:CodeAhead = $null   # @{ Box; Shell; Handle } while the code is compiled ahead
+$script:CodeAheadAsked = $false   # once in a run of Pantheon
+$script:CodeAheadWaitMs = 30000
+$script:AddPlayCode = {
+    # Compiles parts of $script:PlayCode. Gives what is left out as text. Throws when a part's first files don't compile; with
+    # -Box (ahead, on a thread of its own) that is noted in it instead: the part is compiled again where it is needed, and why it fails is told there.
+    param([string]$Root, $Parts, $Box = $null)
+    if ($Box) { [System.Threading.Thread]::CurrentThread.Priority = 'BelowNormal' }
+    Add-Type -AssemblyName System.Drawing
+    foreach ($k in @($Parts.Keys)) {
+        try {
+            foreach ($p in @($Parts[$k])) {
+                try {
+                    if ($p['start'] -eq 'overlay') { Import-Module (Join-Path $Root 'Pantheon.Overlay.psm1') -DisableNameChecking; $Box.made.overlay = Start-PantheonOverlay; continue }
+                    if ($p['start'] -eq 'trailReader') { Import-Module (Join-Path $Root 'Pantheon.Trail.psm1') -DisableNameChecking; $Box.made.trailReader = Start-PantheonTrailReader -CornerKeep $Box['cornerKeep']; continue }
+                    Add-Type -LiteralPath @($p.files | ForEach-Object { Join-Path $Root $_ }) -ReferencedAssemblies @($(if ($p.ContainsKey('refs')) { $p.refs } else { 'System.Drawing', 'System.Core' }))
+                    foreach ($t in @($p['use'])) { if ($t) { ($t -as [type])::Use() } }
+                } catch { if (-not $p['without']) { throw }; $w = "$($p['without']) did not load: $($_.Exception.Message)"; if ($Box) { [void]$Box.said.Add($w) } else { $w } }
+            }
+        } catch { if (-not $Box) { throw }; [void]$Box.said.Add($_.Exception.Message) } finally { if ($Box) { $Box.done[$k] = $true } }
+    }
+}
+
+function Start-PantheonCodeAhead {
+    # Starts the compiling of what the player's settings use, on a thread of its own; once in a run. Returns whether it started.
+    param($State)
+    if ($script:CodeAheadAsked -or -not $State.Live -or ($env:PANTHEON_TEST -and $env:PANTHEON_CODE_AHEAD -ne '1') -or -not (Test-PantheonEeGameOn)) { return $false }
+    $script:CodeAheadAsked = $true
+    $u = Get-PantheonUserSettings -Shared -Settings $State.Settings; $over = $u.liveOverlay -ne 'off' -and $env:PANTHEON_OVERLAY -ne 'off'; $screen = $u.liveScreen -ne 'off' -and -not $env:PANTHEON_NO_SCREEN
+    $parts = [ordered]@{}
+    if (($over -or $screen) -and -not ('Pantheon.Vision' -as [type])) { $parts.vision = $script:PlayCode.vision }
+    if ($over) { $parts.overlay = $script:PlayCode.overlay }
+    if ($over -and $screen -and $u.liveTrail -eq 'on' -and -not ('Pantheon.TrailMatcher' -as [type])) { $parts.trail = $script:PlayCode.trail }
+    if ($over -and $screen -and $u.liveTrail -eq 'on') { $parts.trailReader = $script:PlayCode.trailReader }
+    if ($screen -and $u.liveVendorPrices -eq 'on' -and -not ('Pantheon.VendorScreen' -as [type])) { $parts.vendor = $script:PlayCode.vendor }
+    if ($u.liveDialogue -eq 'on' -and $env:PANTHEON_DIALOGUE -ne 'off' -and (Test-PantheonOwnerBuild -Settings $State.Settings)) {
+        if (-not ('Pantheon.DialogueBook' -as [type])) { $parts.dialogue = $script:PlayCode.dialogue }
+        if ($u.liveDialogueSound -eq 'on' -and -not ('Pantheon.GameSound' -as [type])) { $parts.sound = $script:PlayCode.sound }
+    }
+    if (-not $parts.Count) { return $false }
+    $script:MadeAhead = [hashtable]::Synchronized(@{})
+    $box = [hashtable]::Synchronized(@{ done = @{}; said = (New-Object System.Collections.ArrayList); made = $script:MadeAhead; cornerKeep = $(if ($State.PSObject.Properties['LogWatch'] -and $State.LogWatch) { $State.LogWatch['cornerKeep'] }) })
+    foreach ($k in $parts.Keys) { $box.done[$k] = $false }
+    $shell = [powershell]::Create()
+    [void]$shell.AddScript($script:AddPlayCode.ToString()).AddArgument($PSScriptRoot).AddArgument($parts).AddArgument($box)
+    $script:CodeAhead = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+    return $true
+}
+
+function Wait-PantheonCodeAhead {
+    # Whether a part may be used or compiled here: at once unless it is being compiled ahead; then after that has ended. False
+    # when that takes longer than $script:CodeAheadWaitMs: not there yet, ask again.
+    # -NoWait: false at once, for what the next look may as well ask for.
+    param([string]$Part, [switch]$NoWait)
+    $j = $script:CodeAhead
+    if (-not $j) { return $true }
+    $until = [DateTime]::UtcNow.AddMilliseconds($(if ($NoWait) { 0 } else { $script:CodeAheadWaitMs }))
+    while (-not $j.Handle.IsCompleted -and $j.Box.done.ContainsKey($Part) -and -not $j.Box.done[$Part]) { if ([DateTime]::UtcNow -ge $until) { return $false }; Start-Sleep -Milliseconds 20 }
+    if ($j.Handle.IsCompleted) {
+        $script:CodeAhead = $null; foreach ($w in @($j.Box.said)) { if ($w) { Write-Host "Made ready for a mission: $w" } }
+        try { $j.Shell.Dispose() } catch { Write-Verbose 'its thread had ended already' }
+    }
+    return $true
+}
+
+function Receive-PantheonMadeAhead {
+    # What was started ahead, once: from then on it is the caller's. $null when there is none, or it has ended since.
+    param([string]$Part)
+    if (-not (Wait-PantheonCodeAhead -Part $Part)) { throw 'it is still being started' }
+    if (-not $script:MadeAhead -or -not $script:MadeAhead[$Part]) { return $null }
+    $made = $script:MadeAhead[$Part]; $script:MadeAhead.Remove($Part)
+    if ($made.Box.Ended) { return $null }
+    return $made
+}
+
+function Open-PantheonOverlay {
+    # The overlay for the loop: the one started ahead, else a new one.
+    $made = Receive-PantheonMadeAhead -Part 'overlay'
+    if ($made) { return $made }
+    return (Start-PantheonOverlay)
 }
 
 function Import-PantheonLiveVision {
-    # The screen reader (PantheonVision.cs), compiled the first time a boss fight needs it. False when it cannot be.
+    # The screen reader (PantheonVision.cs), compiled ahead or the first time it is needed. False when it cannot be.
     if ('Pantheon.Vision' -as [type]) { return $true }
-    if ($script:LiveVisionFailed) { return $false }
+    if ($script:LiveVisionFailed -or -not (Wait-PantheonCodeAhead -Part 'vision')) { return $false }
+    if ('Pantheon.Vision' -as [type]) { return $true }
+    try { [void](& $script:AddPlayCode $PSScriptRoot @{ vision = $script:PlayCode.vision }); return $true }
+    catch { $script:LiveVisionFailed = $true; Write-Host "Live companion: the screen reader did not load: $($_.Exception.Message)"; return $false }
+}
+
+function Import-PantheonGameSound {
+    # (2026-12-27) Warframe's own sound (PantheonSound.cs), compiled the first time something listens. False when it cannot be, or
+    # when this Windows can't give one program's sound: then nothing is listened to, never the whole PC instead.
+    if ($script:GameSoundFailed) { return $false }
+    if ($script:GameSoundReady) { return $true }
+    if (-not (Wait-PantheonCodeAhead -Part 'sound' -NoWait)) { return $false }
     try {
-        Add-Type -AssemblyName System.Drawing
-        $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonVision.cs'))
-        Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies System.Drawing, System.Core
+        if (-not ('Pantheon.GameSound' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonSound.cs'))) -Language CSharp -ReferencedAssemblies System.Core }
+        $build = 0; [void][int]::TryParse([string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).CurrentBuild, [ref]$build)
+        if ($build -and $build -lt [Pantheon.GameSound]::NeedsBuild) { throw "Windows build $build can't give the sound of one program ($([Pantheon.GameSound]::NeedsBuild) or newer can)" }
+        $script:GameSoundReady = $true
         return $true
-    } catch { $script:LiveVisionFailed = $true; Write-Host "Live companion: the screen reader did not load: $($_.Exception.Message)"; return $false }
+    } catch { $script:GameSoundFailed = $true; Write-Host "Live companion: Warframe's sound is not listened to: $($_.Exception.Message)"; return $false }
 }
 
 function Import-PantheonTrail {
-    # (plan 55) The movement trail's map matcher (PantheonTrail.cs), compiled the first time a trail needs it. False
-    # when it cannot be.
+    # (plan 55) The movement trail's map matcher, the whole map and the tiles ($script:PlayCode.trail), compiled ahead or the
+    # first time a trail needs them. False when it cannot be.
+    if (-not (Wait-PantheonCodeAhead -Part 'trail')) { return $false }   # (first: its parts come one after the other)
     if ('Pantheon.TrailMatcher' -as [type]) { return $true }
     if ($script:TrailFailed) { return $false }
-    try {
-        Add-Type -AssemblyName System.Drawing
-        $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonTrail.cs'))
-        Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies System.Drawing, System.Core
-        # (2026-12-25) The whole map after a mission and the tile library (PantheonTrailWide.cs, PantheonTileLib.cs), on their own: without it the reader works as before.
-        try { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'PantheonTrailWide.cs'), (Join-Path $PSScriptRoot 'PantheonTileLib.cs') -ReferencedAssemblies System.Drawing, System.Core }
-        catch { Write-Host "Movement trail: the whole map's part did not load: $($_.Exception.Message)" }
-        # The corner minimap (PantheonTrailMini.cs), on its own too: without it only the big map is read.
-        try { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'PantheonTrailMini.cs') -ReferencedAssemblies System.Drawing, System.Core }
-        catch { Write-Host "Movement trail: the minimap's part did not load: $($_.Exception.Message)" }
-        return $true
-    } catch { $script:TrailFailed = $true; Write-Host "Movement trail: the map matcher did not load: $($_.Exception.Message)"; return $false }
+    try { foreach ($w in @(& $script:AddPlayCode $PSScriptRoot @{ trail = $script:PlayCode.trail })) { if ($w) { Write-Host "Movement trail: $w" } }; return $true }
+    catch { $script:TrailFailed = $true; Write-Host "Movement trail: the map matcher did not load: $($_.Exception.Message)"; return $false }
 }
 
 function Get-PantheonEeLogReadEvery {
@@ -4269,9 +4873,18 @@ function Reset-PantheonEeRetry {
     $Track.fails = 0; $Track.at = [long]0; $Track.stamp = ''; $Track.stopped = $false
 }
 
+function Test-PantheonProgramRuns {
+    # Whether a program of this name (without .exe) runs: from Windows' list of names (Pantheon.LoopLook.Runs), or .NET's where
+    # that does not compile.
+    param([string]$Name)
+    if (Import-PantheonLoopCode) { return [Pantheon.LoopLook]::Runs($Name) }
+    $found = @([System.Diagnostics.Process]::GetProcessesByName($Name)); foreach ($p in $found) { $p.Dispose() }
+    return [bool]$found.Count
+}
+
 function Test-PantheonEeGameOn {
     if ($env:PANTHEON_TEST_GAME_RUNNING) { return ($env:PANTHEON_TEST_GAME_RUNNING -eq '1') }
-    return [bool]@([System.Diagnostics.Process]::GetProcessesByName('Warframe.x64')).Count
+    return (Test-PantheonProgramRuns -Name 'Warframe.x64')
 }
 
 function Step-PantheonEeRetry {
@@ -4430,45 +5043,46 @@ function Start-PantheonOverframeJob {
     return $true
 }
 
-$script:InUseIdleMs = 300000   # no key or mouse for this long: nobody is using Pantheon (Test-PantheonInUse)
+$script:InUseIdleMs = 300000   # no key or mouse for this long: nobody is using Pantheon (Get-PantheonUpdateMoment, in a browser)
 
-function Test-PantheonUpdateMoment {
-    # (2026-12-26, the owner asked why Warframe had to be closed for updates) Whether Pantheon may update itself and start
-    # again now. With Warframe closed: yes, unless Pantheon is being used (Test-PantheonInUse) or an import runs
-    # (2026-12-27, a real update: it closed the window the owner was working in). While it runs: only between missions, on the ship or in a hub, where a restart
-    # loses nothing: 45 s after arriving, 2 minutes after a mission's end (its map and card are finished by then), and
-    # not during a game of Portau or a trade, in the Simulacrum, while an import runs, or while Pantheon's own window or
-    # site browser is being used. Where the log does not say (live reading off, not caught up): no, it waits for the game
-    # to close. -GameRuns and -IdleMs (the tests) stand for the process check and Windows' last key or mouse move.
+function Get-PantheonUpdateMoment {
+    # Whether a downloaded update may go in now, which starts Pantheon again: 'now', 'ask' (a good moment, but Pantheon is
+    # being used: its page asks the player first) or 'wait'. (2026-12-27, the owner: at a hub, "if pantheon is not the front
+    # window it will update. If pantheon is the front window a pop-up will ask"; the same with Warframe closed.)
+    # 'wait': while an account import runs. While Warframe runs also: everywhere but on the ship or in a hub, for 45 s after
+    # arriving there and 2 minutes after a mission's end (its map and card are finished by then), during a game of Portau or
+    # a trade, in the Simulacrum, and where the log does not say (live reading off, not caught up).
+    # 'ask': Pantheon's window is the one in front, however long nobody touched the PC; or its site browser is open, whose
+    # pages would be closed. In a browser it can't be told whether the page is in front: with Warframe closed, a key or
+    # mouse used in the last 5 minutes stands for that.
+    # -GameRuns and -IdleMs (the tests) stand for the process check and Windows' last key or mouse move.
     param($State, $GameRuns = $null, [long]$NowMs = 0, $IdleMs = $null)
+    if ($State.PSObject.Properties['AccountJob'] -and $State.AccountJob -and -not $State.AccountJob.Handle.IsCompleted) { return 'wait' }
     if ($null -eq $GameRuns) { $GameRuns = Test-PantheonEeGameOn }
-    if ($State.PSObject.Properties['AccountJob'] -and $State.AccountJob -and -not $State.AccountJob.Handle.IsCompleted) { return $false }
-    if (-not $GameRuns) { return (-not (Test-PantheonInUse -State $State -IdleMs $IdleMs)) }
-    if ($NowMs -le 0) { $NowMs = Get-PantheonNowMs }
-    $live = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
-    if (-not $live -or -not $live.activity -or [long]$live.offset -lt [long]$live.fileLength) { return $false }
-    $a = $live.activity
-    if ([string]$a.kind -ne 'hub' -or [string]$a.state -ne 'playing' -or [string]$a.name -eq 'Simulacrum') { return $false }
-    if (($NowMs - [long]$a.startedAt) -lt 45000) { return $false }
-    if ($live.previous -and [string]$live.previous.kind -eq 'mission' -and ($NowMs - [long]$live.previous.endedAt) -lt 120000) { return $false }
-    if ($live.tradeOpen -or (Test-PantheonPortauOn -State $State)) { return $false }
-    if ($State.PSObject.Properties['SiteBrowser'] -and $State.SiteBrowser) { return $false }
-    if ($State.PSObject.Properties['Window'] -and $State.Window -and $State.Window.Box['Front']) { return $false }
-    return $true
+    if ($GameRuns) {
+        if ($NowMs -le 0) { $NowMs = Get-PantheonNowMs }
+        $live = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
+        if (-not $live -or -not $live.activity -or [long]$live.offset -lt [long]$live.fileLength) { return 'wait' }
+        $a = $live.activity
+        if ([string]$a.kind -ne 'hub' -or [string]$a.state -ne 'playing' -or [string]$a.name -eq 'Simulacrum') { return 'wait' }
+        if (($NowMs - [long]$a.startedAt) -lt 45000) { return 'wait' }
+        if ($live.previous -and [string]$live.previous.kind -eq 'mission' -and ($NowMs - [long]$live.previous.endedAt) -lt 120000) { return 'wait' }
+        if ($live.tradeOpen -or (Test-PantheonPortauOn -State $State)) { return 'wait' }
+    }
+    if ($State.PSObject.Properties['SiteBrowser'] -and $State.SiteBrowser) { return 'ask' }
+    $window = $(if ($State.PSObject.Properties['Window']) { $State.Window } else { $null })
+    if ($window) { return $(if ($window.Box['Front']) { 'ask' } else { 'now' }) }
+    if ($GameRuns) { return 'now' }
+    if ($null -eq $IdleMs) { $IdleMs = $(if ('Pantheon.HelperWindow' -as [type]) { [Pantheon.HelperWindow]::IdleMs() } else { -1 }) }
+    return $(if ([long]$IdleMs -ge 0 -and [long]$IdleMs -lt $script:InUseIdleMs) { 'ask' } else { 'now' })
 }
 
-function Test-PantheonInUse {
-    # Whether someone is using Pantheon now: its window is in front, its site browser is open, or it runs in the browser
-    # (where it can't be told whether its page is the one in front), and a key or the mouse was used in the last 5 minutes. A
-    # window left in front of an empty chair does not keep updates away for good.
-    param($State, $IdleMs = $null)
-    $window = $(if ($State.PSObject.Properties['Window']) { $State.Window } else { $null })
-    $sites = $State.PSObject.Properties['SiteBrowser'] -and $State.SiteBrowser
-    if ($window -and -not $window.Box['Front'] -and -not $sites) { return $false }
-    if ($null -eq $IdleMs) { $IdleMs = $(if ('Pantheon.HelperWindow' -as [type]) { [Pantheon.HelperWindow]::IdleMs() } else { -1 }) }
-    # (not known how long: then only a window known to be in front, or an open site browser, counts as used)
-    if ([long]$IdleMs -lt 0) { return [bool]($window -or $sites) }
-    return ([long]$IdleMs -lt $script:InUseIdleMs)
+function Get-PantheonUpdateAsk {
+    # The version the page is to ask about now (/api/status, app/js/appupdate.js), or ''.
+    param($State)
+    $ready = [string]$State.AppUpdateWatch.ready
+    if (-not $ready -or (Get-PantheonUpdateMoment -State $State) -ne 'ask') { return '' }
+    return $ready
 }
 
 function Get-PantheonQuietStart {
@@ -4502,8 +5116,33 @@ function Restart-PantheonInstalled {
     param($State, [string]$Quiet = '')
     $launcher = Join-Path (Get-PantheonInstallRoot) 'Start-Pantheon.cmd'
     if (-not (Test-Path -LiteralPath $launcher)) { return $false }
+    if (Get-PantheonNewerInstalled -RepoRoot $State.Settings.RepoRoot -Current $script:PantheonVersion) { Move-PantheonShortcutsTo -Settings $State.Settings -Launcher $launcher }
     Start-PantheonLauncherAgain -Launcher $launcher -Folder (Get-PantheonInstallRoot) -Quiet $Quiet
     $State.Running = $false
+    return $true
+}
+
+function Move-PantheonShortcutsTo {
+    # Move-PantheonShortcuts where this copy may touch shortcuts at all; a fault there never holds up the start.
+    param($Settings, [string]$Launcher)
+    if (-not (Test-PantheonFirstShortcutsAllowed)) { return }
+    try { [void](Move-PantheonShortcuts -Settings $Settings -Launcher $Launcher) } catch { Write-Host "Shortcuts: $($_.Exception.Message)" }
+}
+
+function Invoke-PantheonHandOver {
+    # (2026-12-27) A folder the player once unpacked is started again (an old shortcut, the friend link, the wake task) though
+    # its update is installed: the installed Pantheon is started in its place. (2026-12-28, the owner: after an update "only
+    # launches the update") Also with "Install updates by themselves" off, since that one was installed by a press, and from the
+    # folder of an older installed version. Returns whether it was started. Nothing of this start is lost: nothing is open yet.
+    param($Settings)
+    if ($env:PANTHEON_APPUPDATE -eq 'off' -or $Settings.DryRun) { return $false }
+    $new = Get-PantheonNewerInstalled -RepoRoot $Settings.RepoRoot -Current $script:PantheonVersion
+    if (-not $new) { return $false }
+    Move-PantheonShortcutsTo -Settings $Settings -Launcher $new.launcher
+    $quiet = $(if (@('shown', 'hidden') -contains $env:PANTHEON_QUIET_START) { [string]$env:PANTHEON_QUIET_START } else { '' })
+    try { Start-PantheonLauncherAgain -Launcher $new.launcher -Folder (Split-Path -Parent $new.launcher) -Quiet $quiet }
+    catch { Write-Host "The installed Pantheon $($new.version) could not be started: $($_.Exception.Message)"; if ($quiet) { $env:PANTHEON_QUIET_START = $quiet }; return $false }
+    Write-Host "Pantheon $($new.version) is installed; starting it instead of this older copy."
     return $true
 }
 
@@ -4544,8 +5183,8 @@ function Restart-PantheonDevFolder {
 
 function Update-PantheonDevUpdateWatch {
     # A development folder's look for updates: every 30 minutes a git fetch in a process of its own, whose end a later pass
-    # takes up. With "Install updates by themselves" on, what is new is taken in and Pantheon starts again on it, never
-    # during a mission (Test-PantheonUpdateMoment), and a commit that would not go in is not tried twice.
+    # takes up. With "Install updates by themselves" on, what is new is taken in and Pantheon starts again on it when
+    # Get-PantheonUpdateMoment says so (or the player, asked by the page), and a commit that would not go in is not tried twice.
     param($State, [long]$NowMs, $User)
     $w = $State.AppUpdateWatch; $repo = $State.Settings.RepoRoot
     if ($w.devFetch) {
@@ -4554,17 +5193,103 @@ function Update-PantheonDevUpdateWatch {
         [void](Complete-PantheonDevCheck -Settings $State.Settings -RepoRoot $repo -Run $run -NowMs $NowMs)
     }
     elseif (($NowMs - [long](Read-PantheonDevUpdateState -Settings $State.Settings).checkedAt) -ge $script:DevUpdateEveryMs) { $w.devFetch = Start-PantheonDevFetch -RepoRoot $repo; return }
-    if ($User.appAutoUpdate -ne 'on' -or -not (Test-PantheonUpdateMoment -State $State)) { return }
+    # (the last look's answer first: asking git costs a process each time)
+    if ($User.appAutoUpdate -ne 'on' -or -not [int](Read-PantheonDevUpdateState -Settings $State.Settings).behind) { $w.ready = ''; return }
+    $moment = Get-PantheonUpdateMoment -State $State
+    if ($moment -eq 'wait' -or ($moment -eq 'ask' -and $w.ready)) { return }
     $st = Get-PantheonUpdateStatus -State $State -User $User
-    if (-not $st.canInstall -or $st.failed) { return }
+    $w.ready = $(if ($st.canInstall -and -not $st.failed) { [string]$st.latest } else { '' })
+    if (-not $w.ready -or $moment -ne 'now') { return }
     $r = Install-PantheonDevUpdate -Settings $State.Settings -RepoRoot $repo -Running
     if ($r.ok) { Write-Host "Development folder updated to $($r.version); starting it."; Restart-PantheonDevFolder -State $State -Quiet (Get-PantheonQuietStart -State $State) }
 }
 
+function Test-PantheonLinkTakeover {
+    # Whether the friend link, whose script is in -Folder, becomes this copy's: when that script is gone, or belongs to an
+    # older Pantheon. A development folder takes it only when the script is gone, and only as the checkout itself: a worktree
+    # (its .git is a file) is made for a test and deleted after it, which is how the link came to name a missing folder.
+    param($Settings, [string]$Folder)
+    if ($Folder -eq $Settings.RepoRoot) { return $false }
+    $gone = -not [System.IO.File]::Exists((Join-Path (Join-Path $Folder 'helper') 'Open-PantheonLink.ps1'))
+    if (Test-PantheonDevBuild -Settings $Settings) { return ($gone -and [System.IO.Directory]::Exists((Join-Path $Settings.RepoRoot '.git'))) }
+    return ($gone -or (Test-PantheonOlderCopy -Folder $Folder -RepoRoot $Settings.RepoRoot))
+}
+
+function Update-PantheonLinkStarter {
+    # (2026-12-28) The friend link (Mitra's switch) names a script in the folder of the version that was running when it was
+    # switched on, which goes with the next update: it is made this copy's when Test-PantheonLinkTakeover says so.
+    # Returns the older folder, for the tidying, or ''. A test's helper leaves the real link alone.
+    param($Settings)
+    if ($env:PANTHEON_HOME -and -not $env:PANTHEON_LINK_KEY) { return '' }
+    # (read here: the module of the friends' features is only loaded when there is something to change)
+    $key = $(if ($env:PANTHEON_LINK_KEY) { [string]$env:PANTHEON_LINK_KEY } else { 'HKCU:\Software\Classes\pantheon' }) + '\shell\open\command'
+    if (-not (Test-Path -LiteralPath $key)) { return '' }
+    $command = [string](Get-Item -LiteralPath $key).GetValue('')
+    $m = [regex]::Match($command, '"([^"]+)\\helper\\Open-PantheonLink\.ps1"')
+    if (-not $m.Success) { return '' }
+    $folder = $m.Groups[1].Value
+    if (-not (Test-PantheonLinkTakeover -Settings $Settings -Folder $folder)) { return '' }
+    $there = [System.IO.File]::Exists($folder + '\helper\Open-PantheonLink.ps1')
+    [void](Set-PantheonLinkSwitch -Settings $Settings -On $true)
+    return $(if ($there) { $folder } else { '' })
+}
+
+function Start-PantheonAppUpdateJob {
+    # (2026-12-27) The part of an update that waits for the internet, in a background runspace at the lowest priority, so
+    # that nothing else stands still for it: -Kind 'look' (the latest release) or 'download' (its zip, checked and kept,
+    # Save-PantheonAppUpdate). (2026-12-28) Or 'tidy': the older copies taken off this PC (Complete-PantheonUpdate; reading a
+    # whole folder's files takes too long for the loop). The job writes no state: Update-PantheonAppUpdateWatch takes its answer up.
+    param($State, [string]$Kind)
+    $box = [hashtable]::Synchronized(@{ kind = $Kind; release = $null; version = ''; problem = ''; tidied = $null; shortcuts = $false; starters = @() })
+    if ($Kind -eq 'tidy') {
+        $box.shortcuts = [bool](Test-PantheonFirstShortcutsAllowed)
+        try { $box.starters = @(Update-PantheonLinkStarter -Settings $State.Settings) } catch { Write-PantheonStepError -State $State -Step 'The friend link after an update' -Err $_ }
+    }
+    $shell = [powershell]::Create()
+    $job = {
+        param($ModulePath, $Settings, $Known, $Box)
+        $thread = [System.Threading.Thread]::CurrentThread; $was = $thread.Priority; $thread.Priority = [System.Threading.ThreadPriority]::Lowest
+        try {
+            Import-Module $ModulePath -DisableNameChecking
+            if ($Box.kind -eq 'look') { $Box.release = Get-PantheonLatestRelease }
+            elseif ($Box.kind -eq 'tidy') {
+                Import-Module (Join-Path (Split-Path -Parent $ModulePath) 'Pantheon.OldCopies.psm1') -DisableNameChecking
+                $Box.tidied = Complete-PantheonUpdate -Settings $Settings -RepoRoot $Settings.RepoRoot -Shortcuts ([bool]$Box.shortcuts) -Starters @($Box.starters)
+            }
+            else { $Box.version = Save-PantheonAppUpdate -Settings $Settings -State $Known -RepoRoot $Settings.RepoRoot }
+        } catch { $Box.problem = $_.Exception.Message } finally { $thread.Priority = $was }
+    }
+    [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'Pantheon updates')).AddArgument((Join-Path $PSScriptRoot 'Pantheon.AppUpdate.psm1')).AddArgument($State.Settings).AddArgument((Read-PantheonAppUpdateState -Settings $State.Settings)).AddArgument($box)
+    $State.AppUpdateWatch.job = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+}
+
+function Complete-PantheonAppUpdateJob {
+    # An ended job's answer into appupdate.json. A download that failed is tried again after an hour, then two, up to six.
+    param($State, [long]$NowMs)
+    $w = $State.AppUpdateWatch; $box = $w.job.Box
+    try { $w.job.Shell.Dispose() } catch { Write-Host "Pantheon updates: the ended work could not be let go ($($_.Exception.Message))." }
+    $w.job = $null
+    if ($box.kind -eq 'look') { [void](Invoke-PantheonAppUpdateCheck -Settings $State.Settings -NowMs $NowMs -Found @{ release = $box.release; problem = $box.problem }); return }
+    $saved = Read-PantheonAppUpdateState -Settings $State.Settings
+    if ($box.kind -eq 'tidy') {
+        # What was still in use is tried again after 10 minutes, three times, then every hour, for as long as Pantheon runs.
+        $w.tidied = $true; $w.tidyTries++
+        $done = $box.tidied; $again = [bool](-not $done -or @($done.left).Count)
+        $w.tidyAt = $(if ($again) { $NowMs + $(if ($w.tidyTries -le 3) { 600000 } else { 3600000 }) } else { [long]::MaxValue })
+        if ($box.problem) { Write-PantheonStepError -State $State -Step 'Older versions' -Err $box.problem }
+        if ($done) { $saved.before = @($done.before); $saved.leftBehind = @($done.left); Write-PantheonAppUpdateState -Settings $State.Settings -State $saved }
+        return
+    }
+    if ($box.problem) { $w.downloadTries++; $w.downloadFailedAt = $NowMs; $saved.downloadProblem = $box.problem }
+    else { $w.downloadTries = 0; $w.downloadFailedAt = 0; $saved.downloaded = [string]$box.version; $saved.downloadProblem = $null }
+    Write-PantheonAppUpdateState -Settings $State.Settings -State $saved
+}
+
 function Update-PantheonAppUpdateWatch {
-    # (s57) Pantheon's own updates: once a minute, when the check is on and 6 hours have passed, ask GitHub for the latest
-    # release. With auto update on, in an installed copy (never a development folder), a newer release is installed and
-    # Pantheon starts again on it, never during a mission (Test-PantheonUpdateMoment). PANTHEON_APPUPDATE=off turns all of it off (tests, the stand-in).
+    # (s57) Pantheon's own updates: once a minute, when the check is on and an hour has passed, ask GitHub for the latest
+    # release. With auto update on (never in a development folder), a newer release is downloaded at once,
+    # whatever is played meanwhile, and goes in when Get-PantheonUpdateMoment says so, or when the player says yes to the
+    # page. A copy the player unpacked gets it as the installed copy, which is started in its place. Looked at every 15 s while one is on its way or waits. PANTHEON_APPUPDATE=off turns all of it off (tests, the stand-in).
     param($State)
     if ($env:PANTHEON_APPUPDATE -eq 'off') { return }
     $now = Get-PantheonNowMs
@@ -4572,20 +5297,46 @@ function Update-PantheonAppUpdateWatch {
     if (($now - $w.checkedAt) -lt 60000) { return }
     $w.checkedAt = $now
     # Once a start, after a minute (the version before has ended by then): what earlier updates left is deleted.
-    if (-not $w.tidied -and ($now - [long]$State.StartedAt) -ge 60000) { $w.tidied = $true; Limit-PantheonIdleBrowsers -DataRoot $State.Settings.DataRoot; [void](Remove-PantheonOldVersions -Settings $State.Settings -RepoRoot $State.Settings.RepoRoot); try { Limit-PantheonDataFiles -Settings $State.Settings } catch { Write-PantheonStepError -State $State -Step 'Old files' -Err $_ } }
-    $user = Get-PantheonUserSettings -Settings $State.Settings
-    if ($user.appUpdateCheck -ne 'on') { return }
-    if (Test-PantheonDevChannel -State $State) { Update-PantheonDevUpdateWatch -State $State -NowMs $now -User $user; return }
-    $saved = Read-PantheonAppUpdateState -Settings $State.Settings
-    if (($now - [long]$saved.checkedAt) -ge $script:AppUpdateEveryMs) { [void](Invoke-PantheonAppUpdateCheck -Settings $State.Settings -NowMs $now) }
-    if ($user.appAutoUpdate -ne 'on' -or -not (Test-PantheonUpdateMoment -State $State)) { return }
-    $st = Get-PantheonAppUpdateStatus -Settings $State.Settings -User $user -Current $script:PantheonVersion -RepoRoot $State.Settings.RepoRoot
-    if ($st.developer -or -not $st.installedCopy) { return }
-    if ($st.restartNeeded) { [void](Restart-PantheonInstalled -State $State -Quiet (Get-PantheonQuietStart -State $State)); return }
-    if ($st.canInstall -and -not $st.installing -and [string]$st.installed -ne [string]$st.latest -and -not $st.installProblem) {
-        $r = Install-PantheonAppUpdate -Settings $State.Settings -RepoRoot $State.Settings.RepoRoot -NowMs $now
-        if ($r.ok) { Write-Host "Pantheon $($r.version) installed; starting it."; [void](Restart-PantheonInstalled -State $State -Quiet (Get-PantheonQuietStart -State $State)) }
+    $tidy = $false
+    if (-not $w.tidied -and -not $w.job -and ($now - [long]$State.StartedAt) -ge 60000) { $tidy = $true; Limit-PantheonIdleBrowsers -DataRoot $State.Settings.DataRoot; try { Limit-PantheonDataFiles -Settings $State.Settings } catch { Write-PantheonStepError -State $State -Step 'Old files' -Err $_ } }
+    if ($w.job) {
+        if (-not $w.job.Handle.IsCompleted) { $w.checkedAt = $now - 45000; return }
+        Complete-PantheonAppUpdateJob -State $State -NowMs $now
     }
+    if ($w.tidied -and $now -ge [long]$w.tidyAt) { $tidy = $true }
+    if ($tidy) {
+        if (Test-PantheonDeveloperCopy -RepoRoot $State.Settings.RepoRoot) {
+            # (a development folder deletes no copies; only a friend link that names a missing folder is put right)
+            $w.tidied = $true; $w.tidyAt = [long]::MaxValue
+            try { [void](Update-PantheonLinkStarter -Settings $State.Settings) } catch { Write-PantheonStepError -State $State -Step 'The friend link' -Err $_ }
+        }
+        else { Start-PantheonAppUpdateJob -State $State -Kind 'tidy'; $w.checkedAt = $now - 45000; return }
+    }
+    $user = Get-PantheonUserSettings -Settings $State.Settings
+    if ($user.appUpdateCheck -ne 'on') { $w.ready = ''; return }
+    if (Test-PantheonDevChannel -State $State) { Update-PantheonDevUpdateWatch -State $State -NowMs $now -User $user; if ($w.ready -or $w.devFetch) { $w.checkedAt = $now - 45000 }; return }
+    $saved = Read-PantheonAppUpdateState -Settings $State.Settings
+    if (($now - [long]$saved.checkedAt) -ge $script:AppUpdateEveryMs) { Start-PantheonAppUpdateJob -State $State -Kind 'look'; $w.checkedAt = $now - 45000; return }
+    $w.ready = ''
+    if ($user.appAutoUpdate -ne 'on') { return }
+    $st = Get-PantheonAppUpdateStatus -Settings $State.Settings -User $user -Current $script:PantheonVersion -RepoRoot $State.Settings.RepoRoot
+    if ($st.developer) { return }
+    if (-not $st.restartNeeded) {
+        if (-not $st.canInstall -or ($st.installedCopy -and [string]$st.installed -eq [string]$st.latest) -or $st.installProblem) { return }
+        if (-not $st.downloaded) {
+            # (not before the tidying above: it deletes unfinished downloads)
+            if ($w.tidied -and ($now - [long]$w.downloadFailedAt) -ge 3600000 * [math]::Min(6, [int]$w.downloadTries)) { Start-PantheonAppUpdateJob -State $State -Kind 'download'; $w.checkedAt = $now - 45000 }
+            return
+        }
+    }
+    $w.ready = [string]$(if ($st.restartNeeded) { $st.installed } else { $st.latest }); $w.checkedAt = $now - 45000
+    if ((Get-PantheonUpdateMoment -State $State) -ne 'now') { return }
+    if (-not $st.restartNeeded) {
+        $r = Install-PantheonAppUpdate -Settings $State.Settings -RepoRoot $State.Settings.RepoRoot -NowMs $now
+        if (-not $r.ok) { $w.ready = ''; return }
+        Write-Host "Pantheon $($r.version) installed; starting it."
+    }
+    [void](Restart-PantheonInstalled -State $State -Quiet (Get-PantheonQuietStart -State $State))
 }
 
 function Update-PantheonNewsWatch {
@@ -4603,7 +5354,7 @@ function Update-PantheonNewsWatch {
     $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
     if ($user.news -ne 'on') { return }
     if (-not (Test-PantheonNewsDueNow -Settings $State.Settings -User $user -NowMs $now)) { return }
-    try { [void](Update-PantheonWorldState -Settings $State.Settings) } catch { Add-PantheonFault -Step 'World state' -Err $_ }
+    try { [void](Get-PantheonWorldStateNow -State $State) } catch { Add-PantheonFault -Step 'World state' -Err $_ }
     if (Start-PantheonNewsJob -State $State) { $w.handled = $false }
 }
 
@@ -4649,7 +5400,6 @@ function Update-PantheonTilesWatch {
     # (Invoke-PantheonTilesFeed says which; they are only read), and once more where that was done before places were kept; and once the Icebind tiles in it get their place. With Warframe closed, in a background runspace at the
     # lowest priority. Looked for every 5 minutes until it is done; a run that failed is told once and tried again at the
     # next start. PANTHEON_TILES_AUTO=0 turns it off; a test run only with =1.
-    # (It took the place of the tile atlas's learning, whose rooms were never good enough to show.)
     param($State)
     $now = Get-PantheonNowMs
     $j = $State.TilesJob
@@ -4659,7 +5409,7 @@ function Update-PantheonTilesWatch {
     if ($env:PANTHEON_TILES_AUTO -eq '0' -or ($env:PANTHEON_TEST -and $env:PANTHEON_TILES_AUTO -ne '1')) { return }
     if ($j -and (-not $j.Handle.IsCompleted -or $j.Box.problem)) { return }
     $dir = Join-Path $State.Settings.DataRoot 'tiles'
-    if (-not ((Test-Path -LiteralPath (Join-Path $dir 'maps')) -or (Test-Path -LiteralPath (Join-Path $dir 'library\tiles.bin'))) -or -not (Test-PantheonTilesFeedDue -Settings $State.Settings)) { return }
+    if (-not ((Test-Path -LiteralPath (Join-Path $dir 'maps')) -or (Test-Path -LiteralPath (Join-Path $dir 'library\tiles.bin'))) -or -not ((Test-PantheonTilesFeedDue -Settings $State.Settings) -or (Test-PantheonTileCutsDue -Settings $State.Settings))) { return }
     $nodes = Get-PantheonLiveNodeNames; if (-not $nodes -or -not $nodes.Count) { return }   # (the star chart's names say which planet a map is of)
     if (Test-PantheonEeGameOn) { return }
     if (-not (Import-PantheonTrail)) { return }   # (compiled here, once: two threads compiling it would make two of each class)
@@ -4667,7 +5417,7 @@ function Update-PantheonTilesWatch {
     $shell = [powershell]::Create()
     $job = {
         param($ModulePath, $Settings, $Box)
-        try { Import-Module $ModulePath; $Box.result = Invoke-PantheonTilesFeed -Settings $Settings -Box $Box -Nodes $Box.nodes } catch { $Box.problem = $_.Exception.Message }
+        try { Import-Module $ModulePath; if (Test-PantheonTilesFeedDue -Settings $Settings) { $Box.result = Invoke-PantheonTilesFeed -Settings $Settings -Box $Box -Nodes $Box.nodes }; if (Test-PantheonTileCutsDue -Settings $Settings) { Invoke-PantheonTileCuts -Settings $Settings -Box $Box } } catch { $Box.problem = $_.Exception.Message }
     }
     [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'tiles')).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Tiles.psm1')).AddArgument($State.Settings).AddArgument($box)
     $State.TilesJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
@@ -4687,8 +5437,8 @@ function Update-PantheonTileShareWatch {
     if ($j) {
         if (-not $j.Handle.IsCompleted) { return }
         if ($j.Box.problem) { Write-PantheonStepError -State $State -Step 'Map tiles: sending failed, tried again later' -Err $j.Box.problem }
-        $off = $j.Box.did -eq 'off'; $j.Shell.Dispose(); $State.TileShareJob = $null
-        if ($off -and -not $Now) { $State.TileShareAt = $at + 3000000; return }   # switched off: looked at once an hour
+        $off = $j.Box.did -eq 'no'; $j.Shell.Dispose(); $State.TileShareJob = $null
+        if ($off -and -not $Now) { $State.TileShareAt = $at + 3000000; return }   # the player said no: looked at once an hour
     }
     if (-not $Now -and (Test-PantheonEeGameOn)) { return }
     $dir = Join-Path $State.Settings.DataRoot 'tiles'
@@ -4696,12 +5446,64 @@ function Update-PantheonTileShareWatch {
     $box = [hashtable]::Synchronized(@{ did = ''; problem = '' })
     $shell = [powershell]::Create()
     $job = {
-        param($Modules, $Settings, $Setting, $NowMs, $Box)
-        try { foreach ($m in $Modules) { Import-Module $m }; $Box.did = Send-PantheonTileShare -Settings $Settings -Setting $Setting -NowMs $NowMs } catch { $Box.problem = $_.Exception.Message }
+        param($Modules, $Settings, $NowMs, $Box)
+        try { foreach ($m in $Modules) { Import-Module $m }; $Box.did = Send-PantheonTileShare -Settings $Settings -NowMs $NowMs } catch { $Box.problem = $_.Exception.Message }
     }
     $mods = @('Pantheon.Relay.psm1', 'Pantheon.TileShare.psm1' | ForEach-Object { Join-Path $PSScriptRoot $_ })
-    [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'tile sharing')).AddArgument($mods).AddArgument($State.Settings).AddArgument([string](Get-PantheonUserSettings -Settings $State.Settings).tileShare).AddArgument($at).AddArgument($box)
+    [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'tile sharing')).AddArgument($mods).AddArgument($State.Settings).AddArgument($at).AddArgument($box)
     $State.TileShareJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+}
+function Get-PantheonTileSend {
+    # (2026-12-27) What the button "Send my reviewed tiles" would send (tools\Send-ReviewedTiles.ps1 -Count) and how the last
+    # press went: { can; tiles; tagged; retired; running; sent; same; problem }. can: only a development copy has the script.
+    param($State)
+    $tool = Join-Path ([string]$State.Settings.RepoRoot) 'tools\Send-ReviewedTiles.ps1'; $j = $State.TileSendJob
+    $out = [ordered]@{ can = [bool]($State.Settings.RepoRoot -and (Test-Path -LiteralPath $tool)); tiles = 0; tagged = 0; retired = 0; running = [bool]($j -and -not $j.Handle.IsCompleted); sent = $null; same = $false; problem = '' }
+    if (-not $out.can) { return $out }
+    try { $n = & $tool -File (Join-Path $State.Settings.DataRoot 'tiles\share-ready.json') -Count; $out.tiles = $n.sent; $out.tagged = $n.tagged; $out.retired = $n.retired } catch { $out.problem = $_.Exception.Message }
+    if ($j -and -not $out.running) { if ($j.Box.problem) { $out.problem = $j.Box.problem } elseif ($j.Box.result) { $out.sent = $j.Box.result.sent; $out.same = $j.Box.result.same } else { $out.problem = 'Nothing is known of the sending. Try again.' } }
+    return $out
+}
+function Start-PantheonTileSend {
+    # Sends them, in a background runspace: only ever from a press of that button. In tests only to PANTHEON_TILES_REPO.
+    param($State)
+    $j = $State.TileSendJob; if ($j -and -not $j.Handle.IsCompleted) { return }
+    if ($j) { try { $j.Shell.Dispose() } catch { } }
+    $box = [hashtable]::Synchronized(@{ result = $null; problem = '' }); $shell = [powershell]::Create()
+    $job = {
+        param($Tool, $File, $Repo, $Test, $Box)
+        try {
+            if ($Test -and -not $Repo) { throw 'A test sends nothing.' }
+            $Box.result = $(if ($Test) { & $Tool -File $File -Repo $Repo } else { & $Tool -File $File })
+        } catch { $Box.problem = $_.Exception.Message }
+    }
+    [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'reviewed tiles')).AddArgument((Join-Path $State.Settings.RepoRoot 'tools\Send-ReviewedTiles.ps1')).AddArgument((Join-Path $State.Settings.DataRoot 'tiles\share-ready.json')).AddArgument([string]$env:PANTHEON_TILES_REPO).AddArgument([bool]$env:PANTHEON_TEST).AddArgument($box)
+    $State.TileSendJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+}
+function Update-PantheonTileSyncWatch {
+    # (2026-12-27) Every 10 minutes, with Warframe closed: whether the daily look for newer common map tiles is due, or the
+    # player's own tiles changed (Invoke-PantheonTileSync says what it does), in a background runspace at the lowest
+    # priority. Warframe's start ends it. Off in tests, but with PANTHEON_TILE_SYNC=1.
+    param($State)
+    $at = Get-PantheonNowMs; $j = $State.TileSyncJob; $again = $false
+    if ($j -and $j.Handle.IsCompleted) {
+        if ($j.Box.problem) { Write-PantheonStepError -State $State -Step 'Map tiles: the common ones could not be read, tried again later' -Err $j.Box.problem }
+        $again = $j.Box.look -eq 'classes'; $j.Shell.Dispose(); $State.TileSyncJob = $null
+        if ($again -and -not (Import-PantheonTrail)) { $State.TileSyncAt = $at + 86400000; return }   # (compiled here, once: two threads compiling it would make two of each class)
+    }
+    if (-not $again -and ($at - [long]$State.TileSyncAt) -lt 600000) { return }
+    $State.TileSyncAt = $at
+    if ($State.TileSyncJob -or ($env:PANTHEON_TEST -and $env:PANTHEON_TILE_SYNC -ne '1') -or (Test-PantheonEeGameOn)) { return }
+    if (-not (Test-PantheonTileSyncDue -Settings $State.Settings -NowMs $at)) { return }
+    $box = [hashtable]::Synchronized(@{ look = ''; problem = ''; stop = $false })
+    $shell = [powershell]::Create()
+    $job = {
+        param($ModulePath, $Settings, $NowMs, $Box)
+        $thread = [System.Threading.Thread]::CurrentThread; $was = $thread.Priority; $thread.Priority = [System.Threading.ThreadPriority]::Lowest
+        try { Import-Module $ModulePath; $Box.look = (Invoke-PantheonTileSync -Settings $Settings -NowMs $NowMs -Box $Box).look } catch { $Box.problem = $_.Exception.Message } finally { $thread.Priority = $was }
+    }
+    [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'common tiles')).AddArgument((Join-Path $PSScriptRoot 'Pantheon.TileSync.psm1')).AddArgument($State.Settings).AddArgument($at).AddArgument($box)
+    $State.TileSyncJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
 }
 function Get-PantheonErrorShareInfo {
     # What an error report says of this copy and what is taken out of it: @{ app; win; names }. names: the Windows user, the
@@ -4812,7 +5614,8 @@ function Start-PantheonWatchListJob {
             if (-not $Box.result.ok) { $Box.problem = $Box.result.problem }
         } catch { $Box.state = 'failed'; $Box.problem = $_.Exception.Message }
         $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-        [GC]::Collect()
+        # (2026-12-28) No full collection of its own any more: it stopped every thread for a third of a second after each
+        # mission, and the import's comes once this job has ended (Test-PantheonGcJobsBusy).
     }
     [void]$shell.AddScript((ConvertTo-PantheonJobText -Job $job -Name 'watch list')).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Watch.psm1')).AddArgument($State.Settings.AppRoot).AddArgument($Signature.raw).AddArgument($inventory).AddArgument($goalsJson).AddArgument((Get-PantheonWatchPath -Settings $State.Settings)).AddArgument($Signature.text).AddArgument($box).AddArgument($shopsJson).AddArgument($recordJson).AddArgument($copyAt)
     $State.WatchJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
@@ -4907,6 +5710,15 @@ function Invoke-PantheonWatchRound {
     return @{ found = $r.found; sent = $s.sent; problem = $s.problem }
 }
 
+function Get-PantheonUpdaterEvery {
+    # (2026-12-27, the helper's memory) How long (ms) until the game updater's next step: 15 seconds while an update, a wake or
+    # the way back to sleep is under way, else a minute: a step makes some 5 MB of throwaway memory to find the same. A
+    # change of a setting brings the 15 seconds back (the loop, at a request).
+    param($Record)
+    if ((@('', 'idle') -contains [string]$Record.phase) -and -not [long]$Record.awakeFor -and -not [long]$Record.sleepAt) { return 60000 }
+    return 15000
+}
+
 function Update-PantheonUpdaterWatch {
     # Plan 32 (s54): one step of seeing a Warframe update through, from the helper's loop. The work and its rules are
     # in Pantheon.Updater.psm1; here it is given the player's setting, the build the servers run (the world state the
@@ -4934,7 +5746,7 @@ function Update-PantheonUpdaterWatch {
             if ([long]$box.CountdownTo -gt 0 -and ($now -ge [long]$box.CountdownTo -or ($now - [long]$State.UpdaterClock.at) -ge 2000)) { $soon = $true }
         }
     }
-    if (-not $soon -and ($now - [long]$State.UpdaterClock.at) -lt 15000) { return }
+    if (-not $soon -and ($now - [long]$State.UpdaterClock.at) -lt $(if ($State.UpdaterClock.every) { [long]$State.UpdaterClock.every } else { 15000 })) { return }
     $State.UpdaterClock.at = $now
     # (2026-12-25) Read only when a step is due: both were read at every pass, twice a second, for nothing.
     $user = Get-PantheonUserSettings -Shared -Settings $State.Settings
@@ -4967,7 +5779,8 @@ function Update-PantheonUpdaterWatch {
     $rec = Update-PantheonUpdateWake -Settings $State.Settings -On $wakeOn -Windows $windows -WorldBuild $build -Notify $notify -StayAwake $stay -UntilMinutes $untilMinutes
     # What the window on top says now. Its thread is started the first time there is something to show
     # (PANTHEON_UPDATER_PANEL=off: never).
-    $panel = Get-PantheonUpdaterPanel -Record (Get-PantheonUpdaterRecord -Settings $State.Settings)
+    $kept = Get-PantheonUpdaterRecord -Settings $State.Settings
+    $panel = Get-PantheonUpdaterPanel -Record $kept
     if ($panel.show -and -not $State.UpdaterPanel -and $env:PANTHEON_UPDATER_PANEL -ne 'off') {
         try { $State.UpdaterPanel = Start-PantheonUpdaterPanel } catch { Write-Host "No update window: $($_.Exception.Message)" }
     }
@@ -4975,8 +5788,9 @@ function Update-PantheonUpdaterWatch {
         $box = $State.UpdaterPanel.Box
         $box.Line = [string]$panel.line; $box.CountdownTo = [long]$panel.countdownTo; $box.Step = [string]$panel.step; $box.Show = [bool]$panel.show
     }
+    if ($State.UpdaterClock.PSObject.Properties['every']) { $State.UpdaterClock.every = Get-PantheonUpdaterEvery -Record $kept }
     # While the PC is held awake for a window, the build the servers run is asked for every five minutes.
-    if ($rec -and [long]$rec.awakeFor) { try { [void](Update-PantheonWorldState -Settings $State.Settings -MaxAgeMs 300000) } catch { Add-PantheonFault -Step 'World state' -Err $_ } }
+    if ($rec -and [long]$rec.awakeFor) { try { [void](Get-PantheonWorldStateNow -State $State -MaxAgeMs 300000) } catch { Add-PantheonFault -Step 'World state' -Err $_ } }
 }
 
 # (2026-12-15) The world state's fetch and the round's working-out, off the helper's own thread.
@@ -4992,6 +5806,7 @@ function Update-PantheonUpdaterWatch {
 # A world job that has not ended after this long is given up on (Complete-PantheonWorldJob). The fetch gives up
 # after 15 s and the rest takes a second: two minutes are far more than a job that ends ever takes.
 $script:WorldJobMaxMs = 120000
+$script:WorldAskEveryMs = 20000L   # the page's asks start a fetch no more often than this (Get-PantheonWorldStateNow)
 
 function Start-PantheonWatchDataJob {
     # A new game build (or data that failed before, once an hour): its game data comes down in the background.
@@ -5144,6 +5959,45 @@ function Complete-PantheonWorldJob {
     } finally {
         if ($box.asked) { $script:WorldFetchBusy = $false }
     }
+}
+
+function Get-PantheonWorldStateNow {
+    # (2026-12-27, bad conditions) The world state for whoever asks on the helper's own thread: the page, the news, the
+    # updater, and the start itself. The game's server is never waited for there while a copy is kept: a fetch that is due
+    # is made in the background (Start-PantheonWorldJob) and the copy given meanwhile. Found with a stand-in server: one
+    # that took the connection and said nothing held the start up 15 s before any window opened, and one that began its
+    # answer and never finished it held Pantheon for ever.
+    # Without a kept copy at most -WaitMs is waited for the answer; then ok = $false with asking = $true, and the loop
+    # takes the answer in when it comes. A source that is a file (the checks) is read here and now, as before.
+    param($State, [long]$MaxAgeMs = 0, [int]$WaitMs = 2500)
+    $settings = $State.Settings
+    if ([string]$settings.WorldSource -notmatch '^https?://') { return (Update-PantheonWorldState -Settings $settings -MaxAgeMs $MaxAgeMs) }
+    # An answer that has come is taken in here too, not only by the loop's own round: that needs half a second without
+    # a request, and a page asking without a pause kept an old world state (and the reason for it) back for as long.
+    if ($State.WorldJob -and $State.WorldJob.Handle.IsCompleted) { [void](Complete-PantheonWorldJob -State $State) }
+    $now = Get-PantheonNowMs
+    $asked = Get-PantheonWorldStateDue -Settings $settings -MaxAgeMs $MaxAgeMs
+    if (-not $asked.due) { return $asked.meta }
+    # Not again within 20 s: without a network every ask fails at once, and each of the page's asked anew.
+    if (-not $State.WorldJob -and ($now - $State.WorldAskedAt) -ge $script:WorldAskEveryMs) {
+        $State.WorldAskedAt = $now
+        try { [void](Start-PantheonWorldJob -State $State -Asked $asked -NowMs $now) } catch { $script:WorldFetchBusy = $false; Write-PantheonStepError -State $State -Step 'World state' -Err $_ }
+    }
+    if ($asked.meta -and $asked.meta.ok) {
+        # why the copy is an old one, when the last fetch failed (the page says so)
+        if ($script:WorldLastProblem) { $asked.meta | Add-Member -NotePropertyName lastProblem -NotePropertyValue $script:WorldLastProblem -Force }
+        return $asked.meta
+    }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($State.WorldJob -and -not $State.WorldJob.Handle.IsCompleted -and $clock.ElapsedMilliseconds -lt $WaitMs) { Start-Sleep -Milliseconds 25 }
+    if ($State.WorldJob -and $State.WorldJob.Handle.IsCompleted) {
+        [void](Complete-PantheonWorldJob -State $State)
+        $meta = Get-PantheonWorldStateMeta -Settings $settings
+        if ($meta -and $meta.ok) { return $meta }
+    }
+    $asking = [bool]$State.WorldJob
+    return [pscustomobject]@{ ok = $false; asking = $asking; fetchedAt = 0L; buildLabel = $null; source = $asked.source; bytes = 0
+        problem = $(if ($asking) { 'The game''s server has not answered yet; Pantheon is still asking' } elseif ($script:WorldLastProblem) { $script:WorldLastProblem } else { 'The game''s server could not be reached; Pantheon keeps trying' }) }
 }
 
 function Update-PantheonBackgroundWatch {
@@ -5430,7 +6284,7 @@ function Invoke-PantheonApi {
     }
     switch ($Path) {
         '/api/status' {
-            $world = Update-PantheonWorldState -Settings $State.Settings
+            $world = Get-PantheonWorldStateNow -State $State
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{
                 version     = $script:PantheonVersion
                 startedAt   = $State.StartedAt
@@ -5440,6 +6294,8 @@ function Invoke-PantheonApi {
                 worldAt     = $world.fetchedAt
                 worldSource = $(if ($world.source -match '^https?://') { 'online' } else { 'file' })
                 problem     = $world.problem
+                updateAsk   = (Get-PantheonUpdateAsk -State $State)   # the update the page is to ask about now, or ''
+                saveTrouble = (Get-PantheonSaveTroubleNow -Settings $State.Settings)
                 package     = $(if ($pkg = Get-PantheonPackageInfo -Settings $State.Settings) { [ordered]@{ version = $pkg.version; needs = $pkg.needs; builtAt = $pkg.builtAt; testedChecks = $pkg.testedChecks } } else { $null })
             })
         }
@@ -5522,6 +6378,8 @@ function Invoke-PantheonApi {
                     'liveOverlay' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveOverlay = [string]$p.Value }
                     'liveTrail' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveTrail = [string]$p.Value }
                     'liveVendorPrices' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveVendorPrices = [string]$p.Value }
+                    'liveDialogue' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveDialogue = [string]$p.Value }
+                    'liveDialogueSound' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveDialogueSound = [string]$p.Value }
                     'liveTrailBand' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveTrailBand = [string]$p.Value }
                     'liveTrailColour' { if ($script:TrailColours -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown colour' }; return }; $changes.liveTrailColour = [string]$p.Value }
                     'liveScreen' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveScreen = [string]$p.Value }
@@ -5535,7 +6393,7 @@ function Invoke-PantheonApi {
                         if ($list.Count -gt 300 -or @($list | Where-Object { $_ -isnot [string] -or $_.Length -lt 1 -or $_.Length -gt 80 -or $_ -match '[<>]' }).Count) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Keep-rules are up to 300 plain names' }; return }
                         $changes.keep = @($list | Select-Object -Unique)
                     }
-                    { $_ -eq 'ownWindow' -or $_ -eq 'keepRunning' -or $_ -eq 'wikiData' -or $_ -eq 'cephalon' -or $_ -eq 'marketPrices' -or $_ -eq 'tileShare' -or $_ -eq 'errorShare' -or $_ -eq 'gameUpdater' -or $_ -eq 'gameUpdaterWake' -or $_ -eq 'appUpdateCheck' -or $_ -eq 'appAutoUpdate' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
+                    { $_ -eq 'ownWindow' -or $_ -eq 'keepRunning' -or $_ -eq 'wikiData' -or $_ -eq 'cephalon' -or $_ -eq 'metisBasic' -or $_ -eq 'marketPrices' -or $_ -eq 'errorShare' -or $_ -eq 'gameUpdater' -or $_ -eq 'gameUpdaterWake' -or $_ -eq 'appUpdateCheck' -or $_ -eq 'appAutoUpdate' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     'gameUpdaterWakeAt' { if ([string]$p.Value -notmatch '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use a date and time like 2026-12-09 11:00, or nothing' }; return }; $changes.gameUpdaterWakeAt = [string]$p.Value }
                     'gameUpdaterWakeUntil' { if ([string]$p.Value -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use a time of day like 17:00' }; return }; $changes.gameUpdaterWakeUntil = [string]$p.Value }
                     'textSize' {
@@ -5784,7 +6642,7 @@ function Invoke-PantheonApi {
             $games = [ordered]@{}
             try {
                 $check = Resolve-PantheonKillCheck -Settings $State.Settings -Key ([string]$query['key'])
-                if ($check) { $games = $check.games; Set-PantheonLiveKillShares -Shares (Get-PantheonKillShares -Settings $State.Settings) }
+                if ($check) { $games = $check.games; Set-PantheonLiveKillShares -Next -Shares (Get-PantheonKillShares -Settings $State.Settings) }
             } catch { Write-PantheonStepError -State $State -Step 'Kill check' -Err $_ }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ games = $games })
         }
@@ -5793,6 +6651,23 @@ function Invoke-PantheonApi {
             # oldest first: { rows }. Not sent again while they are the same (the page asks with the missions).
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
             $body = $script:Utf8NoBom.GetBytes('{"rows":' + (Get-PantheonMissionTalliesJson -Settings $State.Settings -Key ([string]$query['key'])) + '}')
+            $tag = Get-PantheonAnswerTag -Body $body
+            if (Test-PantheonNotModified -Request $request -Response $response -Tag $tag) { return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $body -Tag $tag
+        }
+        '/api/account/mission-radio' {
+            # (2026-12-28) What was said on the radio in one mission (Pantheon.Radio.psm1), first to last: { rows }. Asked for only
+            # when a mission is opened. at: when that mission began.
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl; $at = 0L
+            [void][long]::TryParse([string]$query['at'], [ref]$at)
+            $lines = Get-PantheonMissionRadio -Settings $State.Settings -Key ([string]$query['key']) -At $at -WordsOf { param($Id) Get-PantheonLearnedWords -State $State -Id $Id }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ rows = @($lines) })
+        }
+        '/api/account/archimedea-weeks' {
+            # (2026-12-28) Your past Archimedea setups from sessions no longer kept (Pantheon.ArchimedeaWeeks.psm1), oldest
+            # first: { rows }. Asked for when that screen is opened, and not sent again while they are the same.
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $body = $script:Utf8NoBom.GetBytes('{"rows":' + (Get-PantheonArchimedeaWeeksJson -Settings $State.Settings -Key ([string]$query['key'])) + '}')
             $tag = Get-PantheonAnswerTag -Body $body
             if (Test-PantheonNotModified -Request $request -Response $response -Tag $tag) { return }
             Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $body -Tag $tag
@@ -6041,7 +6916,7 @@ function Invoke-PantheonApi {
                 watcherQueue = $(if ($State.Live -and $null -ne $State.Live['watchBuffer']) { [long]$State.Live['watchBuffer'].Count } else { $null })
             }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records; trail = $trailNow; look = $lookNow; printWindow = $pwNow; stepErrors = $stepErrs })
-            if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
+            if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null; [void](Get-PantheonLoopMeter -State $State) }
         }
         '/api/relic-reads' {
             # (2026-12-18) The relic reward screens read by themselves, newest first, for the Missions table.
@@ -6254,6 +7129,33 @@ function Invoke-PantheonApi {
             if ([string]$query['bought'] -eq '1' -and $answer.Contains('rows')) { $answer.rows = @($answer.rows | Where-Object { $_.PSObject.Properties['buys'] -or $_.PSObject.Properties['boughtAt'] }); $answer.corrections = @(Get-PantheonPurchaseCorrections -Settings $State.Settings) }
             Send-PantheonJson -Response $response -Status 200 -Data $answer
         }
+        '/api/dialogue' {
+            # (2026-12-27) The dialogue lines learned on this PC, for the page Review; ?since=<stamp>: only when something changed.
+            # ?picture=<line>, ?clip=<line>: a waiting line's box, and its newest sound, which is in memory only.
+            $d = Get-PantheonDialogueState -State $State; $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            if (-not $d) { Send-PantheonJson -Response $response -Status 200 -Data @{ off = $true; lines = @() }; return }
+            if ($query['picture']) {
+                $bytes = Get-PantheonDialoguePicture -D $d -Id ([string]$query['picture'])
+                if ($bytes) { Send-PantheonResponse -Response $response -Status 200 -ContentType 'image/jpeg' -Body $bytes } else { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No picture' } }
+                return
+            }
+            if ($query['clip']) {
+                $bytes = $d.Book.ClipOf([string]$query['clip'])
+                if ($bytes) { Send-PantheonResponse -Response $response -Status 200 -ContentType 'audio/wav' -Body $bytes } else { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'That sound is gone' } }
+                return
+            }
+            if ([string]$query['since'] -eq [string]$d.Book.Changes) { Send-PantheonJson -Response $response -Status 200 -Data @{ same = $true }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonDialoguePage -D $d)
+        }
+        '/api/dialogue/answer' {
+            # (2026-12-27) The player's word on a line: right, corrected, not a line, or taken back.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $d = Get-PantheonDialogueState -State $State
+            if (-not $d) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Dialogue lines are not learned here' }; return }
+            $done = Set-PantheonDialogueAnswer -D $d -Value $body -Write ${function:Write-PantheonDialogueFile}
+            Send-PantheonJson -Response $response -Status $(if ($done.ok) { 200 } else { 400 }) -Data $done
+        }
         '/api/vendors/correct' {
             # (2026-12-25) What the player says a purchase cost (Seshat, Bought from vendors), or taken back.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
@@ -6299,30 +7201,95 @@ function Invoke-PantheonApi {
             # (2026-12-25) The tile library: every tile (name, places, sharpness, missions, doors), no pictures, with the stamp
             # of its file. ?since=<stamp>: only { stamp, same: true } while the file is that one still (an open page asks often).
             # (its classes take a moment to compile, so not before there is a library)
-            $stamp = Get-PantheonTileStamp -Settings $State.Settings; $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            # (2026-12-27) With the common tiles the player hasn't mapped after their own (each has "common"); their stamp too.
+            # (2026-12-28) commonTags: what the common tiles say happens in the player's own rooms, by their refs.
+            $stamp = Get-PantheonTileStamp -Settings $State.Settings; $common = Get-PantheonTileSyncStamp -Settings $State.Settings; if ($common) { $stamp += '-' + $common }
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
             if ([string]$query['since'] -ceq $stamp) { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ stamp = $stamp; same = $true }); return }
             if ((Test-Path -LiteralPath (Join-Path $State.Settings.DataRoot 'tiles\library\tiles.bin')) -and -not (Import-PantheonTrail)) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The tile library could not be loaded' }; return }
             $tiles = Get-PantheonTileLibrary -Settings $State.Settings
             if ($null -eq $tiles) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The tile library could not be read' }; return }
-            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes('{"stamp":"' + $stamp + '","tiles":' + $tiles + '}'))
+            if ($common) { $others = Get-PantheonTileSyncText -Settings $State.Settings; $tiles = $(if ($tiles -ceq '[]') { $others } elseif ($others -ceq '[]') { $tiles } else { $tiles.TrimEnd().TrimEnd(']') + ',' + $others.Substring(1) }) }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes('{"stamp":"' + $stamp + '","commonTags":' + $(if ($common) { Get-PantheonTileSyncTags -Settings $State.Settings } else { '{}' }) + ',"tiles":' + $tiles + '}'))
         }
         '/api/tiles/pictures' {
             # One place's drawings (?place=, empty for the tiles without one), as { pictures: { <ref>: a data: address } }.
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
             if (-not (Import-PantheonTrail)) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The tile library could not be loaded' }; return }
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ pictures = (Get-PantheonTilePictures -Settings $State.Settings -Place ([string]$query['place'])) })
+            $pictures = Get-PantheonTilePictures -Settings $State.Settings -Place ([string]$query['place']); $others = Get-PantheonTileSyncPictures -Settings $State.Settings -Place ([string]$query['place'])
+            foreach ($k in $others.Keys) { $pictures[$k] = $others[$k] }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ pictures = $pictures })
+        }
+        '/api/tiles/common' {
+            # (2026-12-27, Pantheon.TileSync.psm1) The common map tiles in use and the last look for newer ones.
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonTileSyncState -Settings $State.Settings)
+        }
+        '/api/tiles/tags' {
+            # (2026-12-28, PantheonTileTags.cs) What happens in each tile. GET: { edit, kinds: [{ id, name, missions, about, shape }], tags: {
+            # <tile>: [{ kind, mission, label, by, n, of, at }] } }. POST { tile, do, kind, mission, label, at }: a person's word on one, in
+            # the maintainer's development folder alone (edit: whether this is one), answered with { problem }. ?read=1: the kept missions not read
+            # for tags yet, and how the reading goes; POST { do: "read" }: read them (PantheonTileTagFill.cs). There alone too.
+            if ($request.HttpMethod -notin 'GET', 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
+            $edit = Test-PantheonTileEditor -Settings $State.Settings
+            if ($request.HttpMethod -eq 'POST' -and -not $edit) { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ off = $true }); return }
+            $body = $null; if ($request.HttpMethod -eq 'POST') { try { $body = Read-PantheonJsonBody -Request $request } catch { $body = $null } }
+            $start = $body -and $body.PSObject.Properties['do'] -and [string]$body.do -ceq 'read'; $asked = [string](Get-PantheonQuery -RawUrl $request.RawUrl)['read']
+            if ($asked -and -not $edit) { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ off = $true }); return }
+            $has = Test-Path -LiteralPath (Join-Path $State.Settings.DataRoot 'tiles\library\tags.json')
+            if (($has -or $asked -or $request.HttpMethod -eq 'POST') -and (-not (Import-PantheonTrail) -or -not ('Pantheon.TileTags' -as [type]))) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The tile library could not be loaded' }; return }
+            if ($start -or $asked) { Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonTileTagFill -Settings $State.Settings -Folder (Get-PantheonTrailFolder -Settings $State.Settings) -Rows @(Get-PantheonTrailRecords -Settings $State.Settings) -Start:([bool]$start)); return }
+            if ($request.HttpMethod -eq 'POST') {
+                Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ problem = [string](Set-PantheonTileTag -Settings $State.Settings -Ask $body) }); return
+            }
+            $tags = $(if ($has) { Get-PantheonTileTags -Settings $State.Settings } else { '{}' })
+            if ($null -eq $tags) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The file of tile tags could not be read' }; return }
+            $kinds = ConvertTo-Json -InputObject @(Get-PantheonTileTagKinds | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name; missions = @($_.missions); about = $_.about; shape = [bool]$_.PSObject.Properties['shape'] } }) -Depth 4 -Compress
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes('{"edit":' + $(if ($edit) { 'true' } else { 'false' }) + ',"kinds":' + $kinds + ',"tags":' + $tags + '}'))
+        }
+        '/api/tiles/fix' {
+            # (2026-12-27, PantheonTileFix.cs) Daedalus' page Correct tiles, in the maintainer's
+            # development folder alone (Test-PantheonTileEditor; { off: true } elsewhere, whatever is asked).
+            # GET: the kept maps, the reviewed tiles, what waits for an answer, and what can be undone. ?map=<id>: one map or
+            # tile with its rooms and borders; and &like=<n>: the kept maps' other borders like its n-th; and &suggest=<a>,<b>:
+            # better places for the border of two rooms (b 0: inside one). ?same=<tile>: a tile as each kept map drew it. POST { do, map, a, b,
+            # points, tile, on }: one change (TileFixes.Change), answered with { problem, note, map }. ?send=1: what would be sent of
+            # the reviewed tiles and how the last sending went; POST { do: "send" }: send them (Start-PantheonTileSend).
+            # What takes longer than a moment is answered with { later: <number> }, and ?later=<number> gives the answer once it
+            # is there: the work is done on another thread.
+            if (-not (Test-PantheonTileEditor -Settings $State.Settings)) { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ off = $true }); return }
+            if ($request.HttpMethod -notin 'GET', 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
+            $body = $null; $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            if ($request.HttpMethod -eq 'POST') { try { $body = Read-PantheonJsonBody -Request $request } catch { $body = $null } }
+            $send = $body -and $body.PSObject.Properties['do'] -and [string]$body.do -ceq 'send'
+            if ($send -or ($request.HttpMethod -eq 'GET' -and [string]$query['send'])) {
+                if ($send -and (Get-PantheonTileSend -State $State).can) { Start-PantheonTileSend -State $State }
+                Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonTileSend -State $State); return
+            }
+            if (-not (Import-PantheonTrail) -or -not ('Pantheon.TileFixes' -as [type])) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The tile library could not be loaded' }; return }
+            if ($request.HttpMethod -eq 'POST') {
+                $fix = Invoke-PantheonTileFix -Settings $State.Settings -Ask $body
+                if (-not $fix) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Say which change to make' }; return }
+            } elseif ([string]$query['later'] -match '^[0-9]{1,9}$') { $fix = [int]$query['later'] }
+            else { $fix = Get-PantheonTileFixes -Settings $State.Settings -Map ([string]$query['map']) -Like ([string]$query['like']) -Suggest ([string]$query['suggest']) -Same ([string]$query['same']) }
+            $made = Get-PantheonTileFixLater -Number $fix; $text = $made.text
+            if ($made.how -eq 'later') { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ later = $fix }); return }
+            if ($made.how -eq 'gone') { $text = '' }
+            if ($null -eq $text) { Send-PantheonJson -Response $response -Status 500 -Data @{ error = 'The tile library or its corrections could not be read' }; return }
+            if ($text -eq '') { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'This map is no longer kept' }; return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($text))
         }
         '/api/tiles/share' {
             # (2026-12-25, Pantheon.TileShare.psm1) Sharing map tiles: GET, whether the notice is due and what was sent. POST
-            # { "seen": true }: the notice was answered; { "forget": true }: delete what this PC sent. The switch itself is a
-            # setting (tileShare).
+            # { "seen": true }: the notice was seen; { "answer": "yes" or "no" }: what a player who is asked first said;
+            # { "forget": true }: delete what this PC sent.
             if ($request.HttpMethod -eq 'POST') {
                 try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
                 if ($body -and $body.PSObject.Properties['seen'] -and $body.seen) { Set-PantheonTileShareSeen -Settings $State.Settings -NowMs (Get-PantheonNowMs) }
+                elseif ($body -and $body.PSObject.Properties['answer'] -and @('yes', 'no') -ccontains $body.answer) { Set-PantheonTileShareSeen -Settings $State.Settings -NowMs (Get-PantheonNowMs) -Answer $body.answer }
                 elseif ($body -and $body.PSObject.Properties['forget'] -and $body.forget) { Set-PantheonTileShareForget -Settings $State.Settings; Update-PantheonTileShareWatch -State $State -Now }
-                else { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send { "seen": true } or { "forget": true }' }; return }
+                else { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send { "seen": true }, { "answer": "yes" }, { "answer": "no" } or { "forget": true }' }; return }
             } elseif ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
-            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonTileShareState -Settings $State.Settings -Setting ([string](Get-PantheonUserSettings -Settings $State.Settings).tileShare))
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonTileShareState -Settings $State.Settings)
         }
         '/api/errors/share' {
             # (2026-12-26, Pantheon.ErrorReports.psm1) Error reports: GET, whether the notice is due, what was sent and what
@@ -6478,7 +7445,8 @@ function Invoke-PantheonApi {
                 Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
             }
             $doc = Read-PantheonSocialDoc -Settings $State.Settings -Name $docName
-            if (-not $doc) { $doc = '{}' }
+            # A damaged one says so: the page must not take it for "no friends yet".
+            if (-not $doc) { $doc = $(if (Test-PantheonSocialDocDamaged -Settings $State.Settings -Name $docName) { '{"unreadable":true}' } else { '{}' }) }
             Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($doc))
         }
         '/api/social/import' {
@@ -6667,7 +7635,9 @@ function Invoke-PantheonApi {
         }
         '/api/goals' {
             # Ganesha: the saved goals, in their order.
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ goals = @(Get-PantheonGoals -Settings $State.Settings) })
+            $goals = @(Get-PantheonGoals -Settings $State.Settings)
+            if (-not $goals.Count) { Assert-PantheonOwnFileRead -Path (Get-PantheonGoalsPath -Settings $State.Settings -Read) }   # held open by another program is not "no goals" (503)
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ goals = $goals })
         }
         '/api/goals/save' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
@@ -6690,7 +7660,7 @@ function Invoke-PantheonApi {
         }
         '/api/world' {
             # Kairos: a checked view of the world state (refreshed when the cached copy is older than 20 minutes).
-            $meta = Update-PantheonWorldState -Settings $State.Settings
+            $meta = Get-PantheonWorldStateNow -State $State
             $view = Get-PantheonWorldViewKept -State $State   # (2026-12-15) worked out once for each kept copy, not at every ask
             $fetchedAt = 0L; if ($meta -and $meta.PSObject.Properties['fetchedAt']) { $fetchedAt = [long]$meta.fetchedAt }
             # (perf pass 3, 2026-12-18) why the last fetch failed, when it did: with a copy kept from before (kept =
@@ -6698,7 +7668,7 @@ function Invoke-PantheonApi {
             $problem = ''; $keptOk = $false
             if ($meta -and $meta.PSObject.Properties['lastProblem'] -and $meta.lastProblem) { $problem = [string]$meta.lastProblem; $keptOk = [bool]$meta.ok }
             elseif ($meta -and -not $meta.ok -and $meta.PSObject.Properties['problem']) { $problem = [string]$meta.problem }
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ world = $view; fetchedAt = $fetchedAt; now = (Get-PantheonNowMs); problem = $problem; kept = $keptOk })
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ world = $view; fetchedAt = $fetchedAt; now = (Get-PantheonNowMs); problem = $problem; kept = $keptOk; asking = [bool]($meta -and $meta.PSObject.Properties['asking'] -and $meta.asking) })
         }
         { $_ -eq '/api/invigorations' -or $_ -eq '/api/invigorations/lookup' } {
             # s47: what the account's invigoration offers were each week and what browse.wf predicted; '/lookup' asks
@@ -6950,7 +7920,9 @@ function Invoke-PantheonApi {
                 [void](Set-PantheonAlertPicks -Settings $State.Settings -Value $body.picks)
                 $State.AlertsAt = [long]0   # worked out at the next pass of the loop
             } elseif ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
-            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonAlertsStatus -Settings $State.Settings -Watch $State.Alerts -NowMs (Get-PantheonNowMs))
+            $status = Get-PantheonAlertsStatus -Settings $State.Settings -Watch $State.Alerts -NowMs (Get-PantheonNowMs)
+            $status['radio'] = Get-PantheonRadioChoices   # (2026-12-28) the radio lines that can be picked
+            Send-PantheonJson -Response $response -Status 200 -Data $status
         }
         '/api/duviri/seen' {
             # (plan 47) The Duviri Cave offers the game showed, for the Spiral Forecast's seen days.
@@ -7041,7 +8013,7 @@ function Invoke-PantheonApi {
         '/api/news/check' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             if ((Get-PantheonUserSettings -Settings $State.Settings).news -ne 'on') { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'News reading is off in Settings' }; return }
-            try { [void](Update-PantheonWorldState -Settings $State.Settings) } catch { Add-PantheonFault -Step 'World state' -Err $_ }
+            try { [void](Get-PantheonWorldStateNow -State $State) } catch { Add-PantheonFault -Step 'World state' -Err $_ }
             $started = Start-PantheonNewsJob -State $State -Force
             $State.NewsWatch.handled = -not $started
             Send-PantheonJson -Response $response -Status 202 -Data @{ started = $started }
@@ -7203,7 +8175,7 @@ function Invoke-PantheonApi {
         }
         '/api/gamedata/update' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $world = Update-PantheonWorldState -Settings $State.Settings
+            $world = Get-PantheonWorldStateNow -State $State
             if (-not $world.ok) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'The game build is unknown until the world state is reached' }; return }
             $started = Start-PantheonDataJob -State $State -BuildLabel $world.buildLabel
             Send-PantheonJson -Response $response -Status 202 -Data @{ started = $started }
@@ -7284,6 +8256,9 @@ function Invoke-PantheonApi {
                 if ($r.ok) { Restart-PantheonDevFolder -State $State }
                 return
             }
+            # (the background download writes the same files)
+            $under = $State.AppUpdateWatch.job
+            if ($under -and -not $under.Handle.IsCompleted) { Send-PantheonJson -Response $response -Status 409 -Data ([ordered]@{ ok = $false; version = ''; path = $null; problem = 'Pantheon is still downloading it. Try again in a moment.' }); return }
             $r = Install-PantheonAppUpdate -Settings $State.Settings -RepoRoot $State.Settings.RepoRoot -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status ($(if ($r.ok) { 200 } else { 409 })) -Data $r
         }
@@ -7584,7 +8559,7 @@ function Invoke-PantheonStatic {
     $type = Get-PantheonContentType -Extension ([System.IO.Path]::GetExtension($full))
     if (-not $type) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Not found' }; return }
     if ($full.EndsWith('index.html', [System.StringComparison]::OrdinalIgnoreCase)) {
-        $html = [System.IO.File]::ReadAllText($full, $script:Utf8NoBom).Replace('{{PANTHEON_TOKEN}}', $State.Token)
+        $html = [System.IO.File]::ReadAllText($full, $script:Utf8NoBom).Replace('{{PANTHEON_TOKEN}}', $State.Token).Replace('{{PANTHEON_BUILD}}', $(if (Test-PantheonDevBuild -Settings $State.Settings) { 'dev' } else { '' }))
         $script:StaticStamp = Get-PantheonStaticStamp -AppRoot $State.Settings.AppRoot -Cached
         $html = Set-PantheonStaticStamp -Html $html -Stamp $script:StaticStamp
         $html = Set-PantheonStaticBundles -Html $html -Stamp $script:StaticStamp -AppRoot $State.Settings.AppRoot
@@ -7650,16 +8625,20 @@ function Complete-PantheonOutside {
 
 function Wait-PantheonRequest {
     # The loop's wait: true when the page asked something, false when $Ms are over. Answers that become ready meanwhile
-    # (Complete-PantheonOutside) are sent at once.
-    param($State, $Pending, [int]$Ms)
-    if (-not $State.Outside) { return $Pending.AsyncWaitHandle.WaitOne($Ms) }
+    # (Complete-PantheonOutside) are sent at once. -Also: one more thing that ends the wait (a Joker's chime).
+    param($State, $Pending, [int]$Ms, $Also = $null)
+    if (-not $State.Outside -and -not $Also) { return $Pending.AsyncWaitHandle.WaitOne($Ms) }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $on = New-Object System.Collections.ArrayList; [void]$on.Add($Pending.AsyncWaitHandle)
+    if ($State.Outside) { [void]$on.Add($State.Outside.Ready) }
+    if ($Also) { [void]$on.Add($Also) }
+    $outside = $(if ($State.Outside) { 1 } else { -1 })
     while ($true) {
         $left = [Math]::Max(0, $Ms - [int]$sw.ElapsedMilliseconds)
-        $which = [System.Threading.WaitHandle]::WaitAny([System.Threading.WaitHandle[]]@($Pending.AsyncWaitHandle, $State.Outside.Ready), $left)
+        $which = [System.Threading.WaitHandle]::WaitAny([System.Threading.WaitHandle[]]$on.ToArray(), $left)
         if ($which -eq 0) { return $true }
-        Complete-PantheonOutside -State $State
-        if ($which -ne 1 -or $left -eq 0) { return $false }
+        if ($State.Outside -and ($which -eq $outside -or $State.Outside.Waiting.Count)) { Complete-PantheonOutside -State $State }
+        if ($which -ne $outside -or $left -eq 0) { return $false }
     }
 }
 
@@ -7783,6 +8762,64 @@ function Invoke-PantheonRequest {
     else { Invoke-PantheonStatic -Context $Context -State $State -Path $path }
 }
 
+function Open-PantheonListener {
+    # Listens on this PC's own address, or throws. A listener that could not start can't be used again: a new one each time.
+    param([int]$Port)
+    $l = New-Object System.Net.HttpListener
+    $l.Prefixes.Add("http://127.0.0.1:$Port/")
+    try { $l.Start(); return $l } catch { $l.Close(); throw }
+}
+
+function Invoke-PantheonOwnAddress {
+    # One request to the Pantheon that runs on this PC, past any proxy; its answer's text. Throws when there is none.
+    param([string]$Url, [string]$Token = '', [switch]$Post, [int]$WaitMs = 15000)
+    $ask = [System.Net.WebRequest]::Create($Url); $ask.Timeout = $WaitMs; $ask.ReadWriteTimeout = $WaitMs; $ask.Proxy = $null
+    if ($Token) { $ask.Headers.Add('X-Pantheon-Token', $Token) }
+    if ($Post) { $ask.Method = 'POST'; $ask.ContentLength = 0 }
+    $answer = $ask.GetResponse()
+    try { return (New-Object System.IO.StreamReader($answer.GetResponseStream())).ReadToEnd() } finally { $answer.Close() }
+}
+
+function Get-PantheonRunningVersion {
+    # The Pantheon that answers at -Origin: @{ version; dev; token }, or $null when none does. Its page gives this PC's own
+    # programs its session key, as it gives the browser.
+    param([string]$Origin)
+    try {
+        $page = Invoke-PantheonOwnAddress -Url "$Origin/" -WaitMs 3000
+        $token = [regex]::Match($page, '<meta name="pantheon-token" content="([^"]+)"'); $build = [regex]::Match($page, '<meta name="pantheon-build" content="([^"]*)"')
+        if (-not $token.Success) { return $null }
+        $said = Invoke-PantheonOwnAddress -Url "$Origin/api/status" -Token $token.Groups[1].Value | ConvertFrom-Json
+        return @{ version = [string]$said.version; dev = ($build.Success -and $build.Groups[1].Value -eq 'dev'); token = $token.Groups[1].Value }
+    } catch { return $null }
+}
+
+function Get-PantheonListenerInTurn {
+    # (2026-12-28, the owner: after an update "only launches the update") The address is taken. By an older Pantheon: it is asked
+    # to end, as Quit does, and one that hasn't after 20 seconds is stopped. By one that is ending just now, which no longer
+    # answers: it is waited for, 10 seconds at most. Returns the listener, or $null: the same or a newer version runs, a
+    # development build does or is this one, or another program has the address.
+    # -WaitMs (the checks) stands for both waits.
+    param($Settings, [string]$Origin, [int]$WaitMs = 0)
+    if ($Settings.DryRun) { return $null }
+    $try = { param([int]$Ms) $clock = [System.Diagnostics.Stopwatch]::StartNew(); while ($true) { try { return (Open-PantheonListener -Port $Settings.Port) } catch { if ($clock.ElapsedMilliseconds -ge $Ms) { return $null } }; Start-Sleep -Milliseconds 250 } }
+    $older = $false
+    if (Test-PantheonAlreadyRunning -Url "$Origin/") {
+        if (Test-PantheonDevBuild -Settings $Settings) { return $null }
+        $runs = Get-PantheonRunningVersion -Origin $Origin
+        if ($runs) {
+            $its = ConvertTo-PantheonVersion $runs.version
+            if ($runs.dev -or -not $its -or $its -ge (ConvertTo-PantheonVersion $script:PantheonVersion)) { return $null }
+            Write-Host "Pantheon $its is still running; it is asked to end, and this newer version takes its place."
+            $older = $true
+            try { [void](Invoke-PantheonOwnAddress -Url "$Origin/api/stop" -Token $runs.token -Post) } catch { Write-Host "It did not answer: $($_.Exception.Message)" }
+        } elseif (Test-PantheonAlreadyRunning -Url "$Origin/") { return $null }
+    }
+    $l = & $try $(if ($WaitMs) { $WaitMs } elseif ($older) { 20000 } else { 10000 })
+    if ($l -or -not $older) { return $l }
+    try { if (-not (Stop-PantheonOlderCopies -RepoRoot $Settings.RepoRoot)) { return $null } } catch { Write-Host "It could not be stopped: $($_.Exception.Message)"; return $null }
+    return (& $try 5000)
+}
+
 function Start-PantheonHelper {
     # Runs until the console window closes, POST /api/stop arrives or Quit is chosen in the tray. Returns an exit code.
     # (2026-12-23) This runspace answers one ask at a time: a held file or a held accounts lock is waited for briefly here
@@ -7797,6 +8834,7 @@ function Start-PantheonHelper {
     $migrated = $null
     try { $migrated = Invoke-PantheonMigrations -ConfigRoot $settings.ConfigRoot -DataRoot $settings.DataRoot } catch { $migrated = [pscustomobject]@{ ran = @(); failed = $null; problem = [string]$_.Exception.Message; stores = $null } }
     if ($migrated -and $migrated.problem) { Write-Host ('Pantheon: ' + $migrated.problem) }
+    try { [void](Remove-PantheonLeftovers -Settings $settings) } catch { Add-PantheonFault -Step 'Unfinished files' -Err $_ }   # (2026-12-27) what a stop by force left of a save
     try { [void](Limit-PantheonDataLogs -Settings $settings) } catch { Add-PantheonFault -Step 'Logs cut to size' -Err $_ }   # (2026-12-25) before anything writes to them
     if ($migrated -and $migrated.problem) { Write-PantheonProblemLine -Settings $settings -Step 'Changes of shape at the start' -Text ([string]$migrated.problem) -Count 1 }
     $state = [pscustomobject]@{
@@ -7817,11 +8855,13 @@ function Start-PantheonHelper {
         GcDueAt    = [long]0   # (0.1.89) an import's garbage, collected at the next quiet moment (Set-PantheonGcDue)
         GcClimbAt  = [long]0   # (2026-12-26) when the climb since the last collection was last looked at (Update-PantheonGcAfterClimb)
         Calm       = $null     # (2026-12-26) since when nothing is played (Test-PantheonCalm)
+        Meter      = $null     # (2026-12-27) the loop's stopwatch (Get-PantheonLoopMeter)
         DoneJobsAt = [long]0   # (2026-12-26) when ended jobs were last let go of (Clear-PantheonDoneJobs)
         GcLast     = $null    # (0.1.89) that collection's pause and private bytes (Invoke-PantheonGcAfterImport)
         GcDueWhy   = ''       # (2026-12-23) what asked for it: 'import,eelog,idle,start' (Set-PantheonGcDue)
         GcDueSince = [long]0   # (2026-12-23) when it became due (the 3 s wait ends 2 minutes on)
         GcStartAsked = $false   # (2026-12-23) the start's collection asked for (Update-PantheonGcAfterStart)
+        MissionRowsReady = $false   # (2026-12-27) the kept missions' JSON is made ahead, a piece at a pass (Update-PantheonMissionRowsAhead)
         LastRequestAt = [long]0   # (2026-12-23) when the loop last took a request
         EeRunspace = $null   # (2026-12-18, wave C [67]) the kept runspace the EE.log readings run in (Get-PantheonEeReader)
         EeHung     = (New-Object System.Collections.ArrayList)   # (2026-12-18, wave C [68]) readings stopped as hung, let go once they end
@@ -7832,20 +8872,22 @@ function Start-PantheonHelper {
         GameFiles  = [pscustomobject]@{ checkedAt = [long]0; eelog = $null; aleca = $null; note = $null }   # (plan 62) Update-PantheonGameFilesWatch
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
-        OverframeJob = $null; PortauResult = $null; RelicRead = $null; RelicLook = $null; RelicLookDone = $null; RivenCheck = $null; VendorReader = $null; VendorWatch = $null; VendorLast = $null   # (2026-12-18) the relic reward screen being read, the looks at it, and the last screen done with (Pantheon.RelicScreen.psm1); Vendor*: the vendor price reader, its log watch, the last row kept (Pantheon.VendorPrices.psm1)
+        OverframeJob = $null; PortauResult = $null; RelicRead = $null; RelicLook = $null; RelicLookDone = $null; RivenCheck = $null; VaultMarks = $null; VendorReader = $null; VendorWatch = $null; VendorLast = $null   # (2026-12-18) the relic reward screen being read, the looks at it, and the last screen done with (Pantheon.RelicScreen.psm1); Vendor*: the vendor price reader, its log watch, the last row kept (Pantheon.VendorPrices.psm1)
         DuviriSeenKeys = $null; DuviriSeenFor = $null   # (2026-12-19) the Cave offers already kept, and the file they are of (Save-PantheonDuviriSeen)
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
         VideosJob  = $null   # (plan 58) the Videos app's channel checks
         TileShareJob = $null; TileShareAt = [long](Get-PantheonNowMs) - 300000   # (2026-12-25) sending map tiles; first look 5 minutes after start
+        TileSendJob = $null   # (2026-12-27) the reviewed tiles on their way, after a press
+        TileSyncJob = $null; TileSyncAt = [long](Get-PantheonNowMs) - 420000   # (2026-12-27) the common map tiles; first look 3 minutes after start
         ErrorShareJob = $null; ErrorShareAt = [long](Get-PantheonNowMs) - 240000   # (2026-12-26) sending error reports; first look 6 minutes after start
         TilesJob   = $null; TilesWatchAt = [long](Get-PantheonNowMs) - 120000   # (2026-12-25) the kept maps read into the tile library, once; first look 3 minutes after start
         VideosWatchAt = [long](Get-PantheonNowMs) - 240000   # first look a minute after start
-        AppUpdateWatch = [pscustomobject]@{ checkedAt = 0; tidied = $false; dev = $null; devHead = ''; devFetch = $null }   # dev*: Test-PantheonDevChannel
+        AppUpdateWatch = [pscustomobject]@{ checkedAt = 0; tidied = $false; tidyAt = [long]::MaxValue; tidyTries = 0; dev = $null; devHead = ''; devFetch = $null; job = $null; ready = ''; downloadTries = 0; downloadFailedAt = 0 }   # dev*: Test-PantheonDevChannel; ready: the version that waits to go in
         DeWatch    = [pscustomobject]@{ checkedAt = [long](Get-PantheonNowMs); job = $null; tried = @{}; notBefore = @{}; last = @{}; lastResult = $null }   # (plan 52) Update-PantheonDeWatch
         EventWatch = [pscustomobject]@{ checkedAt = [long](Get-PantheonNowMs) - 30000; job = $null; done = @{}; failed = @{}; runspace = $null; usedAt = [long]0 }   # (data convergence) Update-PantheonEventWatch
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
-        UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
+        UpdaterClock = [pscustomobject]@{ at = 0L; every = 15000 }   # plan 32: when the game updater last took a step, and how long until the next
         Overlay = $null; Trail = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null; BoostLog = $null; HexTaken = $null; PrizeLook = $null; Perf = $null; OverlayFaults = $null; Answers = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
@@ -7853,6 +8895,7 @@ function Start-PantheonHelper {
         WatchJob   = $null
         Outside    = $null   # (2026-12-26) the questions that may need the internet (Request-PantheonOutside)
         CatalogueJob = $null   # (normalise B) the kept catalogue's first build, for a game version that has none yet
+        WorldAskedAt = [long]0   # (2026-12-27) when the page's asks last started a fetch (Get-PantheonWorldStateNow)
         WorldJob   = $null   # (2026-12-15) the world state's fetch and the round's working-out, in the background
         WorldView  = $null   # (2026-12-15) the view of the kept world state, worked out once for each copy
         WorldJobsLeft = (New-Object System.Collections.ArrayList)   # (2026-12-15) world jobs given up on, until they end
@@ -7870,11 +8913,16 @@ function Start-PantheonHelper {
         AppName     = (Get-PantheonAppName -Settings $settings)   # (s57) "Pantheon (dev build)" in a development folder
     }
     $showEventName = "Local\Pantheon.Open.$($settings.Port)"
-    $listener = New-Object System.Net.HttpListener
-    $listener.Prefixes.Add("http://127.0.0.1:$($settings.Port)/")
+    $listener = $null
     try {
-        $listener.Start()
+        $listener = Open-PantheonListener -Port $settings.Port
     } catch {
+        # (2026-12-28) An older Pantheon still there (it is on its way out after an update, or was left running): this one takes
+        # its place.
+        $blocked = $_
+        $listener = Get-PantheonListenerInTurn -Settings $settings -Origin $state.Origin
+    }
+    if (-not $listener) {
         # Session 6: started again (a shortcut) while Pantheon runs: open the running one instead.
         if (Test-PantheonAlreadyRunning -Url "$($state.Origin)/") {
             Write-Host "Pantheon is already running at $($state.Origin)/ : opening it."
@@ -7885,12 +8933,14 @@ function Start-PantheonHelper {
             if (-not $asked -and -not $settings.NoBrowser) { Start-Process "$($state.Origin)/" }
             return 0
         }
-        Write-Host "Pantheon could not start: port $($settings.Port) is in use or blocked. ($($_.Exception.Message))"
+        Write-Host "Pantheon could not start: port $($settings.Port) is in use or blocked. ($($blocked.Exception.Message))"
         Write-Host 'Restarting the PC usually helps. If it does not, see pantheon-labs-hq.com/help or ask on Discord.'
         # Told in a message, since the console is not to be seen; without one (tests, development) the console waits for a key.
         if (('Pantheon.StartNote' -as [type]) -and [Pantheon.StartNote]::Tell("Pantheon can't start: port $($settings.Port) on this PC is in use or blocked by another program.`n`nRestarting the PC usually helps. If it doesn't, see pantheon-labs-hq.com/help or ask on Discord.")) { return 1 }
         return 3   # Start-Pantheon.cmd keeps its window open for this one, so the reason can be read
     }
+    # (the port is ours, so no Pantheon runs; the new one needs longer to start than this one to let go of it)
+    if (Invoke-PantheonHandOver -Settings $settings) { $listener.Close(); return 0 }
     # (2026-12-18, the owner: "a full performance, speed, efficiency, and stability pass") A request whose body stops
     # arriving is dropped after 15 s. The helper answers one request at a time, and it read the body until Windows'
     # own limit of two minutes: one such request froze every answer to the page for 121 s (made-up client). A whole
@@ -7909,11 +8959,12 @@ function Start-PantheonHelper {
     try { [void](Update-PantheonEeSessionAccounts -Settings $settings) } catch { Write-Host "EE.log sessions not given their account: $($_.Exception.Message)" }
     try {
         if ($settings.DryRun) { return 0 }
+        if (-not (Clear-PantheonConnectLeftover -Settings $settings)) { Write-Host 'The browser profile of an earlier sign-in could not be deleted yet; Pantheon tries again at its next start.' }
         # Refresh game data in the background when the game has been updated since the last download.
         $startWorld = $null
         if ($env:PANTHEON_NO_AUTODATA -ne '1') {
-            $startWorld = Update-PantheonWorldState -Settings $settings
-            if ($startWorld.ok) {
+            try { $startWorld = Get-PantheonWorldStateNow -State $state } catch { $startWorld = $null; Write-PantheonStepError -State $state -Step 'World state at start' -Err $_ }   # no fault here may keep Pantheon from opening
+            if ($startWorld -and $startWorld.ok) {
                 $currentData = Get-PantheonCurrentData -Settings $settings
                 $startStatus = Get-PantheonDataStatus -State $state
                 if ($startStatus.needsUpdate) {
@@ -7955,6 +9006,8 @@ function Start-PantheonHelper {
         if ('Pantheon.StartNote' -as [type]) { [Pantheon.StartNote]::Close() }   # Pantheon is there: "Pantheon is starting" goes
         # Session 6: the Desktop and Start menu shortcuts, once (Settings has a button to make them again).
         try { [void](Invoke-PantheonFirstShortcuts -State $state) } catch { Write-Host "Shortcuts: $($_.Exception.Message)" }
+        # (2026-12-27) The icon file they show is in the version's own folder, which goes with the next update.
+        if ((Test-PantheonInstalledCopy -RepoRoot $settings.RepoRoot) -and (Test-PantheonFirstShortcutsAllowed)) { try { [void](Set-PantheonShortcutIcons -Settings $settings -Style (Get-PantheonUserSettings -Settings $settings).icon) } catch { Write-Host "Shortcut icons: $($_.Exception.Message)" } }
         try { Update-PantheonGameFilesWatch -State $state -Force } catch { Write-Host "Game files: $($_.Exception.Message)" }   # (plan 62) before the first look at either file
         # (2026-12-23, the account import race) An account an earlier run left half imported (inventory, but no meta.json or
         # no list entry) is put right before anything reads the list; nothing is deleted (Repair-PantheonHalfImports).
@@ -7970,8 +9023,9 @@ function Start-PantheonHelper {
                 # (2026-12-23, bundle memory) The bundles' builder from bytes in the same compile (one compiler run). If
                 # the two fail together, the clock alone, as before, and the bundles the old way.
                 $bundleSource = $(try { Get-PantheonBundleBuilderSource } catch { $null })
+                $loopSource = $(if ('Pantheon.LoopMeter' -as [type]) { '' } else { [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonLoop.cs'), [System.Text.Encoding]::UTF8) })
                 if ($bundleSource) {
-                    try { Add-Type -TypeDefinition ($clockSource + "`n" + $bundleSource) -Language CSharp -ErrorAction Stop }
+                    try { Add-Type -TypeDefinition ($clockSource + "`n" + $bundleSource + "`n" + $loopSource) -Language CSharp -ErrorAction Stop }
                     catch {
                         $bothFault = $_.Exception.Message
                         Add-Type -TypeDefinition $clockSource -Language CSharp   # the clock alone; if it fails too, the fault was the clock's
@@ -7986,9 +9040,17 @@ function Start-PantheonHelper {
         # so a request that comes during it is noted when it came, not when the loop got back to listening.
         $pending = $null; $askedFrom = 0
         $queuedFrom = $null; $takenAt = 0   # (2026-12-20) the request queued behind another: where the helper listened again, and after what
-        $sincePass = [System.Diagnostics.Stopwatch]::StartNew()   # since the last whole pass (below)
-        $sinceWhole = [System.Diagnostics.Stopwatch]::StartNew()   # (2026-12-26) since the last pass that looked at everything
+        $sincePass = [System.Diagnostics.Stopwatch]::StartNew()   # since the last pass (below)
         $testTicks = 0   # (2026-12-23) the passes counted for PANTHEON_TEST_TICKS (tests only)
+        # (2026-12-27, the helper's memory) The loop's own checks at every pass are written out here rather than each in its
+        # function: a call makes 10 to 30 KB of throwaway memory whatever it does, and some sixty calls a pass, twice a second,
+        # were most of the 5 GB an idle Pantheon made every ten minutes. So a step is called when it is due. Each still has its
+        # own check of the time (the functions are called from elsewhere too), never longer than the one here
+        # (tools\Test-Loop.ps1 holds the two against each other).
+        $meter = Get-PantheonLoopMeter -State $state   # $null where it does not compile: the steps are then not timed
+        $calm = $false; $quiet = $false; $quietAt = [long]0; $lookAt = [long]0; $slowAt = [long]0; $before = [long]0
+        $trayAsks = [string[]]@('Ended', 'Quit', 'ToggleAlerts')
+        $windowAsks = [string[]]@('PlaceChanged', 'ZoomUser', 'PageFaults', 'Closed', 'Ended')
         while ($state.Running) {
             # Wait in short steps so a stop request or a closing runspace ends the loop promptly.
             if (-not $pending) {
@@ -7997,11 +9059,21 @@ function Start-PantheonHelper {
                 $pending = $(if ($clock) { $listener.BeginGetContext([Pantheon.Arrival]::Callback, $null) } else { $listener.BeginGetContext($null, $null) })
             }
             # (2026-12-25) While a Portau game is on the wait is cut into 60 ms pieces with only the table's look between them
-            # (it says itself when it is due); everything else keeps its pass every 500 ms.
-            while (-not (Wait-PantheonRequest -State $state -Pending $pending -Ms $(if (Test-PantheonPortauOn -State $state) { 60 } else { 500 }))) {
+            # (it says itself when it is due); everything else keeps its pass every 500 ms. An answer worked out beside the loop
+            # (State.Outside) is sent as soon as it is ready: Wait-PantheonRequest.
+            while ($true) {
+                $portau = [bool]($state.Live -and $state.Live.portau -and $state.Live.portau.on)   # (Test-PantheonPortauOn)
+                $behind = [bool]($state.Live -and $state.Live['behind'])   # lines of the log are left to read
+                $waitFor = $(if ($portau) { 60 } elseif ($behind) { 50 } else { 500 })
+                # (2026-12-27) While a Spy vault's Joker is listened for, its chime ends the wait too: the look at the screen
+                # comes at once, not at the next pass, and the passes keep their time.
+                $ear = $(if ($state.Joker -and -not $portau) { [Pantheon.Chime]::Rang } else { $null })
+                if ($ear -and -not $behind) { $waitFor = [math]::Max(20, 500 - [int]$sincePass.ElapsedMilliseconds); if ($state.Joker['soon']) { $waitFor = [math]::Min($waitFor, 100) } }
+                if ($(if ($ear -or ($state.Outside -and $state.Outside.Waiting.Count)) { Wait-PantheonRequest -State $state -Pending $pending -Ms $waitFor -Also $ear } else { $pending.AsyncWaitHandle.WaitOne($waitFor) })) { break }
                 if (-not $state.Running) { break }
-                try { Update-PantheonPortauLook -State $state } catch { Write-PantheonStepError -State $state -Step 'Live: the Portau advice' -Err $_ }
-                if ((Test-PantheonPortauOn -State $state) -and $sincePass.ElapsedMilliseconds -lt 500) { continue }
+                if ($ear -and -not $behind -and $sincePass.ElapsedMilliseconds -lt 480) { try { Send-PantheonVaultPresses -State $state; Update-PantheonJoker -State $state } catch { Write-PantheonStepError -State $state -Step 'Live: the Joker look' -Err $_ }; continue }
+                if ($portau -or ($state.Live -and [long]$state.Live.portauLookAt)) { try { Update-PantheonPortauLook -State $state } catch { Write-PantheonStepError -State $state -Step 'Live: the Portau advice' -Err $_ } }
+                if ($portau -and $sincePass.ElapsedMilliseconds -lt 500) { continue }
                 $sincePass.Restart()
                 # (2026-12-23, the lead) The loop's own check: with PANTHEON_TEST set (never for players), PANTHEON_TEST_TICKS
                 # quiet passes, then the failed steps written to PANTHEON_TEST_STEP_ERRORS and the helper stops.
@@ -8015,69 +9087,90 @@ function Start-PantheonHelper {
                         $state.Running = $false; break
                     }
                 }
-                # (2026-12-26) While nothing is played (Test-PantheonCalm) everything is looked at every 2 s; between those passes
-                # only what the player may have just clicked: the tray, Pantheon's window, Iris.
-                if ($sinceWhole.ElapsedMilliseconds -lt 1900 -and (Test-PantheonCalm -State $state)) {
-                    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-                    Add-PantheonPerf -State $state -Name 'between the passes' -Watch $sw
-                    if ($state.Tray) { try { Update-PantheonTrayState -State $state } catch { Write-PantheonStepError -State $State -Step 'Tray' -Err $_ } }
-                    try { Update-PantheonWindowState -State $state } catch { Write-PantheonStepError -State $State -Step 'Window' -Err $_ }
-                    try { Update-PantheonSiteBrowserState -State $state } catch { Write-PantheonStepError -State $State -Step 'Site browser' -Err $_ }
-                    Add-PantheonPerf -State $state -Name 'a short pass, nothing played' -Watch $sw
-                    continue
+                $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+                if ($now -lt $before - 1000) {   # the PC's clock was set back
+                    try { Move-PantheonLoopTimes -State $state -By ($now - $before) } catch { Write-PantheonStepError -State $State -Step 'The clock set back' -Err $_ }
+                    $quietAt = [long]0; $lookAt = [long]0; $slowAt = [long]0
                 }
-                $sinceWhole.Restart()
-                try { [void](Clear-PantheonDoneJobs -State $state) } catch { Write-PantheonStepError -State $State -Step 'Done jobs let go' -Err $_ }   # (before the collections: they free it)
-                try { [void](Update-PantheonGcAfterStart -State $state) } catch { Write-PantheonStepError -State $State -Step 'Collection after the start' -Err $_ }
-                try { [void](Update-PantheonGcAfterClimb -State $state) } catch { Write-PantheonStepError -State $State -Step 'Collection after a climb' -Err $_ }
-                try { [void](Invoke-PantheonGcAfterImport -State $state) } catch { Write-PantheonStepError -State $State -Step 'Collection after an import' -Err $_ }
+                $before = $now
                 $sw = [System.Diagnostics.Stopwatch]::StartNew()   # (2026-12-15) each step timed: /api/perf
-                Add-PantheonPerf -State $state -Name 'between the passes' -Watch $sw   # (2026-12-25) what other threads made while the loop waited: it was counted as the next step's
-                try { Update-PantheonGameFilesWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Game files' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'game files' -Watch $sw
-                try { Update-PantheonAlecaWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'AlecaFrame watch' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'AlecaFrame watch' -Watch $sw
-                try { Update-PantheonDeWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'DE check' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'DE check' -Watch $sw   # (2026-12-27) apart from the event log: one of the two stood still for 4 s twice
-                try { Update-PantheonEventWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Event log' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'event log' -Watch $sw
-                try { Update-PantheonEeLogWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'EE.log watch' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'EE.log watch' -Watch $sw
-                try { Update-PantheonLiveWatch -State $state } catch { Write-PantheonStepError -State $state -Step 'Live companion' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'live (the whole look)' -Watch $sw -SlowMs 100000
-                try { Update-PantheonRivenScreen -State $state } catch { Write-PantheonStepError -State $State -Step 'Riven check' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'Riven check' -Watch $sw
-                try { Update-PantheonNewsWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'News watch' -Err $_ }
-                try { [void](Close-PantheonCutoutIfIdle) } catch { Write-PantheonStepError -State $State -Step 'Picture cut-out' -Err $_ }   # (looks step 5) the model freed 20 seconds after the last picture
-                Add-PantheonPerf -State $state -Name 'news watch' -Watch $sw
-                try { Update-PantheonDeDropsWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Drop tables watch' -Err $_ }
-                try { Update-PantheonVideosWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Videos watch' -Err $_ }
-                try { Update-PantheonTilesWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Tiles watch' -Err $_ }
-                try { Update-PantheonTileShareWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Tile sharing' -Err $_ }
-                try { Update-PantheonProblemWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Problem watch' -Err $_ }
-                try { Update-PantheonErrorReportWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Error reports' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'drop tables watch' -Watch $sw
-                try { Update-PantheonBackgroundWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Background watch' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'background watch' -Watch $sw
-                if ($env:PANTHEON_WATCH -ne 'off') { try { [void](Update-PantheonAlerts -State $state) } catch { Write-PantheonStepError -State $State -Step 'Alerts' -Err $_ } }
-                Add-PantheonPerf -State $state -Name 'alerts' -Watch $sw
-                try { Update-PantheonUpdaterWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Game updater' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'game updater' -Watch $sw
-                try { Update-PantheonAppUpdateWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Pantheon updates' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'Pantheon updates' -Watch $sw
-                if ($state.Tray) { try { Update-PantheonTrayState -State $state } catch { Write-PantheonStepError -State $State -Step 'Tray' -Err $_ } }
-                Add-PantheonPerf -State $state -Name 'tray' -Watch $sw
-                try { Update-PantheonWindowState -State $state } catch { Write-PantheonStepError -State $State -Step 'Window' -Err $_ }
-                try { Update-PantheonSiteBrowserState -State $state } catch { Write-PantheonStepError -State $State -Step 'Site browser' -Err $_ }
-                Add-PantheonPerf -State $state -Name 'window' -Watch $sw
-                try { [void](Write-PantheonDevMemoryLine -State $state) } catch { Write-PantheonStepError -State $State -Step 'Memory line' -Err $_ }   # (2026-12-23) development builds only: dev-logwatch\memory.jsonl
-                Add-PantheonPerf -State $state -Name 'memory line' -Watch $sw
+                if ($meter) { $meter.Step('between the passes', $sw) }   # (2026-12-25) what other threads made while the loop waited: it was counted as the next step's
+                # (2026-12-26) Whether nothing is played (Test-PantheonCalm, asked when its answer can be another one), and
+                # (2026-12-27) whether the two files rest too (Test-PantheonQuiet, every 2 s): then the looks at them are made
+                # every 10 s, else every 2, and at every pass while something is played.
+                $length = $(if ($state.Live) { [long]$state.Live.fileLength } else { [long]0 })
+                if (-not $state.Calm -or $state.Calm.length -ne $length -or (($now - $state.Calm.since) -ge 300000 -and ($now - $state.Calm.gameAt) -ge 15000)) { $calm = Test-PantheonCalm -State $state } else { $calm = $state.Calm.on }
+                if (-not $calm) { $quiet = $false; $quietAt = [long]0 }
+                elseif (($now - $quietAt) -ge 1900) { $quietAt = $now; $quiet = Test-PantheonQuiet -State $state -NowMs $now }
+                $look = -not $calm -or $behind -or ($now - $lookAt) -ge $(if ($quiet) { 9900 } else { 1900 })
+                if ($look) { $lookAt = $now }
+                $slow = ($now - $slowAt) -ge 1900   # every 2 s: what is cheap and can wait that long
+                if ($slow) { $slowAt = $now }
+
+                if (($now - $state.DoneJobsAt) -ge $script:DoneJobsEveryMs) { try { [void](Clear-PantheonDoneJobs -State $state) } catch { Write-PantheonStepError -State $State -Step 'Done jobs let go' -Err $_ } }   # (before the collections: they free it)
+                if (-not $state.GcStartAsked) { try { [void](Update-PantheonGcAfterStart -State $state) } catch { Write-PantheonStepError -State $State -Step 'Collection after the start' -Err $_ } }
+                if (($now - $state.GcClimbAt) -ge 60000) { try { [void](Update-PantheonGcAfterClimb -State $state) } catch { Write-PantheonStepError -State $State -Step 'Collection after a climb' -Err $_ } }
+                if ([long]$state.GcDueAt -gt 0) { try { [void](Invoke-PantheonGcAfterImport -State $state) } catch { Write-PantheonStepError -State $State -Step 'Collection after an import' -Err $_ } }
+                if ($meter) { $meter.Step('memory looked after', $sw) }
+                if (-not $state.MissionRowsReady) {
+                    try { $state.MissionRowsReady = [bool](Update-PantheonMissionRowsAhead -Settings $state.Settings) } catch { $state.MissionRowsReady = $true; Write-PantheonStepError -State $State -Step 'The missions made ready' -Err $_ }
+                    if ($meter) { $meter.Step('missions made ready', $sw) }
+                }
+                if ($slow -and -not $script:CodeAheadAsked) {
+                    try { [void](Start-PantheonCodeAhead -State $state) } catch { Write-PantheonStepError -State $State -Step 'The code for missions' -Err $_ }
+                    if ($meter) { $meter.Step('code for missions', $sw) }
+                }
+                if ($slow -or ($now - $state.GameFiles.checkedAt) -ge 60000) { try { Update-PantheonGameFilesWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Game files' -Err $_ } }
+                if ($meter) { $meter.Step('game files', $sw) }
+                if ($look -and ($now - $state.AlecaWatch.checkedAt) -ge 2000 -or $state.AlecaWatch.checkedAt -eq 0) { try { Update-PantheonAlecaWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'AlecaFrame watch' -Err $_ } }
+                if ($meter) { $meter.Step('AlecaFrame watch', $sw) }
+                if (($now - $state.DeWatch.checkedAt) -ge 60000) { try { Update-PantheonDeWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'DE check' -Err $_ } }
+                if ($meter) { $meter.Step('DE check', $sw) }   # (2026-12-27) apart from the event log: one of the two stood still for 4 s twice
+                if (($now - $state.EventWatch.checkedAt) -ge 60000) { try { Update-PantheonEventWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Event log' -Err $_ } }
+                if ($meter) { $meter.Step('event log', $sw) }
+                if ($look -and ($now - $state.EeWatch.checkedAt) -ge 2000 -or $state.EeWatch.checkedAt -eq 0) { try { Update-PantheonEeLogWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'EE.log watch' -Err $_ } }
+                if ($meter) { $meter.Step('EE.log watch', $sw) }
+                if ($look) { try { Update-PantheonLiveWatch -State $state } catch { Write-PantheonStepError -State $state -Step 'Live companion' -Err $_ } }
+                if ($meter) { $meter.Step('live (the whole look)', $sw, 100000) }
+                if ($state.RivenCheck) { try { Update-PantheonRivenScreen -State $state } catch { Write-PantheonStepError -State $State -Step 'Riven check' -Err $_ } }
+                if ($meter) { $meter.Step('Riven check', $sw) }
+                if (($now - $state.NewsWatch.checkedAt) -ge 30000) { try { Update-PantheonNewsWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'News watch' -Err $_ } }
+                if ($slow) { try { [void](Close-PantheonCutoutIfIdle) } catch { Write-PantheonStepError -State $State -Step 'Picture cut-out' -Err $_ } }   # (looks step 5) the model freed 20 seconds after the last picture
+                if ($meter) { $meter.Step('news watch', $sw) }
+                if (($now - $state.DeDropsCheckedAt) -ge 600000) { try { Update-PantheonDeDropsWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Drop tables watch' -Err $_ } }
+                if (($now - $state.VideosWatchAt) -ge 300000) { try { Update-PantheonVideosWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Videos watch' -Err $_ } }
+                if (($slow -and $state.TilesJob) -or ($now - $state.TilesWatchAt) -ge 300000) { try { Update-PantheonTilesWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Tiles watch' -Err $_ } }
+                if (($now - $state.TileShareAt) -ge 600000) { try { Update-PantheonTileShareWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Tile sharing' -Err $_ } }
+                if (($slow -and $state.TileSyncJob) -or ($now - $state.TileSyncAt) -ge 600000) { try { Update-PantheonTileSyncWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Common tiles' -Err $_ } }
+                if ($slow) { try { Update-PantheonProblemWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Problem watch' -Err $_ } }
+                if (($now - $state.ErrorShareAt) -ge 600000) { try { Update-PantheonErrorReportWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Error reports' -Err $_ } }
+                if ($meter) { $meter.Step('drop tables watch', $sw) }
+                if ($state.WorldJob -or $state.WorldJobsLeft.Count -or ($now - $state.Watch.checkedAt) -ge $script:WatchEveryMs) { try { Update-PantheonBackgroundWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Background watch' -Err $_ } }
+                if ($meter) { $meter.Step('background watch', $sw) }
+                if (($now - $state.AlertsAt) -ge $(if ($state.Alerts -and $state.Alerts.job) { 1000 } else { 30000 }) -and $env:PANTHEON_WATCH -ne 'off') { try { [void](Update-PantheonAlerts -State $state) } catch { Write-PantheonStepError -State $State -Step 'Alerts' -Err $_ } }
+                if ($meter) { $meter.Step('alerts', $sw) }
+                if ($state.UpdaterPanel -or ($now - $state.UpdaterClock.at) -ge $state.UpdaterClock.every) { try { Update-PantheonUpdaterWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Game updater' -Err $_ } }
+                if ($meter) { $meter.Step('game updater', $sw) }
+                if (($now - $state.AppUpdateWatch.checkedAt) -ge 60000) { try { Update-PantheonAppUpdateWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Pantheon updates' -Err $_ } }
+                if ($meter) { $meter.Step('Pantheon updates', $sw) }
+                if ($state.Tray -and (-not $meter -or ($now - $state.Watch.trayAt) -ge 5000 -or [Pantheon.LoopLook]::Asked($state.Tray.Box, $trayAsks))) { try { Update-PantheonTrayState -State $state } catch { Write-PantheonStepError -State $State -Step 'Tray' -Err $_ } }
+                if ($meter) { $meter.Step('tray', $sw) }
+                if (-not $meter -or $slow -or ($state.Tray -and $state.Tray.Box.OpenWindow) -or ($state.Window -and [Pantheon.LoopLook]::Asked($state.Window.Box, $windowAsks))) { try { Update-PantheonWindowState -State $state } catch { Write-PantheonStepError -State $State -Step 'Window' -Err $_ } }
+                elseif ($state.ShowEvent -and $state.ShowEvent.WaitOne(0)) { try { [void](Open-PantheonPage -State $state) } catch { Write-PantheonStepError -State $State -Step 'Window' -Err $_ } }   # (started again: the one asked for comes to the front)
+                if ($slow -or $state.SiteBrowser) { try { Update-PantheonSiteBrowserState -State $state } catch { Write-PantheonStepError -State $State -Step 'Site browser' -Err $_ } }
+                if ($meter) { $meter.Step('window', $sw) }
+                if ($slow) { try { [void](Write-PantheonDevMemoryLine -State $state) } catch { Write-PantheonStepError -State $State -Step 'Memory line' -Err $_ } }   # (2026-12-23) development builds only: dev-logwatch\memory.jsonl
+                if ($meter) { $meter.Step('memory line', $sw) }
+                # The steps above that held the loop for a second or more (Add-PantheonStall; Add-PantheonPerf tells its own).
+                while ($meter -and $meter.Stalls.Count) { $stall = $meter.Stalls.Dequeue(); try { Add-PantheonStall -State $state -Step $stall.Step -Ms $stall.Ms -Full $stall.Full -At $stall.At } catch { Write-PantheonStepError -State $State -Step 'A stall noted' -Err $_ } }
             }
             if (-not $pending.IsCompleted) { break }
             # Busy periods must not starve the watches (each limits itself to one check per 2 s).
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            try { Update-PantheonAlecaWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'AlecaFrame watch' -Err $_ }
-            try { Update-PantheonEeLogWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'EE.log watch' -Err $_ }
+            if (-not $quiet) {
+                try { Update-PantheonAlecaWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'AlecaFrame watch' -Err $_ }
+                try { Update-PantheonEeLogWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'EE.log watch' -Err $_ }
+            }
             try { Update-PantheonWindowState -State $state } catch { Write-PantheonStepError -State $State -Step 'Window' -Err $_ }   # a closed window or an "open" ask must not wait for a quiet moment
             Add-PantheonPerf -State $state -Name 'watches before a request' -Watch $sw
             $context = $listener.EndGetContext($pending); $pending = $null
@@ -8105,13 +9198,18 @@ function Start-PantheonHelper {
                 Add-PantheonPerf -State $state -Name 'a request waiting to be answered' -Ms $waitMs -Extra $waitEx -SlowMs 150
             }
             $askedHow = [string]$context.Request.HttpMethod
+            if ($askedHow -ne 'GET') { $quiet = $false; if ($state.Calm) { $state.Calm['busyAt'] = Get-PantheonNowMs }; $state.UpdaterClock.every = 15000 }   # (2026-12-27) something may be changed: the looks at every chance again
             $sw.Restart()
             try {
                 Invoke-PantheonRequest -Context $context -State $state
             } catch {
                 # (2026-12-23) An account file held by another program (the chosen account not known for a moment, an
                 # account's meta.json or the list held): 503 in plain words, tried again by the page, never a 500.
-                if ([string]$_.Exception.Message -like 'PantheonFileHeld: *') {
+                $trouble = $(try { Set-PantheonSaveTrouble -Err $_ -Settings $settings } catch { $null })
+                if ($trouble) {
+                    # (2026-12-27) the disk is full, or nothing can be written: said as it is, never "Internal error"
+                    try { Send-PantheonJson -Response $context.Response -Status 503 -Data @{ error = $trouble.text; saveTrouble = $trouble.kind } } catch { Write-Verbose 'the page is gone' }
+                } elseif ([string]$_.Exception.Message -like 'PantheonFileHeld: *') {
                     # (after 0.1.92, safe files) one of the player's own files held by another program: its own sentence
                     try { Send-PantheonJson -Response $context.Response -Status 503 -Data @{ error = ([string]$_.Exception.Message).Substring(18); busy = $true } } catch { }
                 } elseif (Test-PantheonAccountBusyError $_) {
@@ -8134,10 +9232,12 @@ function Start-PantheonHelper {
             }
             # (2026-12-15, the owner: "more resilient to freezing") The live companion too (it limits itself to one look
             # per 450 ms): a page asking once a second (Heimdall's own does) left it one look a second instead of two.
-            try { Update-PantheonLiveWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Live companion' -Err $_ }
-            Add-PantheonPerf -State $state -Name 'live (the whole look)' -Watch $sw -SlowMs 100000
-            try { Update-PantheonRivenScreen -State $state } catch { Write-PantheonStepError -State $State -Step 'Riven check' -Err $_ }
-            Add-PantheonPerf -State $state -Name 'Riven check' -Watch $sw
+            if (-not $quiet) {
+                try { Update-PantheonLiveWatch -State $state } catch { Write-PantheonStepError -State $State -Step 'Live companion' -Err $_ }
+                if ($meter) { $meter.Step('live (the whole look)', $sw, 100000) }
+            }
+            if ($state.RivenCheck) { try { Update-PantheonRivenScreen -State $state } catch { Write-PantheonStepError -State $State -Step 'Riven check' -Err $_ } }
+            if ($meter) { $meter.Step('Riven check', $sw) }
         }
         return 0
     } finally {
@@ -8154,6 +9254,9 @@ function Start-PantheonHelper {
         if ($state.NewsJob) { try { if (-not $state.NewsJob.Handle.IsCompleted) { $state.NewsJob.Shell.Stop() }; $state.NewsJob.Shell.Dispose() } catch { } }
         if ($state.VideosJob) { try { if (-not $state.VideosJob.Handle.IsCompleted) { $state.VideosJob.Shell.Stop() }; $state.VideosJob.Shell.Dispose() } catch { } }
     if ($state.TileShareJob) { try { [void]$state.TileShareJob.Shell.BeginStop($null, $null) } catch { } }
+    if ($state.TileSendJob) { try { [void]$state.TileSendJob.Shell.BeginStop($null, $null) } catch { } }
+    if ($state.TileSyncJob) { $state.TileSyncJob.Box.stop = $true; try { [void]$state.TileSyncJob.Shell.BeginStop($null, $null) } catch { } }
+    if ($state.AppUpdateWatch.job) { try { [void]$state.AppUpdateWatch.job.Shell.BeginStop($null, $null) } catch { } }
     if ($state.ErrorShareJob) { try { [void]$state.ErrorShareJob.Shell.BeginStop($null, $null) } catch { } }
     try { Stop-PantheonOracleFetch } catch { }
     if ($state.Outside) { try { Stop-PantheonOutsideReads -Reads $state.Outside } catch { Write-Host "Outside reads: not ended ($($_.Exception.Message))." } }
@@ -8170,8 +9273,14 @@ function Start-PantheonHelper {
         if ($state.UpdaterPanel) { try { Stop-PantheonUpdaterPanel -Panel $state.UpdaterPanel } catch { } }
     if ($state.Trail) { try { Stop-PantheonTrailReader -Reader $state.Trail } catch { } }
     if ($state.VendorReader) { try { Stop-PantheonVendorReader -Reader $state.VendorReader } catch { } }
+    if ($state.VaultMarks) { try { Stop-PantheonVaultMarks -Marks $state.VaultMarks.Run -WaitMs 1500; [void](Complete-PantheonVaultMarks -Marks $state.VaultMarks.Run) } catch { } }
+    if ($state.PSObject.Properties['Dialogue'] -and $state.Dialogue.d) { try { Stop-PantheonDialogue -D $state.Dialogue.d -Write ${function:Write-PantheonDialogueFile} } catch { } }
     if ($state.RivenCheck) { try { Stop-PantheonRivenCheck -Check $state.RivenCheck -Why 'end' -WaitMs 2000; [void](Complete-PantheonRivenCheck -Check $state.RivenCheck) } catch { } }
     if ($state.Overlay) { try { Stop-PantheonOverlay -Overlay $state.Overlay } catch { } }
+    if ($script:MadeAhead) {   # (started ahead and never used)
+        if ($script:MadeAhead['overlay']) { try { Stop-PantheonOverlay -Overlay $script:MadeAhead.overlay } catch { } }
+        if ($script:MadeAhead['trailReader']) { try { Stop-PantheonTrailReader -Reader $script:MadeAhead.trailReader } catch { } }
+    }
     }
 }
 

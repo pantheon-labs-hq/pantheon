@@ -26,6 +26,11 @@
     return s.compared === true && s.earlier === 1 && s.time.vs.state === 'best' && s.time.vs.best.n === 4 * MIN && slow.time.vs.state === 'behind' && same.time.vs.state === 'level' &&
       lost.compared === 'failed' && lost.time.vs === null && lost.time.n === MIN && B.newBests(lost).length === 0;
   });
+  T('mission bests (2026-12-27): the time the pause menu held a mission is not in its time, nor in the best\'s; one kept without it is as it was', () => {
+    const a = mis({ inMissionMs: 6 * MIN }), m = mis({ inMissionMs: 5 * MIN }), s = sum(m, [a], [tal(a, { pausedMs: 2 * MIN }), tal(m, { pausedMs: 30000 })]);
+    const old = sum(mis({ inMissionMs: 5 * MIN }), [a], [tal(a, {})]);
+    return s.time.n === 4.5 * MIN && s.time.vs.state === 'behind' && s.time.vs.best.n === 4 * MIN && old.time.n === 5 * MIN && old.time.vs.best.n === 6 * MIN;
+  });
   T('mission bests: the first of its kind has nothing to compare with, and is no new best', () => {
     const s = sum(mis({}), [], []);
     return s.earlier === 0 && s.time.vs.state === 'first' && B.newBests(s).length === 0;

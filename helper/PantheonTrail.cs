@@ -26,6 +26,7 @@ namespace Pantheon
         public bool First;         // the level's first crop: it starts the map, the pose is the origin
         public double X, Y;        // the arrow on the stitched map (map pixels: crop pixels / Step)
         public double Yaw;         // degrees: how far the map is turned from the level's first crop
+        public double Mean; public bool Twin;   // the line strength under the map's known lines; and whether a place turned round matches as well (TrailMatcher.Twin)
         public double Score;       // correlation of the crop's points with the map there (-1..1)
         public double Coverage;    // share of the crop's points that fell on known map
         public double Lead;        // best score minus the best one clearly elsewhere
@@ -426,7 +427,7 @@ namespace Pantheon
         Dictionary<long, byte[]> spill; long spillKey = long.MinValue; byte[] spillTile;
         static long TileKey(int lx, int ly) { return ((long)(lx >> 8) << 32) | (uint)(ly >> 8); }
         // (2026-12-25) What a map cell shows, on one scale for the kept bytes, the level's picture and the mission's picture
-        // (24 and up: a wall, TileOptions.WallGrey). Mode 3 keeps whitened line strength, which is signed (0: plain ground) and
+        // (24 and up: a wall). Mode 3 keeps whitened line strength, which is signed (0: plain ground) and
         // shaky until a few looks agree: a cell seen by fewer than ShownLooks looks counts for less, so what one look saw of
         // the scene behind the map stays out of the pictures.
         public float ShownGain = 40, ShownLooks = 4;
@@ -615,7 +616,7 @@ namespace Pantheon
             sum = null; cnt = null; mean = null; HasMap = false;
         }
 
-        // (2026-12-22, plan 56b: the tile atlas) The level's map for learning its tiles: the band's box plus LevelMargin map
+        // (2026-12-22, plan 56b) The level's map as a picture (only the checks ask for it now): the band's box plus LevelMargin map
         // px, as bytes (mean x 4 + 1; 0 unknown), in the level's frame. (2026-12-23) From the window and the spill, so the
         // whole level, not only the window's 2048 px; at most MaxLevelSide a side (the band's start kept; past that the
         // picture is LevelCut, and the spill goes on).
@@ -645,7 +646,7 @@ namespace Pantheon
             return Compose(ax, ay, w, h);
         }
 
-        // The level's map for learning (grey: the bytes above), its top left in the level's frame; null when nothing is kept.
+        // The level's map (grey: the bytes above), its top left in the level's frame; null when nothing is kept.
         public Bitmap LevelPicture(out int x0, out int y0)
         {
             int w, h; var b = LevelBytes(out x0, out y0, out w, out h); if (b == null) return null;
@@ -1259,6 +1260,7 @@ namespace Pantheon
             }
             if (best == null) return "no known map near the prediction";
             foreach (var m in fine) if (m[0] > second && Elsewhere(best, m)) second = m[0];
+            f.Mean = best[4]; foreach (var m in fine) if (Twin(best[0], best[4], best[1], m[0], m[4], m[1])) f.Twin = true;
             double z0 = best[0]; best = BetweenPixels(p, best, gx, gy, nf, everyF);
             PhaseMs[1] = sw.Elapsed.TotalMilliseconds;
             double ang = best[1] * Math.PI / 180, ca = Math.Cos(ang), sa = Math.Sin(ang);
@@ -1275,6 +1277,10 @@ namespace Pantheon
             if (sure < MinSure) return string.Format("not sure enough ({0:F1})", sure);
             return wide && sure < MinSureWide ? string.Format("a far match, not sure enough ({0:F1})", sure) : null;
         }
+        // (2026-12-27) A match turned round that is as good on what is known there. A score grows with how much of the map is
+        // known round the place, so the far end of a passage, seen for a moment only, would lose to the near end it looks like.
+        public double TwinTurn = 60, TwinMean = 0.75, TwinPart = 0.4;
+        bool Twin(double z, double mean, double yaw, double z2, double mean2, double yaw2) { return Math.Abs(((yaw2 - yaw) % 360 + 540) % 360 - 180) > TwinTurn && z2 >= TwinPart * z && mean2 >= TwinMean * mean; }
         // Clearly another place: more than 12 map px or 12 degrees away.
         static bool Elsewhere(double[] a, double[] b)
         {
@@ -1325,7 +1331,7 @@ namespace Pantheon
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             if (!HasMap) return new TrailFix { Why = "no map to find" };
-            double x0 = X, y0 = Y, yaw0 = Yaw, step = 2 * WideShiftRange; TrailFix best = null; int cp = CoarsePoints;
+            double x0 = X, y0 = Y, yaw0 = Yaw, step = 2 * WideShiftRange; TrailFix best = null; int cp = CoarsePoints; var all = new List<TrailFix>();
             Probe = true; CoarsePoints = Math.Min(cp, RelocPoints);   // many places to try: fewer points each
             try
             {
@@ -1335,12 +1341,15 @@ namespace Pantheon
                     double ox = i * step, oy = j * step; if (ox * ox + oy * oy > (radius + step / 2) * (radius + step / 2)) continue;
                     X = x0 + ox; Y = y0 + oy; Yaw = yaw0;
                     var f = Locate(p, 0, 0, 0, 180, WideShiftRange);
+                    if (f.Score > 0) all.Add(f);
                     if (f.Coverage >= MinCoverage && (best == null || f.Score > best.Score)) best = f;
                 }
             }
             finally { Probe = false; X = x0; Y = y0; Yaw = yaw0; CoarsePoints = cp; }
             if (best == null) return new TrailFix { Why = "no known map near the last place", Ms = sw.Elapsed.TotalMilliseconds };
             best.Ok = false; best.Wide = true; best.Ms = sw.Elapsed.TotalMilliseconds;
+            foreach (var f in all) if (f != best && Twin(best.Score, best.Mean, best.Yaw, f.Score, f.Mean, f.Yaw)) best.Twin = true;
+            if (best.Twin) { best.Why = "not found again: a place turned round fits as well"; return best; }
             if (best.Score < minRatio || best.Lead < minLead) { best.Why = string.Format("not found again (ratio {0:F2}, lead {1:F3})", best.Score, best.Lead); return best; }
             best.Ok = true; best.Why = "";
             X = best.X; Y = best.Y; Yaw = ((best.Yaw % 360) + 540) % 360 - 180; Fixes++;
@@ -1372,6 +1381,7 @@ namespace Pantheon
             finally { Probe = false; X = x; Y = y; Yaw = yaw; CoarsePoints = cp; }
             TrailFix best = null; foreach (var f in all) if (best == null || f.Score > best.Score) best = f; if (best == null) return null;
             foreach (var f in all) if (Dist(f.X, f.Y, best.X, best.Y) > 10 || Math.Abs(((f.Yaw - best.Yaw) % 360 + 540) % 360 - 180) > 20) best.Lead = Math.Min(best.Lead, best.Score - f.Score);
+            foreach (var f in all) if (f != best && Twin(best.Score, best.Mean, best.Yaw, f.Score, f.Mean, f.Yaw)) best.Twin = true;
             best.Wide = true; best.Ok = false; return best;
         }
         // A place found by Seek becomes the player's.
@@ -2197,9 +2207,19 @@ namespace Pantheon
         static double D(object o) { return Convert.ToDouble(o, System.Globalization.CultureInfo.InvariantCulture); }
         static int I(double v) { return (int)Math.Round(v); }   // PowerShell's [int]: to the nearest, halves to even
 
-        public static void Paint(Graphics g, int width, Color back, System.Collections.IList points, float[] band, string colour, double seconds, double k)
+        public static void Paint(Graphics g, int width, Color back, System.Collections.IList points, float[] band, string colour, double seconds, double k) { Paint(g, width, back, points, band, colour, seconds, k, null); }
+        // edge: the corners (x, y pairs from the arrow) of the shape nothing is drawn outside of (the corner minimap: MiniSpot.Edge); null: none.
+        public static void Paint(Graphics g, int width, Color back, System.Collections.IList points, float[] band, string colour, double seconds, double k, float[] edge)
         {
             if (points == null || points.Count < 2) return;
+            if (edge == null || edge.Length < 6) { Strokes(g, width, back, points, band, colour, seconds, k); return; }
+            var corners = new PointF[edge.Length / 2]; for (int i = 0; i < corners.Length; i++) corners[i] = new PointF(width / 2f + edge[2 * i], width / 2f + edge[2 * i + 1]);
+            var was = g.Save();
+            try { using (var shape = new GraphicsPath()) { shape.AddPolygon(corners); g.SetClip(shape, CombineMode.Intersect); } Strokes(g, width, back, points, band, colour, seconds, k); }
+            finally { g.Restore(was); }
+        }
+        static void Strokes(Graphics g, int width, Color back, System.Collections.IList points, float[] band, string colour, double seconds, double k)
+        {
             g.SmoothingMode = SmoothingMode.None;
             double half = width / 2.0, span = 1000.0 * Math.Max(1, seconds);
             if (band != null && band.Length >= 4)
@@ -2250,6 +2270,18 @@ namespace Pantheon
                 }
             }
         }
+        // (2026-12-27, the helper's memory) What a drawing of these points shows, as one word: another word, another drawing. The
+        // overlay asks at every look of the trail, up to ten times a second; put together in PowerShell, with the band counted
+        // number by number, it was most of what the overlay made and threw away in a mission. at: the arrow, area: the game's window.
+        public static string Key(System.Collections.IList points, float[] band, System.Collections.IList at, string colour, int[] area, long second)
+        {
+            var s = new System.Text.StringBuilder(16 * (points == null ? 0 : points.Count) + 80);
+            if (points != null) foreach (object o in points) { var p = (System.Collections.IList)o; s.Append(I(D(p[0]))).Append(',').Append(I(D(p[1]))).Append(';'); }
+            s.Append('|').Append(band == null ? 0 : band.Length).Append('|').Append(I(D(at[0]))).Append(',').Append(I(D(at[1]))).Append('|').Append(colour);
+            foreach (int a in area) s.Append('|').Append(a);
+            return s.Append('|').Append(second).ToString();
+        }
+
         static float Width(double fr, double k) { return (float)Math.Max(2.5, (2.5 + 2.0 * fr) * k); }
 
         // (2026-12-19, in-game cost) The part of the window Paint can draw on for these points and band: every segment Paint
@@ -2428,7 +2460,7 @@ namespace Pantheon
             // Torn away and not found yet: a poor match somewhere else is not the player's place.
             if (torn != null)
             {
-                if (f.Ok && Found(f, torn, usual, now)) { torn = null; if (learn) { M.Learn = true; M.Keep(pts); } }
+                if (f.Ok && Found(f, torn, usual, now) && Only(pts, f, torn, usual, now)) { torn = null; if (learn) { M.Learn = true; M.Keep(pts); } }
                 else if (f.Ok) { f.Ok = false; f.Why = "torn away, and a poor match here"; M.Back(torn[0], torn[1], torn[2], usual); }
             }
             if (f.Ok && (M.Learn || f.First)) { learntOn = M; learntAt = now; }
@@ -2554,6 +2586,16 @@ namespace Pantheon
             var was = maybe; bool same = was != null && now - was[3] <= 1000 && Dist(f.X, f.Y, was[0], was[1]) <= BlinkBase + BlinkSpeed * (now - was[3]) / 1000.0 && Turned(f.Yaw, was[2]) < 60;
             maybe = new[] { f.X, f.Y, f.Yaw, (double)now, same ? was[4] + 1 : 1 }; return maybe[4] >= (t == null ? 3 : 2);
         }
+        // (2026-12-27) Is this the only place that fits, of all the player can have reached since t? The search round the last place
+        // sees some 14 map px either way: a passage alike from both ends fits there turned right round, while the player is
+        // further on. Both directions of the camera are possible once it was out of sight, so neither says which it is.
+        bool Only(TrailMatcher.Points pts, TrailFix f, double[] t, double usual, long now)
+        {
+            if (++onlyLooks > 4 && onlyLooks % 2 != 0) return false;   // (the search is dear: after four, every second look)
+            double s = (now - t[3]) / 1000.0; var r = M.Seek(pts, t[0], t[1], 0, Math.Max(Dist(f.X, f.Y, t[0], t[1]), Math.Min(RelocMax, RelocBase + RelocSpeed * s)));
+            bool one = r == null || (Dist(r.X, r.Y, f.X, f.Y) <= 10 && Turned(r.Yaw, f.Yaw) <= 20 && r.Lead >= OnlyLead * usual && !r.Twin); if (one) onlyLooks = 0; return one;
+        }
+        public double OnlyLead = 0.2; int onlyLooks;
         // The first looks after the map was away: a good match near the last place, or the one place that fits as far round it
         // as the player can have walked. (Before, a poor match near by was taken, and the map then learned the wrong place.)
         TrailFix Return(TrailMatcher.Points pts, TrailFix f, long now, double usual, bool learn)
@@ -2574,6 +2616,7 @@ namespace Pantheon
                 }
                 M.Take(r); f = r; Relocated++;
             }
+            else if (!Only(pts, f, back, usual, now)) { M.Back(back[0], back[1], back[2], usual); f.Ok = false; f.Why = "the map is back, and another place fits as well"; return f; }
             f.Leap = false; back = maybe = null; if (learn) { M.Learn = true; M.Keep(pts); }
             return f;
         }

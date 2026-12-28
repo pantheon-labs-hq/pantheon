@@ -27,6 +27,7 @@
 param([Parameter(Mandatory)][string]$ConfigFile, [string]$BundleFile, [string]$ItemLists, [Parameter(Mandatory)][string]$OutFile,
     [string]$WikiSource, [string]$SavePagesTo, [string]$ProgressFile, [string]$FactionsJson, [switch]$SkipNightwave)
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 Set-StrictMode -Off   # the reading rules below were written without strict mode (a page entry may have no 'page'); a caller's strict mode must not change them
 $cfg = Get-Content -LiteralPath $ConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $factionList = if ($FactionsJson) { @(Get-Content -LiteralPath $FactionsJson -Raw -Encoding UTF8 | ConvertFrom-Json) } else { @($cfg.factions) }
@@ -114,7 +115,7 @@ function Resolve-PageImages([string[]]$titles) {
     $todo = @($titles | Where-Object { $_ -and -not $pageImg.ContainsKey($_) } | Select-Object -Unique)
     if (-not $todo.Count) { return }
     $q = 'action=query&format=json&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=96&titles=' + [uri]::EscapeDataString(($todo -join '|'))
-    $res = Invoke-RestMethod -Uri ("https://wiki.warframe.com/api.php?" + $q) -UserAgent $ua
+    $res = (Invoke-PantheonWebRead -Uri ("https://wiki.warframe.com/api.php?" + $q) -UserAgent $ua -TimeoutSec 30).Content | ConvertFrom-Json
     $map = @{}; foreach ($t in $todo) { $map[$t] = $t }
     foreach ($n in @($res.query.normalized)) { if ($n) { foreach ($k in @($map.Keys)) { if ($map[$k] -eq $n.from) { $map[$k] = $n.to } } } }
     foreach ($r in @($res.query.redirects)) { if ($r) { foreach ($k in @($map.Keys)) { if ($map[$k] -eq $r.from) { $map[$k] = $r.to } } } }
@@ -134,7 +135,7 @@ function Get-WikiRaw([string]$title) {
         } else {
             $url = 'https://wiki.warframe.com/w/' + [uri]::EscapeDataString($title.Replace(' ', '_')) + '?action=raw'
             # raw pages come without a charset, so .Content would read them as Latin-1 (accented names came out garbled)
-            try { $t = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -Uri $url -UserAgent $ua -TimeoutSec 30).RawContentStream.ToArray()) } catch { return '' }
+            try { $t = [Text.Encoding]::UTF8.GetString((Invoke-PantheonWebRead -Uri $url -UserAgent $ua -TimeoutSec 30).RawContentStream.ToArray()) } catch { return '' }
             $script:wikiRequests++
             Start-Sleep -Milliseconds 250
             # A web page where wiki text was asked for (a bot check) is not a page of wares.
@@ -339,7 +340,7 @@ function Resolve-Files([string[]]$files) {
     for ($i = 0; $i -lt $todo.Count; $i += 50) {
         $batch = $todo[$i..([Math]::Min($i + 49, $todo.Count - 1))]
         $q = 'action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=96&titles=' + [uri]::EscapeDataString((($batch | ForEach-Object { "File:$_" }) -join '|'))
-        $res = Invoke-RestMethod -Uri ("https://wiki.warframe.com/api.php?" + $q) -UserAgent $ua
+        $res = (Invoke-PantheonWebRead -Uri ("https://wiki.warframe.com/api.php?" + $q) -UserAgent $ua -TimeoutSec 30).Content | ConvertFrom-Json
         $norm = @{}
         foreach ($n in @($res.query.normalized)) { if ($n) { $norm[$n.from] = $n.to } }
         $urls = @{}
@@ -356,7 +357,7 @@ function Save-Thumb([string]$file, [string]$folder) {
     $rel = "$folder/$hash.$ext"
     $path = Join-Path $iconDir $rel
     if (-not (Test-Path $path)) {
-        try { Invoke-WebRequest -UseBasicParsing -Uri $url -UserAgent $ua -OutFile $path; Start-Sleep -Milliseconds 100 } catch { return $null }
+        try { [void](Invoke-PantheonWebRead -Uri $url -UserAgent $ua -TimeoutSec 30 -OutFile $path); Start-Sleep -Milliseconds 100 } catch { return $null }
     }
     $rel
 }

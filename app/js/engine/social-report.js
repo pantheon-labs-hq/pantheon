@@ -46,7 +46,7 @@
   // What "Forget me" clears on this PC: everything that only made sense with the relay (the relay switch and what was
   // sent to it, requests, presence, help parts' last publish, my squad post, joins and squad search, my posts, comments and reactions,
   // the name listing and profile picture sent, links with friends). Kept:
-  // the identity and its card, friends, the rules agreed, sharing choices, the 13+ tick and the recovery kit's dates.
+  // the identity and its card, friends, the rules agreed, sharing choices, the 18+ tick and the recovery kit's dates.
   const RELAY_FIELDS = ['refused', 'askersSent', 'requests', 'help', 'squad', 'squadAsked', 'finder', 'posts', 'miles', 'said', 'faceSent', 'nameListSent', 'link'];
   function forgetLocal(me) {
     const m = Object.assign({}, me || {});

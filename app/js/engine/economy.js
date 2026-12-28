@@ -47,7 +47,7 @@
           break;
         }
         case 'flat': total += num(g.amount) * (per == null ? 0 : per) / 60; break;
-        case 'percent-max': total += num(g.amount) / 100 * of * (per == null ? (g.rate ? 1 : 0) : per / 60); break;
+        case 'percent-max': total += num(g.amount) / 100 * of * u.shareOfMax(g, entry, per, ctx.R.buffSeconds); break;
         case 'percent': {
           const from = String(g.from || ''), chance = entry.chance != null ? entry.chance / 100 : 1;
           const pick = /energy (orb|pickup)/i.test(from) ? u.ORB.energy * ctx.orbs.energy : /health (orb|pickup)/i.test(from) ? u.ORB.health * ctx.orbs.health : 0;

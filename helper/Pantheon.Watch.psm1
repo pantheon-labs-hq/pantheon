@@ -14,6 +14,7 @@
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) one quick retry on 5xx
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # The engine files the watch runs, in load order. They must keep to the syntax chakra.dll reads (see watch.js).
@@ -195,7 +196,7 @@ function Read-PantheonWorldSource {
             # said nothing held the helper's thread 31.5 s instead of 15. The budget is now the time limit itself: a
             # quick 5xx or a refused connection is still tried once more, a fetch that timed out is not.
             $box = @{ answer = $null }
-            [void](Invoke-PantheonWithRetry -Kind 'world' -BudgetMs ([long]$TimeoutSec * 1000) -Action { $box.answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec })
+            [void](Invoke-PantheonWithRetry -Kind 'world' -BudgetMs ([long]$TimeoutSec * 1000) -Action { $box.answer = Invoke-PantheonWebRead -Uri $Source -TimeoutSec $TimeoutSec -WholeSec 60 -MaxBytes 33554432 })
             $text = $box.answer.Content
         } else {
             $text = [System.IO.File]::ReadAllText($Source, $script:Utf8NoBom)

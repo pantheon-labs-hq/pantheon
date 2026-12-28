@@ -13,23 +13,25 @@
 // The highest Mastery Rank with an insignia in app/img/mastery (its sources.json says the same).
 const TODAY_INSIGNIA_HIGHEST = 51;
 
-// The day's resets and rotations on a line of the next 24 hours: a dot for each, its name above or below by turns.
-// items: [{ name, to }] (unix ms), soonest first.
+// The day's resets and rotations on a line of the next 24 hours: a dot for each, and under it what comes when, with
+// things that end together in one entry. The names stood on the line itself, where resets an hour or two apart lay over
+// each other, and the drawing was stretched to the card's width with the letters in it.
+// items: [{ name, to }] (unix ms), soonest first; the first one is the card's heading, so the list leaves it out.
 function todayTimeline(items, now) {
-  const NS = 'http://www.w3.org/2000/svg', W = 600, H = 70, DAY = 86400000;
-  const mk = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text != null) n.textContent = text; return n; };
-  const x = t => 12 + Math.max(0, Math.min(1, (t - now) / DAY)) * (W - 24);
-  const svg = mk('svg', { class: 'today-line', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', role: 'img',
+  const NS = 'http://www.w3.org/2000/svg', DAY = 86400000;
+  const mk = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  const x = t => (2 + Math.max(0, Math.min(1, (t - now) / DAY)) * 96).toFixed(2) + '%';
+  const svg = mk('svg', { class: 'today-line', width: '100%', height: '20', role: 'img',
     'aria-label': 'The next 24 hours: ' + (items.length ? items.map(i => i.name + ' ' + kairosIn(i.to, now)).join(', ') : 'no resets') });
-  svg.append(mk('line', { class: 'today-line-rail', x1: '12', x2: String(W - 12), y1: '35', y2: '35' }));
-  svg.append(mk('circle', { class: 'today-line-now', cx: '12', cy: '35', r: '5' }), mk('text', { class: 'today-line-end', x: String(W - 12), y: items.some((it, i) => i % 2 && x(it.to) > W - 160) ? '18' : '62', 'text-anchor': 'end' }, '24 h'));
-  items.forEach((it, i) => {
-    const cx = x(it.to);
-    svg.append(mk('circle', { class: 'today-line-dot' + (i === 0 ? ' today-line-next' : ''), cx: cx.toFixed(1), cy: '35', r: i === 0 ? '7' : '5' }, null));
-    const label = mk('text', { class: 'today-line-label', x: cx.toFixed(1), y: i % 2 ? '62' : '18', 'text-anchor': cx < 60 ? 'start' : cx > W - 60 ? 'end' : 'middle' }, it.name);
-    svg.append(label);
-  });
-  return svg;
+  svg.append(mk('line', { class: 'today-line-rail', x1: '2%', x2: '98%', y1: '10', y2: '10' }), mk('circle', { class: 'today-line-now', cx: '2%', cy: '10', r: '5' }));
+  items.forEach((it, i) => svg.append(mk('circle', { class: 'today-line-dot' + (i === 0 ? ' today-line-next' : ''), cx: x(it.to), cy: '10', r: i === 0 ? '7' : '5' })));
+  const groups = [];
+  for (const it of items.slice(1)) {
+    const text = PantheonKairos.span(it.to - now), last = groups[groups.length - 1];
+    if (last && last.text === text) last.names.push(it.name); else groups.push({ text, names: [it.name] });
+  }
+  return el('div', {}, svg, el('div', { class: 'today-line-ends', 'aria-hidden': 'true' }, el('span', {}, 'Now'), el('span', {}, '24 h')),
+    groups.length ? el('ul', { class: 'plain today-line-names' }, ...groups.map(g => el('li', {}, el('b', {}, g.text), ' ' + g.names.join(', ')))) : null);
 }
 
 // A goal's parts as a row of small bars, lit for each part already in hand. tree: PantheonGoals.plan's tree.
@@ -172,9 +174,11 @@ function todayData(again) {
           if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(again);
           // ("Read the wiki lines too") Gear the Market sells built is a purchase in credits: the wiki's lines say which.
           if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(again);
+          if (typeof ganeshaWantPrices === 'function') ganeshaWantPrices(again);
           const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
           // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
-          plan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
+          plan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined,
+            blueprintPrice: typeof ganeshaBlueprintPrice === 'function' ? ganeshaBlueprintPrice : undefined });
         } catch (e) { plan = null; }
       }
       return { loaded: !!ganeshaGoals, open: (ganeshaGoals || []).filter(g => !g.done), plan };

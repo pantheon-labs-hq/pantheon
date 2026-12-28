@@ -27,7 +27,7 @@ foreach ($a in 'mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Wi
 $parse = [Microsoft.CodeAnalysis.CSharp.CSharpParseOptions]::new([Microsoft.CodeAnalysis.CSharp.LanguageVersion]::CSharp5)
 $options = [Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).WithAllowUnsafe($true).WithWarningLevel(4)
 # The files the helper compiles together; every other file by itself.
-$together = @(, @('PantheonTrailWide.cs', 'PantheonTileLib.cs'))
+$together = @(@('PantheonTrailWide.cs', 'PantheonTileLib.cs', 'PantheonTileCommon.cs', 'PantheonTileFix.cs', 'PantheonTileReview.cs', 'PantheonTileTags.cs', 'PantheonTileTagFill.cs'), @('PantheonVoice.cs', 'PantheonVoiceListen.cs', 'PantheonPressCue.cs', 'PantheonPickupCue.cs', 'PantheonDialogue.cs'))
 $alone = @(Get-ChildItem -LiteralPath $helper -Filter '*.cs' | ForEach-Object Name | Where-Object { @($together | ForEach-Object { $_ }) -notcontains $_ } | Sort-Object)
 $found = foreach ($set in @($alone | ForEach-Object { , @($_) }) + $together) {
     $trees = [Microsoft.CodeAnalysis.SyntaxTree[]]@($set | ForEach-Object {
@@ -73,6 +73,13 @@ $asCode = foreach ($f in @('helper', 'tools', 'trainer' | ForEach-Object { Get-C
     }
 }
 Say 'no script runs text as code' @($asCode)
+
+# (2026-12-27) AGENTS.md rule C4: Malwarebytes took a test script for a hidden one, as it joined letters by their character codes.
+# A set of signs goes into a pattern as '\uE000-\uF8FF', a name with an accent through JSON ('"H\u00F6llvania"' | ConvertFrom-Json).
+$spelled = foreach ($f in @('helper', 'trainer' | ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $repo $_) -Recurse -File -ErrorAction SilentlyContinue } | Where-Object { $_.Extension -in '.ps1', '.psm1' })) {
+    Select-String -LiteralPath $f.FullName -Pattern '[A-Za-z]'' \+ (\[string\])?\[char\]\d', '\[char\]\d\w* \+ (''[A-Za-z-]|(\[string\])?\[char\]\d)' | ForEach-Object { "$($f.Name) line $($_.LineNumber)" }
+}
+Say 'no script a player gets builds a word or a set of signs from character codes' @($spelled)
 
 $connect = Import-Module (Join-Path $helper 'Pantheon.Connect.psm1') -PassThru -DisableNameChecking -ErrorAction SilentlyContinue 2>$null
 $quiet = @(& $connect { Get-PantheonBrowserQuietFlags }); $robust = [IO.File]::ReadAllText((Join-Path $repo 'tools/Test-Robust.ps1'))

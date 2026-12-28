@@ -144,6 +144,12 @@
     if (entry.cooldown) x = Math.min(x, 60 / entry.cooldown);
     return x;
   }
+  // How much of a give that is a share of a maximum counts a second. per: triggers a minute (null: it holds all the
+  // time). Once a trigger; one that runs a second at a time (rate) lasts its duration after each, never more than all the time.
+  function shareOfMax(g, entry, per, buffSeconds) {
+    if (per == null) return g.rate ? 1 : 0;
+    return g.rate ? Math.min(1, per * (entry.duration || buffSeconds) / 60) : per / 60;
+  }
   // Energy (or, for a kit that runs on shields, shields) a second from one entry (orbs as energy), and a multiplier if
   // it is one.
   function energyOf(entry, ctx, res) {
@@ -154,7 +160,7 @@
       const isEnergy = shield ? g.resource === 'shield' : g.resource === 'energy' || (g.resource === 'orb' && g.orb !== 'health');
       if (!isEnergy) continue;
       if (shield && g.unit === 'convert' && /enemy's shields/i.test(g.from || '')) { total += num(g.amount) / 100 * ctx.R.enemyShieldsArmour * (r0 || 0) / 60; continue; }
-      if (shield && g.unit === 'percent-max') { total += num(g.amount) / 100 * ctx.maxShield * (r0 == null ? (g.rate ? 1 : 0) : limit(r0, entry) / 60); continue; }
+      if (shield && g.unit === 'percent-max') { total += num(g.amount) / 100 * ctx.maxShield * shareOfMax(g, entry, r0 == null ? null : limit(r0, entry), ctx.R.buffSeconds); continue; }
       const cont = r0 == null;
       const per = cont ? (entry.cooldown ? 60 / entry.cooldown : null) : limit(r0, entry);
       switch (g.unit) {
@@ -166,7 +172,7 @@
         }
         case 'flat': total += num(g.amount) * (per == null ? 0 : per) / 60; break;
         // A share of max energy: once per event, or a second while it holds (rate).
-        case 'percent-max': total += num(g.amount) / 100 * ctx.maxEnergy * (per == null ? (g.rate ? 1 : 0) : per / 60); break;
+        case 'percent-max': total += num(g.amount) / 100 * ctx.maxEnergy * shareOfMax(g, entry, per, ctx.R.buffSeconds); break;
         case 'percent': {
           const from = String(g.from || '');
           const pick = /health/i.test(from) ? ORB.health * ctx.orbs.health : /energy (orb|pickup)/i.test(from) ? ORB.energy * ctx.orbs.energy : 0;
@@ -281,7 +287,7 @@
     return { headline, lines, how };
   }
 
-  const api = { ORB, BASELINE, CHANNEL_DRAIN, abilityNeed, eventsPerMinute, limit, evaluate, card };
+  const api = { ORB, BASELINE, CHANNEL_DRAIN, abilityNeed, eventsPerMinute, limit, shareOfMax, evaluate, card };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonUptime = api;
 })(typeof window !== 'undefined' ? window : globalThis);

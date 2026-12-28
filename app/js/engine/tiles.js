@@ -24,13 +24,20 @@
     return maybeTitles(tile).length ? 'maybe' : 'unnamed';
   }
 
-  // The places the page offers, by name, the unknown one last: { place, title, tiles, named, full }. A tile seen in two
+  // (2026-12-27) A tile from the common set, not from the player's own missions, and who it is from in words.
+  function isCommon(tile) { return !!tile && Number.isInteger(tile.common); }
+  function commonFrom(tile) {
+    if (tile.common < 2) return tile.reviewed ? 'checked by hand' : 'from another player';
+    return 'from ' + tile.common + ' players' + (tile.reviewed ? ', checked by hand' : '');
+  }
+
+  // The places the page offers, by name, the unknown one last: { place, title, tiles, named, full, common }. A tile seen in two
   // places counts in both.
   function places(tiles) {
     const all = new Map();
     for (const t of (Array.isArray(tiles) ? tiles : [])) for (const key of placesOf(t)) {
-      if (!all.has(key)) all.set(key, { place: key, title: placeTitle(key), tiles: 0, named: 0, full: 0 });
-      const s = all.get(key); s.tiles++; if (nameTitle(t.name)) s.named++; if (t.full) s.full++;
+      if (!all.has(key)) all.set(key, { place: key, title: placeTitle(key), tiles: 0, named: 0, full: 0, common: 0 });
+      const s = all.get(key); s.tiles++; if (nameTitle(t.name)) s.named++; if (t.full) s.full++; if (isCommon(t)) s.common++;
     }
     return [...all.values()].sort((a, b) => !a.place - !b.place || a.title.localeCompare(b.title));
   }
@@ -131,5 +138,5 @@
     return { x: hold(view.x, whole.x, whole.x + whole.w - view.w), y: hold(view.y, whole.y, whole.y + whole.h - view.h), w: view.w, h: view.h };
   }
 
-  global.PantheonTiles = { nameTitle, maybeTitles, placeTitle, placesOf, sureness, places, placeTiles, doorLine, rings, curves, bigDrawing, drawnBox, zoomed, kept };
+  global.PantheonTiles = { nameTitle, maybeTitles, placeTitle, placesOf, sureness, isCommon, commonFrom, places, placeTiles, doorLine, rings, curves, bigDrawing, drawnBox, zoomed, kept };
 })(typeof window !== 'undefined' ? window : globalThis);

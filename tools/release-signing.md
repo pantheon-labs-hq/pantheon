@@ -12,26 +12,33 @@ It does not protect against a harmful change that the maintainer signs, or again
 |---|---|---|
 | The check | `helper/Pantheon.Signature.psm1`, used by `Pantheon.AppUpdate.psm1` | yes |
 | The public keys a copy trusts | `helper/release-keys.json` | yes |
-| Making the keys | `tools/New-ReleaseKey.ps1` | no |
-| Signing a release | `tools/Sign-Release.ps1` | no |
+| Making the keys | `tools/Make-ReleaseKey.cmd`, which starts `tools/New-ReleaseKey.ps1` | no |
+| Trying the key without signing a release | `tools/Try-ReleaseKey.cmd` | no |
+| Opening the signing window after a build, and checking what came of it | `tools/Open-SigningWindow.ps1` | no |
+| Signing a release | `tools/Sign-Release.cmd`, which starts `tools/Sign-Release.ps1` | no |
 | The tests, with throwaway keys | `tools/Test-ReleaseSigning.ps1` | no |
 
 `Pantheon-<version>.zip.signed.txt` names the version, the zip, its size and SHA-256 and the key, and carries an RSA-3072 signature over exactly those lines. A copy with keys refuses a release without this file, with a key it does not know, or signed for another version. It also refuses one that is not newer than itself, and one that has no keys of its own. If its own key list is missing or damaged it installs nothing.
 
-The private keys and the passphrase are the maintainer's alone. No assistant makes, holds or asks for them.
+The private keys and the passphrase are the maintainer's alone. No assistant makes, holds or asks for them. An assistant may open the signing window, and learns only how it ended. The passphrase is stored nowhere on the PC, also not to save the maintainer the paste: an assistant or a program there could then sign by itself.
 
 ## Once: making the keys
-1. The maintainer runs `tools\New-ReleaseKey.ps1` in their own PowerShell window. It makes `everyday.key`, `spare.key` and `release-keys.json`.
-2. The maintainer moves `spare.key` to a USB stick kept elsewhere, and keeps the passphrase in a password manager.
+1. The maintainer double-clicks `tools\Make-ReleaseKey.cmd` (or runs `tools\New-ReleaseKey.ps1` in their own PowerShell window). It makes `everyday.key`, `spare.key` and `release-keys.json`.
+2. The maintainer moves `spare.key` off the PC, to a USB stick or a private, unshared folder in their cloud storage, and keeps the passphrase only in a password manager. The file is encrypted with the passphrase (AES-256, key from 600,000 rounds of PBKDF2 with SHA-256), so whoever gets the file alone would have to guess the passphrase. In cloud storage that makes a long random one matter more, and the passphrase must not be in the same account.
 3. `release-keys.json`, which is public, replaces `helper/release-keys.json`. This goes through the tests like any change.
 
+4. The maintainer double-clicks `tools\Try-ReleaseKey.cmd` once before the first signed release, or pastes the passphrase into the window that `tools\Open-SigningWindow.ps1 -Trial` opens. It shows that the saved passphrase opens the key, while a new pair is still easy to make: once a release carries these keys, copies expect them.
+
+Made on 2026-12-27: everyday `93487993ac37cf74`, spare `6c260a08030e5c5b`.
+
 ## Every release
-1. Build it (`tools\Build-Release.ps1`), after `git fetch --tags origin`.
-2. The maintainer runs `tools\Sign-Release.ps1` and types the passphrase.
-3. Publish three files together: the zip, `.sha256.txt` and `.signed.txt`. The `.sha256.txt` stays for good: copies up to 0.1.92 need it.
+1. Try the update from the newest public version: `tools\Try-Update.ps1 -Before <its zip>`. It installs a made-up release of this tree over it, in a scratch folder with throwaway keys. Then build (`tools\Build-Release.ps1`), after `git fetch --tags origin`.
+2. In the folder it was built in, whoever does the release runs `tools\Open-SigningWindow.ps1`. It first checks that the zip can be signed, then opens a window on the maintainer's desktop that already has the right zip and `everyday.key`. The maintainer pastes the passphrase and presses Enter, with three tries. The window signs, takes the passphrase off the clipboard and closes. The script then checks the signature as players' copies do, and ends without an error only when they will accept it. `-KeyFile` names the spare instead.
+   By hand: double-click `tools\Sign-Release.cmd` in the same folder.
+3. Publish three files together: the zip, `.sha256.txt` and `.signed.txt`. The `.sha256.txt` stays for good: copies up to 0.1.96 need it.
 
 ## How older copies get there
-Copies up to 0.1.92 know nothing of signatures. They take the first release with keys in it by its checksum, as they do now, and check signatures from then on. That one step can't be made safer afterwards. A copy that skips releases takes the same single step, whichever release it lands on.
+Copies up to 0.1.96 know nothing of signatures. They take the first release with keys in it by its checksum, as they do now, and check signatures from then on. That one step can't be made safer afterwards. A copy that skips releases takes the same single step, whichever release it lands on.
 
 ## When something goes wrong
 | What | What to do |

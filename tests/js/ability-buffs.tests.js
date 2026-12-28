@@ -79,7 +79,7 @@
   T('Xata\'s Whisper: a second Void hit, 26% x 130% = 33.8% of the whole hit: 1.338 x the hit', () =>
     just(sum("Xata's Whisper", 1.3), { extraVoid: 0.338 }) && near(shot(gun(), sum("Xata's Whisper", 1.3)).perShot, bare() * 1.338));
   T('Toxic Lash: a second Toxin hit, 30% on guns and twice that, 60%, on melee', () =>
-    just(sum('Toxic Lash', 1), { extraToxin: 0.3 }) && just(sum('Toxic Lash', 1, { melee: true }), { extraToxin: 0.6 }));
+    just(sum('Toxic Lash', 1), { extraToxin: 0.3, extraSureToxin: 1 }) && just(sum('Toxic Lash', 1, { melee: true }), { extraToxin: 0.6, extraSureToxin: 1 }));
   T('Nourish: Viral like an elemental mod on the base damage, 75% x 130% = 97.5%: (30 + 29.25) x 2.65 with Serration; Helminth 45%', () =>
     just(sum('Nourish', 1.3), { elemViral: 0.975 }) && near(shot(gun(), sum('Nourish', 1.3), [dmgMod(165)]).perShot, (bare() + 29.25) * 2.65) && just(sum('Nourish', 1, { helminth: true }), { elemViral: 0.45 }));
   T('Wrathful Advance: final critical chance on melee only, +200%; Helminth +100%; nothing on a gun', () =>

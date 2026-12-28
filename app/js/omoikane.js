@@ -42,6 +42,23 @@ function omoikaneBuildList(idx) {
   }
   return out.sort((x, y) => x.label.localeCompare(y.label));
 }
+// (2026-12-27) A short mark of what these builds are made of: when each saved one was kept, and what is fitted on your own
+// items. Omoikane, Thoth and Athena work a build out again when it changes; they went by the number of mods and items you
+// own, so a build saved again, or a weapon fitted anew in the game, kept its old figures until that number changed.
+const omoikaneMarks = new WeakMap();   // the account -> its mark (made once for each copy of the account)
+function omoikaneAccountMark() {
+  if (!account) return 'none';
+  let mark = omoikaneMarks.get(account);
+  if (mark === undefined) {
+    const text = JSON.stringify([(account.arsenal || []).map(a => (a.builds && a.builds.length ? [a.id, a.type, a.rank, a.features, a.polarized, a.valence, a.incarnon, a.skillTree, a.shards, a.builds] : a.type)), (account.mods || []).map(m => [m.type, m.rank])]);
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+    mark = text.length.toString(36) + (h >>> 0).toString(36);
+    omoikaneMarks.set(account, mark);
+  }
+  return mark;
+}
+function omoikaneBuildsMark(list) { return omoikaneAccountMark() + '|' + list.map(e => e.key + (e.saved ? ':' + (e.saved.savedAt || '') : '')).join(','); }
 // A config on an owned weapon in the saved shape, read the way Hephaestus reads it; the build on Hephaestus's
 // screen is put back afterwards.
 function omoikaneEquippedSaved(idx, entry) {
@@ -246,7 +263,7 @@ function omoikaneCompareSection() {
   kids.push(el('p', {}, add, ' ', typeof clearSelection === 'function' ? clearSelection('omoikane-compare') : null), el('p', {}, 'Enemies at level ', lvl, ' ', el('label', {}, sp, ' Steel Path')));
   if (C.picks.length < 2) { kids.push(el('p', { role: 'status' }, C.picks.length ? 'Add one more build to compare with ' + list.find(e => e.key === C.picks[0]).label + '.' : 'Pick two builds to start.')); return wrap(); }
   const targets = PLANNER_TARGETS.filter(t => wiki.enemies[t.name]);
-  const key = [catalogueBuild, C.picks.join(','), C.level, C.steelPath, account ? account.mods.length : 0].join('|');
+  const key = [catalogueBuild, C.picks.join(','), C.level, C.steelPath, omoikaneBuildsMark(C.picks.map(k => list.find(e => e.key === k)).filter(Boolean))].join('|');
   if (C.key !== key) { C.key = key; C.cols = C.picks.map(k => omoikaneCompareMeasure(idx, list.find(e => e.key === k), targets)); }
   const n0 = x => Math.round(x).toLocaleString(PantheonFormat.locale()), p1 = x => (Math.round(x * 1000) / 10).toLocaleString(PantheonFormat.locale()) + '%';
   const time = s => (s < 10 ? Math.round(s * 10) / 10 + ' s' : s < 60 ? Math.round(s) + ' s' : s < 600 ? Math.round(s / 6) / 10 + ' min' : 'over 10 min');
@@ -308,6 +325,7 @@ function omoikaneFrameCompareSection() {
   const list = (Array.isArray(frameBuilds) ? frameBuilds : []).map(b => ({ key: b.id, build: b, frame: frames.find(f => f.id === b.frame) })).filter(e => e.frame)
     .map(e => Object.assign(e, { label: (e.build.name || 'Build') + ' · ' + e.frame.name })).sort((a, b) => a.label.localeCompare(b.label));
   kids.push(el('p', { class: 'dim' }, 'Put two to four of your saved Warframe builds side by side. The best number of each row is marked.'));
+  if (list.length < 2 && readFailed('frameBuilds')) { kids.push(el('p', { role: 'status' }, 'Your saved Warframe builds ' + READ_FAILED_WORDS)); return wrap(); }
   if (list.length < 2) { kids.push(el('p', { role: 'status' }, 'You need at least two saved Warframe builds to compare. Save builds on Hephaestus\'s Warframe tab.')); return wrap(); }
   C.picks = C.picks.filter(k => list.some(e => e.key === k)).slice(0, OMOIKANE_COMPARE_MAX);
   const redraw = () => { C.key = ''; omoikaneRedraw(); };
@@ -385,7 +403,7 @@ function renderOmoikane() {
   // The same sources Ganesha, Kairos and Seshat read; each is asked for once and the page redraws when it arrives.
   if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
   if (ganeshaVendors === null) loadGaneshaVendors().then(omoikaneRedraw);
-  if (ganeshaMarket === null) loadGaneshaMarket().then(omoikaneRedraw);
+  ganeshaWantPrices(omoikaneRedraw);
   if (ganeshaResearch === null) loadGaneshaResearch().then(omoikaneRedraw);
   if (typeof kairosWorld !== 'undefined' && kairosWorld === null) loadKairosWorld().then(omoikaneRedraw);
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
@@ -417,7 +435,8 @@ function renderOmoikane() {
   if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(omoikaneRedraw);
   const c = PantheonOmoikane.counsel(active, index, account, { gathered, masteryOf, name: ganeshaName, offers: ganeshaOffers, found, creditsPerDay: pace,
     noWay: typeof ganeshaNoWay === 'function' ? ganeshaNoWay : undefined,   // ("Offer marked, fill later") goals with no known recipe or shop
-    bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
+    bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined,
+    blueprintPrice: typeof ganeshaBlueprintPrice === 'function' ? ganeshaBlueprintPrice : undefined });
 
   // ---------- Do next ----------
   const open = page => el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => show(page) }, 'Open ' + OMOIKANE_PAGE_NAME[page]);

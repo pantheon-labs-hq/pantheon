@@ -10,7 +10,7 @@
   const REFS = ['intact', 'exceptional', 'flawless', 'radiant'];
   const OWNED_MAX = 1500, NEEDS_MAX = 1500, NAME_MAX = 60, SQUAD = 4;
 
-  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '');
   const keyOf = name => str(name, NAME_MAX).toLowerCase().replace(/\s+relic$/, '').replace(/\s+/g, ' ');
 
   // What I send: { owned: [{ relic, ref, n }], needs: [part names], updated }. tiles: PantheonRelics.tiles(...).tiles;

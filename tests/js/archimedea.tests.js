@@ -68,4 +68,34 @@
     const u = A.condition('MadeUpRisk');
     return named && /15m/.test(A.condition('PointBlank').text) && u.guessed === true && u.name === 'Made Up Risk' && /Not yet seen/.test(u.text);
   });
+  T('Archimedea (2026-12-28): every mission, deviation, risk and modifier a week can draw has its English name and its words', () => {
+    const bad = [];
+    for (const kind of Object.keys(A.POOLS)) {
+      const p = A.POOLS[kind];
+      for (const t of Object.keys(p.types)) if (A.modeName(kind, t).guessed) bad.push(t);
+      for (const c of [...Object.values(p.types).flatMap(t => t[1]), ...p.risks, ...Object.values(p.seasons)]) { const x = A.condition(c, kind); if (x.guessed || x.text.length < 15 || /[<>|]/.test(x.text)) bad.push(c); }
+      if (p.normalOnly.some(c => !p.risks.includes(c))) bad.push('normalOnly');
+    }
+    const more = ['WarframeAbilityEfficiencyAndMaxEnergy', 'WarframeSprintSpeedAndParkourVelocity', 'WeaponMeleeHeavyAttack'].filter(c => A.bonus(c).guessed);
+    if (bad.length || more.length) throw new Error([...bad, ...more].join());
+    return /95%/.test(A.condition('FortifiedFoes', 'CT_HEX').text) && /90%/.test(A.condition('FortifiedFoes', 'CT_LAB').text) && A.modeName('CT_HEX', 'MT_SURVIVAL', 'FC_TECHROT').name === 'Hell-Scrub: Techrot'
+      && A.modeName('CT_HEX', 'MT_SURVIVAL', 'FC_SCALDRA').name === 'Hell-Scrub: Scaldra';
+  });
+  T('Archimedea (2026-12-28): next week\'s odds: it starts on the next Monday; three missions a week; Assassination third only; the season\'s risk alone, Temporal only; four of 25 modifiers', () => {
+    const DAY = 86400000, mon = Date.UTC(2026, 11, 28), hex = A.nextWeek('CT_HEX', mon), lab = A.nextWeek('CT_LAB', mon + 7 * DAY - 1);
+    const sum = n => Math.round(n.missions.reduce((s, m) => s + m.came, 0) / n.weeks * 100) / 100;
+    const season = i => { const n = A.nextWeek('CT_HEX', mon + i * 7 * DAY); return n.season + ':' + n.risks.season; };
+    return hex.from === Date.UTC(2027, 0, 4) && lab.from === hex.from && A.nextWeek('CT_HEX', mon - 1).from === mon && sum(hex) === 3 && sum(lab) === 3
+      && hex.missions.filter(m => m.last).map(m => m.name).join() === 'Assassination' && hex.missions[0].name === 'Defense' && hex.missions[0].percent === 83
+      && [-1, 0, 1, 2, 3].map(season).join() === 'Summer:Excessive Explosives,Fall:Foggy Fall,Winter:Thick Ice,Spring:Jade Spirits,Summer:Excessive Explosives'
+      && hex.risks.notNext.length === 3 && !hex.risks.notNext.some(x => x.name === 'Foggy Fall') && lab.risks.season === null && lab.risks.notNext.length === 0
+      && hex.risks.normalOnly.length === 3 && !hex.risks.any.includes('Arcade Automata') && hex.modifiers.names.length === 25 && hex.modifiers.percent === 16
+      && A.nextWeek('CT_NOPE', mon) === null && A.nextWeek('CT_LAB', NaN) === null;
+  });
+  T('Archimedea (2026-12-28): your past weeks: newest first, one a week though kept and in a session, without this week and the other Archimedea', () => {
+    const W = 604800000, mon = Date.UTC(2026, 11, 28), s = (at, kind, suit) => ({ at, kind, buffs: ['WarframeRange', 'WeaponDamage', 'WeaponStatusChance', 'WeaponMeleeHeavyAttack'], suits: [suit], longGuns: ['/L'], pistols: ['/P'], melee: [] });
+    const p = A.pastSetups([s(mon - 2 * W + 5, 'CT_LAB', '/Old'), s(mon - 1, 'CT_LAB', '/Kept'), s(mon - 9, 'CT_LAB', '/Twice'), s(mon + 5, 'CT_LAB', '/Now'), s(mon - 3, 'CT_HEX', '/Hex'), null, { kind: 'CT_LAB' }], 'CT_LAB', mon + W - 1);
+    return p.map(w => w.rows[0].items[0]).join() === '/Kept,/Old' && p[0].from === mon - W && p[0].rows.map(r => r.row).join() === 'Warframe,Primary,Secondary,Melee'
+      && p[0].rows[1].items[0] === '/L' && p[0].rows[1].bonus.text === '+300% Damage' && p[0].rows[3].items.length === 0 && /Heavy Attack/.test(p[0].rows[3].bonus.text) && A.pastSetups(null, 'CT_LAB', mon).length === 0;
+  });
 })(window.PantheonTest);

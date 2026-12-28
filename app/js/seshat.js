@@ -24,7 +24,12 @@ async function loadSeshatHistory(meta) {
   const stamp = meta.key + '|' + meta.importedAt;
   seshatHistoryFor = stamp;
   seshatHistory = false;
-  try { const got = (await api('/api/account/history?key=' + meta.key + '&limit=1000')).history || []; if (seshatHistoryFor === stamp) seshatHistory = got; } catch (e) { if (seshatHistoryFor === stamp) seshatHistory = []; }
+  try { const got = (await api('/api/account/history?key=' + meta.key + '&limit=1000')).history || []; if (seshatHistoryFor === stamp) { seshatHistory = got; readDone('seshatHistory', true); } }
+  catch (e) {
+    if (seshatHistoryFor !== stamp) return seshatHistory;
+    seshatHistory = [];
+    readDone('seshatHistory', false, async () => { if (seshatHistoryFor !== stamp) return; await loadSeshatHistory(meta); readShow('seshat'); });
+  }
   return seshatHistory;
 }
 function seshatSigned(n) { const r = Math.round(Number(n) || 0); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toLocaleString('en-US'); }
@@ -164,6 +169,7 @@ function renderSeshat() {
   if (ganeshaHelps && ganeshaVendors === null) loadGaneshaVendors().then(seshatRedraw);
   // ("Read the wiki lines too") Gear the Market sells built: its credits count in the sums.
   if (ganeshaHelps && typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(seshatRedraw);
+  if (typeof ganeshaWantPrices === 'function') ganeshaWantPrices(seshatRedraw);   // (what a blueprint costs is in the goals' credits)
   const index = seshatIndex, now = Date.now();
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (meta && seshatHistoryFor !== meta.key + '|' + meta.importedAt) loadSeshatHistory(meta).then(seshatRedraw);
@@ -174,7 +180,8 @@ function renderSeshat() {
   const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
   const held = PantheonGoals.stockOf(account, index).counts;
-  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
+  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined,
+    blueprintPrice: typeof ganeshaBlueprintPrice === 'function' ? ganeshaBlueprintPrice : undefined });
   const history = Array.isArray(seshatHistory) ? seshatHistory : [];
   const flows = S.flows(history, now, SESHAT_SPANS);
   const week = flows.spans.find(s => s.id === 'week');
@@ -264,6 +271,7 @@ function renderSeshat() {
   const flowParts = [el('h2', {}, 'Income and spending')];
   if (!meta) flowParts.push(el('p', { class: 'dim' }, 'No account is loaded.'));
   else if (seshatHistory === null || seshatHistory === false) flowParts.push(el('p', { class: 'dim' }, 'Reading your history…'));
+  else if (readFailed('seshatHistory')) flowParts.push(el('p', { class: 'dim', role: 'status' }, 'Your history ' + READ_FAILED_WORDS));
   else if (!flows.records) flowParts.push(el('p', { class: 'dim' }, 'Nothing to show yet. Earnings show after you\'ve played twice with AlecaFrame running.'));
   else {
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, ''), el('th', {}, 'Earned'), el('th', {}, 'Spent'), el('th', {}, 'Net'), el('th', {}, 'A day')));
@@ -315,8 +323,8 @@ function renderSeshat() {
     const boughtShown = seshatBoughtOpen ? bought.rows.filter(r => r.match.state === 'unmatched') : bought.rows;
     const boughtFix = r => (r.outcome !== 'done' ? '' : el('button', { class: 'btn btn-small ' + (r.match.state === 'unmatched' ? 'btn-secondary' : 'btn-quiet'), type: 'button', onclick: () => seshatSetPrice(r, when(r.at)) }, r.match.state === 'unmatched' ? 'Set price' : 'Correct'));
     boughtParts.push(el('div', { class: 'table-wrap' }, el('table', { class: 'data', 'data-seshat-bought': String(bought.rows.length) }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'What'), el('th', {}, 'Where'), el('th', {}, 'Price'), el('th', {}, '')),
-      ...boughtShown.map(r => el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.item ? pic(PantheonPurchases.typeOf(r.item)) : '', ' ', (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.outcome === 'done' ? '' : ' (not seen to finish)')),
-        el('td', {}, r.shopName || '?'), el('td', {}, ...boughtPrice(r),
+      ...boughtShown.map(r => el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.item ? pic(PantheonPurchases.typeOf(r.item)) : '', ' ', (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.gift ? ' (a gift)' : '') + (r.outcome === 'done' ? '' : ' (not seen to finish)')),
+        el('td', {}, r.gift ? 'Market' : r.shopName || '?'), el('td', {}, ...boughtPrice(r),
           purchaseInventory(r) ? el('div', { class: 'dim', 'data-bought-inventory': r.inventory.check || 'seen' }, purchaseInventory(r)) : ''), el('td', {}, boughtFix(r)))))));
     if (bought.totals.length) boughtParts.push(el('p', {}, (bought.unmatched ? 'In all, without the ' + bought.unmatched + ' left out: ' : 'In all: ') + bought.totals.map(t => PantheonPurchases.priceText(t)).join(', ') + '.'));
     boughtParts.push(el('p', { class: 'dim' }, "From the game's log: what was bought, when, and at which shop. A pack's count is its card reveals. The log does not say what a shop window's ware cost, so the price comes from the game's own vendor lists, or the wiki's shop table for what they lack (a plain purchase question gives the game's price itself). A listed price is counted only when the price on the shop's panel (Read vendor prices from the screen, in Heimdall) or what your inventory lost bears it out. Otherwise the purchase is left out of the sum until you set its price. When AlecaFrame saved your inventory shortly before and after a purchase, the line under its price says what your inventory shows was spent."));

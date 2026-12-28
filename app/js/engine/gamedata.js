@@ -18,7 +18,9 @@
     if (listName === 'ExportAvionics') return 'Railjack avionic';
     if (listName === 'ExportFocusUpgrades') return 'Focus way';
     // (s58, roadmap [25]) An Amp's prism, scaffold and brace: DE files them as Pistols, so they read as Secondary weapons.
-    if (/\/OperatorAmplifiers\//.test(entry.uniqueName || '')) return 'Amp';
+    // (2026-12-27) Not their blueprints: filed as Amps those kept a name made from their id ("Corp Amp Set 1 Barrel Part A
+    // Blueprint"), and no shop or drop list found "Klamora Prism Blueprint".
+    if (fileKey !== 'ExportRecipes' && /\/OperatorAmplifiers\//.test(entry.uniqueName || '')) return 'Amp';
     if (entry.productCategory && CATEGORY_BY_PRODUCT[entry.productCategory]) return CATEGORY_BY_PRODUCT[entry.productCategory];
     switch (fileKey) {
       case 'ExportUpgrades': return 'Mod';
@@ -68,7 +70,7 @@
     const r = lastReport;
     return { skipped: r.skipped, reasons: r.reasons.slice(), hidden: r.hidden, unknownCorrections: r.unknownCorrections.slice(), differs: r.differs.slice(), wikiUnplaced: r.wikiUnplaced };
   }
-  function tidyName(n) { return String(n == null ? '' : n).replace(/<[^>]+>\s*/g, '').trim(); }
+  function tidyName(n) { return PantheonCodex.tidyName(n == null ? '' : n); }
   function buildCatalogue(files, opts) {
     const rows = [], report = { skipped: 0, reasons: [], hidden: 0, unknownCorrections: [], differs: [], wikiUnplaced: 0 };
     const skip = (where, why) => { report.skipped++; if (report.reasons.length < 20) report.reasons.push(where + ': ' + why); };

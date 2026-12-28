@@ -49,4 +49,54 @@
     const c = C.clean({ k: 'alert', text: 'Baro sells Madeup\u202e Mod', item: 'Madeup Mod', from: 0, to: NOW, url: 'x' }), odd = C.clean({ k: 'alert', text: 'x'.repeat(500), item: 7, from: 'soon', to: -5 });
     return c.to === NOW && !c.text.includes('\u202e') && !('url' in c) && odd.text.length === 200 && odd.item === '' && odd.from === 0 && odd.to === 0 && C.clean({ k: 'alert', text: '' }) === null && C.words(c).startsWith('Alert: Baro');
   });
+  // ---- map replays (engine/replay-card.js makes and checks them; replay-card.tests.js has the harmful ones) ----
+  const R = window.PantheonReplayCard, replay = name => { const q = []; for (let i = 0; i < 700; i++) q.push(i ? (i * 7) % 5 : 20, i ? (i * 3) % 4 : 20, 1); return { k: 'replay', v: 1, name, type: 'Survival', at: 1700000000000 - 1700000000000 % 60000, s: 900, w: 500, h: 400, floor: R.runs(new Uint8Array(200000), 500, 400), walls: R.runs(new Uint8Array(200000), 500, 400), path: [R.pack(q.map((v, i) => (i % 3 === 2 ? v : i < 2 ? 2 * v : i % 6 < 3 ? 2 * v : 0)))], doors: [], events: [['reward', 60, 30, 30]] }; };
+  T('cards: a map replay goes on a post whole; one too large or broken keeps its title, another version is no card', () => {
+    const c = C.clean(replay('Made-up Node')), big = Object.assign(replay('Big'), { floor: 'A'.repeat(17000) });
+    return R.full(c) && C.words(c) === 'Map replay: Made-up Node' && !R.full(C.clean(big)) && C.clean(big).name === 'Big' && C.clean(Object.assign(replay('x'), { v: 2 })) === null && !R.full(C.slim(c)) && C.slim(c).name === 'Made-up Node' && C.slim({ k: 'item', id: '/Lotus/X', name: 'X' }).k === 'item';
+  });
+  T('cards: only the two newest replays of a player stay whole, and none pushes other posts out', () => {
+    const P = window.PantheonPosts, at = 1700000000000; let list = [];
+    for (let i = 0; i < 5; i++) list = P.add(list, { id: 'r' + i, text: 'post ' + i, tag: 'mission', card: replay('Node ' + i), now: at + i }).list;
+    for (let i = 0; i < 20; i++) list = P.add(list, { id: 't' + i, text: 'x'.repeat(900), tag: '', now: at + 10 + i }).list;
+    const got = list.filter(p => p.card);
+    return got.length === 5 && got.map(p => (R.full(p.card) ? 1 : 0)).join('') === '11000' && got[4].card.name === 'Node 0' && list.length === 25;
+  });
+  T('cards: a loadout carries what its Warframe brings: a weapon, a companion and a second body, each opened as its own kind', () => {
+    const E = { exalted: { name: 'Madeup Blade', build: { weapon: '/Lotus/Powersuits/MadeUp/Blade', mods: [{ id: M('X'), rank: 5 }], stance: { id: M('St'), rank: 3 }, exilus: null, arcane: { id: M('Ar'), rank: 5 } } },
+      exalted2: { name: 'Madeup Pet', build: { kind: 'companion', item: '/Lotus/Powersuits/MadeUp/Pet', mods: Array(10).fill({ id: M('P'), rank: 1 }) } }, exalted3: { name: 'Madeup Shade', build: { frame: '/Lotus/Powersuits/MadeUp/Shade', mods: [], aura: { id: M('Aura'), rank: 2 }, arcanes: [], helminth: { ability: 'Roar', slot: 1 } } } };
+    const c = C.ofLoadout(Object.assign({}, lo, { builds: Object.assign({}, lo.builds, E) })), l = C.loadout(JSON.parse(JSON.stringify(c))), at = k => l.slots.find(s => s.slot === k).build, old = C.clean({ k: 'loadout', name: 'x', slots: { exalted: { i: '/Lotus/X', t: 'evil' }, frame: { i: '/Lotus/Y', t: 'F' } }, less: 'x' });
+    return l.slots.map(s => s.slot).join() === 'frame,exalted,exalted2,exalted3,primary,companion' && at('exalted').weapon && at('exalted').stance.rank === 3 && at('exalted').arcane.rank === 5 && at('exalted2').kind === 'companion' && at('exalted2').mods.length === 10
+      && at('exalted3').frame && at('exalted3').aura.rank === 2 && at('exalted3').helminth.ability === 'Roar' && l.slots.every(s => window.PantheonBuildSchema.clean(s.build)) && l.less === 0 && !('t' in old.slots.exalted) && !('t' in old.slots.frame) && !('less' in old);
+  });
+  T('cards: a loadout too large for a post leaves out exalted items from the end and says how many', () => {
+    const long = n => Array(12).fill({ id: '/Lotus/Upgrades/' + 'M'.repeat(60) + n, rank: 10 }), w = n => ({ name: 'n' + n, build: { weapon: '/Lotus/Weapons/' + n, mods: long(n) } });
+    const c = C.ofLoadout({ name: 'Big', focus: '', builds: { frame: { name: 'f', build: { frame: '/Lotus/F', mods: long('f') } }, primary: w('a'), secondary: w('b'), melee: w('c'), exalted: w('x'), exalted2: w('y'), exalted3: w('z') } });
+    const kept = c ? ['exalted', 'exalted2', 'exalted3'].filter(k => c.slots[k]) : [];
+    return !!c && c.less > 0 && kept.length + c.less === 3 && !kept.includes('exalted3') && !!c.slots.melee && C.size(c) <= C.SIZE_MAX && C.loadout(c).less === c.less;
+  });
+  // ---- finished figures, for the posts page ----
+  const given = { n: ['Shot', 'Burst'], r: [['critChance', 25.004, 30], ['Slash', 40], ['a1', 99, 120]], p: [['frame', 0, 'every', 12.5, 20], ['companion', -1, 'multishot', 1]] };
+  T('cards: a loadout\'s figures open with their names, both columns, and the part of the loadout each comes from', () => {
+    const c = C.withFigures(C.ofLoadout(lo), { primary: given, attic: given }), l = C.loadout(JSON.parse(JSON.stringify(c))), at = k => l.slots.find(s => s.slot === k), f = at('primary').figures, r = f.rows, p = f.parts;
+    return !at('frame').figures && r.length === 3 && r[0].label === 'Critical chance' && r[0].unit === '%' && r[0].value === 25 && r[0].full === 30 && r[1].label === 'Slash' && r[1].full === 40 && r[2].label === 'Burst: damage'
+      && p.length === 2 && p[0].id === at('frame').mods[0].id && p[0].arsenal === 12.5 && p[0].allOn === 20 && p[1].id === at('companion').item && p[1].rank === null && p[1].name === 'Pet' && p[1].allOn === 1;
+  });
+  T('cards: a friend\'s figures are bounded: unknown lines, odd numbers, long names and other places go', () => {
+    const f = { n: Array(20).fill('<b>\u202e' + 'x'.repeat(99)), r: [['constructor', 1], ['__proto__', 1], ['evil', 1], ['critChance', 'x', NaN], ['health', 1e300, 5], 'x', null].concat(Array(60).fill(['Heat', 1])), p: [['attic', 0, 'Heat', 1], ['frame', 1.5, 'Heat', 1], ['frame', 99, 'Heat', 1], ['frame', 11, 'Heat', 1]].concat(Array(40).fill(['frame', 0, 'Heat', 1])), evil: 1 };
+    const c = C.clean(Object.assign({}, C.ofLoadout(lo), { slots: Object.assign({}, C.ofLoadout(lo).slots, { primary: Object.assign({}, C.ofLoadout(lo).slots.primary, { f }) }) })), g = c.slots.primary.f, l = C.loadout(c);
+    return g.r.length <= 24 && g.p.length <= 12 && g.n.length === 8 && g.n.every(x => x.length <= 30 && !x.includes('\u202e')) && JSON.stringify(g.r.slice(0, 2)) === '[["critChance",0],["health",0,5]]' && !JSON.stringify(c).includes('evil')
+      && l.slots.find(s => s.slot === 'primary').figures.parts.every(p => p.slot === 'frame' && p.id) && !('f' in C.clean({ k: 'loadout', slots: { primary: { i: '/Lotus/Gun', f: { r: [['evil', 1]] } } } }).slots.primary);
+  });
+  T('cards: figures that don\'t fit in a post go, the items and their mods stay', () => {
+    const long = n => Array(12).fill({ id: '/Lotus/Upgrades/' + 'M'.repeat(60) + n, rank: 10 }), w = n => ({ name: 'n' + n, build: { weapon: '/Lotus/Weapons/' + n, mods: long(n) } });
+    const card = C.ofLoadout({ name: 'Big', focus: '', builds: { frame: { name: 'f', build: { frame: '/Lotus/F', mods: long('f') } }, primary: w('a'), secondary: w('b'), melee: w('c'), exalted: w('x') } });
+    const many = { n: Array(8).fill('y'.repeat(30)), r: Array(24).fill(['critChance', 123456.78, 234567.89]) }, c = C.withFigures(card, { frame: many, exalted: many, primary: many, secondary: many, melee: many }), have = Object.values(c.slots).filter(s => s.f).length;
+    return C.size(c) <= C.SIZE_MAX && have > 0 && have < 5 && Object.keys(c.slots).join() === Object.keys(card.slots).join() && c.slots.melee.m.length === 12 && C.withFigures(card, {}) === card && C.withFigures(null, { frame: many }) === null;
+  });
+  T('cards: figures never push an older post out: they go from the oldest loadouts first', () => {
+    const P = window.PantheonPosts, plain = C.ofLoadout(lo), f = { n: [], r: Array(24).fill(['critChance', 123456.78, 234567.89]) }, full = C.withFigures(plain, { frame: f, primary: f, companion: f });
+    const put = card => { let l = []; for (let i = 0; i < 30; i++) l = P.add(l, { id: 'p' + i, text: '', now: NOW + i, card }).list; return l; }, a = put(plain), b = put(full), has = b.map(p => Object.values(p.card.slots).some(s => s.f));
+    return a.length === b.length && has[0] && !has[has.length - 1] && has.lastIndexOf(true) < has.indexOf(false) && b.reduce((n, p) => n + C.size(p.card), 0) <= P.TOTAL_MAX && C.size(C.bare(full)) === C.size(plain) && C.bare(plain) === plain;
+  });
 })(window.PantheonTest);

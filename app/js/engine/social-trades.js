@@ -9,7 +9,7 @@
 
 (function (global) {
   const ITEMS_MAX = 300, NAME_MAX = 80, N_MAX = 9999;
-  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
   const n1 = v => Math.min(N_MAX, Math.max(1, Math.floor(Number(v) || 1)));
   const keyOf = s => str(s, NAME_MAX).toLowerCase();
 

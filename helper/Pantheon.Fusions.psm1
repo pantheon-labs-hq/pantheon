@@ -8,7 +8,7 @@ Set-StrictMode -Version Latest
 # A log read again from its start gives the same ones, which are not added twice. Counts and times only; nothing is sent.
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # the account playing, and its folder
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')         # reading and writing its files
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')       # its file, read and saved whole
 
 $script:FusionsKept = 1000
 
@@ -20,15 +20,14 @@ function Save-PantheonFusions {
     $key = Get-PantheonPlayAccountKey -Settings $Settings
     if (-not $key) { $Live['fusions'].Clear(); return 0 }
     $path = Get-PantheonAccountStorePath -Settings $Settings -Name 'fusions.json' -Key $key
-    $prev = Read-PantheonJsonFile -Path $path
-    if ($null -eq $prev -and [IO.File]::Exists($path)) { $prev = Read-PantheonJsonFile -Path ($path + '.prev') }
+    $prev = Read-PantheonOwnFile -Path $path -List
     $list = New-Object System.Collections.ArrayList; $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    foreach ($e in @($prev)) { if ($null -ne $e -and $e.PSObject.Properties['at'] -and $e.PSObject.Properties['endo']) { [void]$list.Add($e); [void]$seen.Add("$($e.at)|$($e.endo)") } }
+    foreach ($e in @($(if ($prev) { $prev.items }))) { if ($null -ne $e -and $e.PSObject.Properties['at'] -and $e.PSObject.Properties['endo']) { [void]$list.Add($e); [void]$seen.Add("$($e.at)|$($e.endo)") } }
     $added = 0
     foreach ($f in @($Live['fusions'])) { if ($seen.Add("$($f.at)|$($f.endo)")) { [void]$list.Add([pscustomobject]$f); $added++ } }
     if ($added) {
         $keep = @($list | Sort-Object { [long]$_.at } | Select-Object -Last $script:FusionsKept)
-        Write-PantheonJsonFile -Path $path -Json (ConvertTo-Json -InputObject ([object[]]$keep) -Depth 3 -Compress)
+        Save-PantheonOwnFile -Path $path -Json (ConvertTo-Json -InputObject ([object[]]$keep) -Depth 3 -Compress)
     }
     $Live['fusions'].Clear()   # (last, so that a write that failed is tried again)
     return $added

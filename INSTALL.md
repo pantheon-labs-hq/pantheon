@@ -20,9 +20,9 @@ To stop Pantheon, close its window. (If you switched on "Keep Pantheon running i
 **Settings → About Pantheon → Check Pantheon's files** compares every file with the package's manifest and lists anything missing or changed.
 
 ## Update
-Pantheon looks for new versions by itself. **Settings > Update** installs one when you press **Update to ...**, or by itself if you switch on **Install updates by themselves**.
+Pantheon looks for new versions and installs them by itself, outside missions. The first update makes an installed copy in `%LOCALAPPDATA%\Programs\Pantheon`. Your shortcuts then start that one. Once the new version has run for a minute, Pantheon deletes the older version, and also the folder you unpacked: only the files that came with Pantheon and are unchanged, so a file of your own in it stays. If a new version stops with an error in its first minute, the one before starts again by itself. **Settings > Update** installs a version at once when you press **Update to ...**, and has the switch **Install updates by themselves** if you would rather choose yourself.
 
-To update by hand, close Pantheon, then replace the Pantheon folder with the new version's folder (repeat steps 1–4). Your settings, game data and account snapshots are kept: they live in `%APPDATA%\Pantheon` and `%LOCALAPPDATA%\Pantheon`, not in the Pantheon folder.
+To update by hand, close Pantheon, then replace the Pantheon folder with the new version's folder (repeat steps 1–4). An older folder that your shortcuts still start is deleted the same way, and the shortcuts then start the new one. Your settings, game data and account snapshots are kept: they live in `%APPDATA%\Pantheon` and `%LOCALAPPDATA%\Pantheon`, not in the Pantheon folder.
 
 ## Uninstall
 Close Pantheon, then double-click **Uninstall-Pantheon.cmd** in the Pantheon folder (an installed copy has it in `%LOCALAPPDATA%\Programs\Pantheon`). It asks what to keep:

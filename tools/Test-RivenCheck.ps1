@@ -102,13 +102,13 @@ try {
     }
     Test-Riven 'the tables are made from the game data once per build, an older build''s copy goes, and there are none before the game data' {
         $raw = Join-Path $scratch 'raw'; $keep = Join-Path $scratch 'readers'; [void](New-Item -ItemType Directory $raw, $keep)
-        $before = Get-PantheonRivenTables -AppRoot $app -RawDir $raw -CachePath (Join-Path $keep 'riven-b2.json')
-        [IO.File]::WriteAllText((Join-Path $keep 'riven-b1.json'), '{}')
+        $before = Get-PantheonRivenTables -AppRoot $app -RawDir $raw -CachePath (Join-Path $keep 'riven2-b2.json')
+        [IO.File]::WriteAllText((Join-Path $keep 'riven-b1.json'), '{}'); [IO.File]::WriteAllText((Join-Path $keep 'riven-b2.json'), '{}')
         [IO.File]::WriteAllText((Join-Path $raw 'ExportUpgrades.json'), '{"ExportUpgrades":[{"uniqueName":"/L/Randomized/LotusRifleRandomModRare","upgradeEntries":[{"tag":"A","prefixTag":"p","suffixTag":"s","upgradeValues":[{"value":0.01,"locTag":"|val|% Zoom"}]}]}]}')
         [IO.File]::WriteAllText((Join-Path $raw 'ExportWeapons.json'), '{"ExportWeapons":[{"uniqueName":"/L/Gun","name":"Made Gun","productCategory":"LongGuns"}]}')
-        $j = Get-PantheonRivenTables -AppRoot $app -RawDir $raw -CachePath (Join-Path $keep 'riven-b2.json') | ConvertFrom-Json
+        $j = Get-PantheonRivenTables -AppRoot $app -RawDir $raw -CachePath (Join-Path $keep 'riven2-b2.json') | ConvertFrom-Json
         $files = @(Get-ChildItem $keep | ForEach-Object { $_.Name })
-        $before -eq '' -and $j.weapons[0].name -eq 'Made Gun' -and $j.types.LotusRifleRandomModRare[0].tag -eq 'A' -and ($files -join ',') -eq 'riven-b2.json'
+        $before -eq '' -and $j.weapons[0].name -eq 'Made Gun' -and $j.types.LotusRifleRandomModRare[0].tag -eq 'A' -and ($files -join ',') -eq 'riven2-b2.json'
     }
     Test-Riven 'the closer look enlarges small text more, and never past three times' { (Get-PantheonRivenEnlarge -LineHeight 14) -gt 2.5 -and (Get-PantheonRivenEnlarge -LineHeight 5) -eq 3 -and (Get-PantheonRivenEnlarge -LineHeight 60) -eq 1 -and (Get-PantheonRivenEnlarge -LineHeight 0) -eq 2 }
     Test-Riven 'the middle of the window, where the cycling screen has its card: inside the window at every size, and a card found on it enlarged is put back in the window''s own pixels' {

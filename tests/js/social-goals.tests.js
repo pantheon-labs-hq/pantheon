@@ -59,7 +59,11 @@
       // (2026-12-20, checked against app/data/wiki/shops.json) cosmetics and the untradeable mod kinds; augments, stances,
       // syndicate and Prisma weapons, Ayatan sculptures, Prime themes and Eidolon lenses
       && !G.tradable('/Lotus/Upgrades/Skins/Sigils/SyndicateSigilA', 'Armada Sigil') && !G.tradable('/Lotus/Upgrades/Mods/Sets/Umbra/WarframeUmbraModA', 'Umbral Vitality')
-      && !G.tradable('/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare', 'Rifle Riven Mod') && !G.tradable('/Lotus/Upgrades/Mods/TransmuteCores/AttackTransmuteCore', 'Madurai Transmute Core')
+      && !G.tradable('/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare', 'Rifle Riven Mod') && !G.tradable('/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare', 'Rifle Riven Mod', new Map([['/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare', true]]))
+      // (2026-12-27, the game's own flags) what the rule had wrong
+      && G.tradable('/Lotus/Upgrades/Mods/TransmuteCores/AttackTransmuteCore', 'Madurai Transmute Core') && G.tradable('/Lotus/Upgrades/Mods/Antiques/HealthMax', 'Yar Dal') && G.tradable('/Lotus/Upgrades/CosmeticEnhancers/Peculiars/DissolveEnemyMod', 'Peculiar End')
+      && !G.tradable('/Lotus/Weapons/Tenno/Rifle/VIPRifle', 'Braton Vandal') && G.tradable('/Lotus/Weapons/Corpus/LongGuns/Machinegun/SupraVandal', 'Supra Vandal') && G.tradable('/Lotus/Weapons/VoidTrader/VTDetron', 'Mara Detron')
+      && G.tradable('/Lotus/Upgrades/Skins/Volt/VoltHelmetAlt', 'Arcane Storm Helmet') && G.tradable('/Lotus/Upgrades/Skins/Armor/CephArmor/CephArmorC', 'Suda Chest Piece')
       && !G.tradable('/Lotus/Upgrades/Focus/Power/Ultimate/PowerUltimateUpgrade', 'Lorak') && !G.tradable('/Lotus/Types/Items/SongItems/CCSongItem', 'A Made-Up Song')
       && G.tradable('/Lotus/Powersuits/Frost/IceSpikeAugmentCard', 'Ice Wave Impedance') && G.tradable('/Lotus/Powersuits/Tengu/TenguDisablePassiveMod', 'Anchored Glide')
       && G.tradable('/Lotus/Weapons/Tenno/Melee/MeleeTrees/AxeCmbThreeMeleeTree', 'Tempo Royale') && G.tradable('/Lotus/Weapons/Syndicates/SteelMeridian/LongGuns/SMHek', 'Vaykor Hek')

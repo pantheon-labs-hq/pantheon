@@ -147,14 +147,14 @@ function socialRestoreWindow() {
     + (replacing ? ' The identity on this PC now is replaced.' : ''), 'Open', async (opened, w, area) => {
     const label = el('input', { class: 'field', type: 'text', maxlength: '40', value: 'This PC', 'aria-label': 'A name for this PC' });
     const keeps = opened.body.dl.devs.map(d => ({ d, box: el('input', { type: 'checkbox' }) }));
-    const tick = el('input', Object.assign({ type: 'checkbox' }, socialTicked13() ? { checked: '' } : {}));
+    const tick = el('input', Object.assign({ type: 'checkbox' }, socialTicked18() ? { checked: '' } : {}));
     const go = el('button', { class: 'btn btn-main', type: 'button' }, 'Restore');
     go.onclick = async () => {
-      if (!tick.checked) { w.status.textContent = 'Tick "I am 13 or older" first.'; return; }
+      if (!tick.checked) { w.status.textContent = 'Tick "I am 18 or older" first.'; return; }
       if (replacing && social.vault.dl.id !== opened.body.idPub && !(await gameConfirm('This PC has another identity (' + social.code + '). Restoring replaces it. Go on?', 'REPLACE'))) return;
       go.disabled = true;
       try {
-        if (!socialTicked13()) await socialSetTick13(true);
+        if (!socialTicked18()) await socialSetTick18(true);
         await socialRestore(opened, { label: label.value, keep: keeps.filter(x => x.box.checked).map(x => x.d.k) });
         w.close();
         friendView.message = 'Your identity is back on this PC. For 72 hours, removing a device and retiring the identity wait (in case this was not you).';
@@ -166,7 +166,7 @@ function socialRestoreWindow() {
       el('label', { class: 'share-name' }, el('span', {}, 'A name for this PC'), label),
       keeps.length ? el('p', { class: 'dim' }, 'Your other devices are taken off unless you tick them. Keep only a PC you still have and trust:') : null,
       ...keeps.map(x => el('label', { class: 'share-pick' }, x.box, el('span', {}, el('b', { class: 'no-names' }, x.d.label), el('span', { class: 'dim' }, 'since ' + formatFriendDate(x.d.since))))),
-      el('label', { class: 'share-pick' }, tick, el('span', {}, 'I am 13 or older')),
+      el('label', { class: 'share-pick' }, tick, el('span', {}, 'I am 18 or older')),
       el('div', { class: 'row-actions' }, go)].filter(Boolean));
   });
 }
@@ -211,14 +211,31 @@ function socialYouTab() {
   if (!social.supported) return el('section', { class: 'card section' }, el('h2', {}, 'Your Pantheon identity'),
     el('p', {}, 'Update Microsoft Edge WebView2 to use friends\' keys. This browser cannot make the keys Pantheon needs.'),
     el('p', { class: 'dim' }, 'You can still open friends\' files and share yours the old way.'));
+  if (social.vault && !socialTicked18()) return socialYouAge();
   return social.vault ? socialYouMade() : socialYouNone();
 }
 
-function socialYouNone() {
-  const tick = el('input', Object.assign({ type: 'checkbox' }, socialTicked13() ? { checked: '' } : {}));
-  const make = el('button', Object.assign({ class: 'btn btn-main', type: 'button' }, socialTicked13() ? {} : { disabled: '' }), 'Make my identity');
+// An identity made when the age was 13: the friends features wait here until the player ticks 18, or has the relay delete
+// what it holds. Friends and files on this PC stay as they are either way.
+function socialYouAge() {
+  const tick = el('input', { type: 'checkbox' }), go = el('button', { class: 'btn btn-main', type: 'button', disabled: '' }, 'Go on');
   const status = el('p', { class: 'share-status', role: 'status' });
-  tick.addEventListener('change', async () => { make.disabled = !tick.checked; try { await socialSetTick13(tick.checked); } catch (e) { status.textContent = socialErr(e); } });
+  tick.addEventListener('change', () => { go.disabled = !tick.checked; });
+  go.onclick = async () => { go.disabled = true; try { await socialSetTick18(true); relaySchedule(); socialRedraw(); } catch (e) { status.textContent = socialErr(e); go.disabled = false; } };
+  const was = !!(social.me.relay && social.me.relay.on);
+  return el('section', { class: 'card section', 'data-card': 'age' }, el('h2', {}, 'Friends features are now for players 18 or older'),
+    el('p', {}, 'Before, the age was 13. Until you confirm yours, Pantheon sends your friends nothing and gets nothing from them. Your identity, friends and files stay on this PC.'),
+    el('label', { class: 'share-pick' }, tick, el('span', {}, el('b', {}, 'I am 18 or older'), el('span', { class: 'dim' }, 'No birthdate is asked; the tick is kept on this PC only.'))),
+    el('div', { class: 'row-actions' }, go), status,
+    was ? el('p', { class: 'dim' }, 'Younger than that? Then please have the relay delete what it holds about you:') : null,
+    was && typeof relayForgetRow === 'function' ? relayForgetRow() : null);
+}
+
+function socialYouNone() {
+  const tick = el('input', Object.assign({ type: 'checkbox' }, socialTicked18() ? { checked: '' } : {}));
+  const make = el('button', Object.assign({ class: 'btn btn-main', type: 'button' }, socialTicked18() ? {} : { disabled: '' }), 'Make my identity');
+  const status = el('p', { class: 'share-status', role: 'status' });
+  tick.addEventListener('change', async () => { make.disabled = !tick.checked; try { await socialSetTick18(tick.checked); } catch (e) { status.textContent = socialErr(e); } });
   make.onclick = async () => {
     make.disabled = true;
     try {
@@ -230,7 +247,7 @@ function socialYouNone() {
   };
   return el('section', { class: 'card section' }, el('h2', {}, 'Your Pantheon identity'),
     el('p', {}, 'Your Pantheon identity lets friends know a file or message really came from you. It is made on this PC and never sent anywhere.'),
-    el('label', { class: 'share-pick' }, tick, el('span', {}, el('b', {}, 'I am 13 or older'), el('span', { class: 'dim' }, 'No birthdate is asked; the tick is kept on this PC only.'))),
+    el('label', { class: 'share-pick' }, tick, el('span', {}, el('b', {}, 'I am 18 or older'), el('span', { class: 'dim' }, 'No birthdate is asked; the tick is kept on this PC only.'))),
     el('div', { class: 'row-actions' }, make, el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialRestoreWindow }, 'Restore from a kit'),
       ...(typeof relayPairNewWindow === 'function' ? [el('button', { class: 'btn btn-secondary', type: 'button', onclick: relayPairNewWindow }, 'Link to my other PC')] : [])),   // (social step 2, piece 5) relay.js
     status,
@@ -292,6 +309,7 @@ function socialYouMade() {
   const kitWhen = social.me.kitAt ? 'Kit saved on ' + formatFriendDate(social.me.kitAt) + (social.me.kitCheckedAt ? ', last checked ' + formatFriendDate(social.me.kitCheckedAt) : '') + '.' : 'No kit saved yet.';
   parts.push(socialLinkSection());
   if (typeof relayYouSection === 'function') parts.push(relayYouSection());   // (social step 2) relay.js
+  if (typeof postsBrowserSection === 'function') parts.push(postsBrowserSection());   // (2026-12-27) posts-browser.js
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Recovery kit'), el('p', { class: 'dim' }, kitWhen), socialPending() ? null : socialKitLeftOverNote(),
     el('div', { class: 'row-actions' },
       el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialAnotherKitWindow }, socialPending() ? 'Save my recovery kit' : 'Save another recovery kit'),

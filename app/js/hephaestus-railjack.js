@@ -71,7 +71,8 @@ function renderRailjackForge() {
   if (!S.helperAsked && typeof benchesLoad === 'function') {
     S.helperAsked = true;
     benchesLoad().then(b => {
-      const k = b && b.railjack;
+      if (!b) { S.helperAsked = false; return; }   // not read: nothing is saved, asked again at the next look
+      const k = b.railjack;
       if (!k) { if (any(S.build) && !S.fromAccount) railjackForgeKeep(); else if (Object.keys(railjackShip.pick).length) railjackForgeKeep(true); return; }
       if (S.touched) return;   // changed while the answer was on its way
       S.build = railjackForgeLoad(k); S.fromAccount = false;
@@ -154,7 +155,7 @@ function renderRailjackForge() {
     query: { get: () => S.trayQuery || '', set: v => { S.trayQuery = v; } }, removable: k => keys.includes(k),
     onPick: id => { const m = byId.get(id), k = m && keys.find(x => !rule.get(x) && P.slotFits(m, at(x).gid, at(x).i)); if (k) dropOn(k, { item: id }); },
     onRemove: k => dropOn(null, { remove: k }),
-    onRemoveAll: () => { S.build = P.empty(); S.open = null; S.touched = true; railjackForgeKeep(); railjackForgeRedraw(); } }));
+    onRemoveAll: () => { const bare = P.empty(); for (const g of tab.groups) S.build[g] = bare[g]; S.open = null; S.touched = true; railjackForgeKeep(); railjackForgeRedraw(); } }));
   if (fitted) {
     if (r.totals.length) parts.push(el('h3', {}, 'What the Integrated mods and the aura add up to'), el('div', { class: 'comp-cards', 'data-plexus-totals': String(r.totals.length) }, ...r.totals.map(t => el('div', { class: 'card' }, el('h2', {}, t.what), el('div', { class: 'value' }, (t.percent > 0 ? '+' : '') + t.percent + '%')))));
     parts.push(plainDetails('railjack.lines', 'Every mod in its own words (' + r.lines.length + PantheonFormat.word(r.lines.length, ' line)', ' lines)'), el('ul', { class: 'lo-extra' }, ...r.lines.map(l => el('li', {}, el('b', {}, l.mod + ': '), l.text)))));

@@ -115,7 +115,11 @@
     const vs = (now, pick, want) => (compared === true ? against(now, before.map(x => { const v = pick(x); return v ? Object.assign({ at: x.startedAt, id: x.id }, v) : null; }), want) : null);
     const tally = tallies.get(m.id) || null;
 
-    const timeOf = x => (num(x.inMissionMs) > 0 ? { n: Math.round(num(x.inMissionMs) / 1000) * 1000 } : null);   // to the second, as it is shown
+    // To the second, as it is shown. (2026-12-27) Without the time the pause menu held a mission played alone, where it is known.
+    const timeOf = x => {
+      const ms = num(x.inMissionMs) || 0, held = num((tallies.get(x.id) || {}).pausedMs) || 0;
+      return ms > 0 ? { n: Math.round((ms > held ? ms - held : ms) / 1000) * 1000 } : null;
+    };
     const t = timeOf(m), time = { n: t ? t.n : null, vs: t && FINITE.has(m.missionType) ? vs(t, timeOf, -1) : null };
 
     const r = reachOf(m), reach = r ? Object.assign({}, r, { vs: vs(r, x => { const q = reachOf(x); return q && q.unit === r.unit ? q : null; }, 1) }) : null;

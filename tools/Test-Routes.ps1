@@ -69,7 +69,7 @@ try {
         Settings = $settings; Token = 'Made-up-Key'; Origin = "http://127.0.0.1:$port"; StartedAt = [long]1; Running = $true; StepErrors = $null; Failed = ''
         Live = $null; AccountJob = $null; LedgerJob = $null; VideosJob = $null; NewsJob = $null; CephalonPull = $null; VendorReader = $null; VendorWatch = $null; VendorLast = $null; Alerts = $null; AlertsAt = [long]5
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
-        AppUpdateWatch = [pscustomobject]@{ checkedAt = 0; tidied = $false; dev = $false; devHead = ''; devFetch = $null }
+        TileSendJob = $null; AppUpdateWatch = [pscustomobject]@{ checkedAt = 0; tidied = $false; tidyAt = [long]::MaxValue; tidyTries = 0; dev = $false; devHead = ''; devFetch = $null; job = $null; ready = ''; downloadTries = 0; downloadFailedAt = 0 }
     }
     $state = $script:rtState
     # Nothing is started from here: what would be is noted.
@@ -83,8 +83,8 @@ try {
 
     # ---------- the session key, the method, and what is no JSON object ----------
     $posts = '/api/account/portau-record/remove', '/api/account/refresh', '/api/appupdate/install', '/api/appupdate/restart', '/api/looks/picture/drop', '/api/looks/picture/keep',
-        '/api/news/human/cancel', '/api/vendors/correct', '/api/videos/check', '/api/videos/remove', '/api/videos/reset-list', '/api/videos/unfollow'
-    $gets = '/api/account/kill-check', '/api/account/mission-tallies', '/api/account/portau-games', '/api/account/portau-record', '/api/duviri/seen', '/api/catalogue', '/api/integrity', '/api/alerts', '/api/cephalon/pull'
+        '/api/dialogue/answer', '/api/news/human/cancel', '/api/vendors/correct', '/api/videos/check', '/api/videos/remove', '/api/videos/reset-list', '/api/videos/unfollow'
+    $gets = '/api/account/kill-check', '/api/account/mission-tallies', '/api/account/mission-radio', '/api/account/archimedea-weeks', '/api/account/portau-games', '/api/account/portau-record', '/api/duviri/seen', '/api/catalogue', '/api/integrity', '/api/alerts', '/api/cephalon/pull'
     $files = { @(Get-ChildItem -LiteralPath $scratch -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }) -join "`n" }
     Test-Route 'without the session key, or with it in other letter case, none of them answers or does anything' {
         $was = & $files
@@ -153,6 +153,16 @@ try {
     Test-Route 'portau-games and portau-record: every whole line, oldest first' {
         $g = @((Invoke-Route "/api/account/portau-games?key=$key").json.rows); $r = @((Invoke-Route "/api/account/portau-record?key=$key").json.rows)
         $g.Count -eq 5 -and $g[0].opponent -ceq 'Madeup Tenno' -and @($g[0].steps).Count -eq 1 -and $r.Count -eq 5 -and $r[4].name -ceq 'Other Tenno' -and $r[1].house -eq $true }
+    Test-Route 'mission-radio: the lines of the mission asked for, in words; none for another time or account' {
+        Set-RouteFile (& $mine 'mission-radio.jsonl') ('{"startedAt":5000000,"endedAt":5900000,"node":"SolNode1","lines":[[60000,"DTauSurvivalLifeSuppIncoming1250Ikki"]]}' + "`n")
+        $r = Invoke-Route "/api/account/mission-radio?key=$key&at=5000100"; $l = @($r.json.rows)
+        $r.status -eq 200 -and $l.Count -eq 1 -and $l[0].at -eq 5060000 -and $l[0].text -ceq 'Ikki: life support is on its way' -and @((Invoke-Route "/api/account/mission-radio?key=$key&at=9000000").json.rows).Count -eq 0 -and
+            @((Invoke-Route "/api/account/mission-radio?key=$other&at=5000100").json.rows).Count -eq 0 -and @((Invoke-Route "/api/account/mission-radio?key=$key&at=nonsense").json.rows).Count -eq 0 }
+    Test-Route 'archimedea-weeks: the kept weeks of the account asked for, oldest first; a broken line is left out; not sent again while they are the same' {
+        Set-RouteFile (& $mine 'archimedea-weeks.jsonl') ('{"week":2970,"kind":"CT_LAB","at":1,"buffs":["WarframeRange"]}' + "`n" + '{"week":2971,"kind":"CT_HEX","at":2,"buffs":["WarframeArmor"]}' + "`n" + '{"week":2972,"ki' + "`n")
+        $p = "/api/account/archimedea-weeks?key=$key"; $r = Invoke-Route $p; $l = @($r.json.rows)
+        $r.status -eq 200 -and $l.Count -eq 2 -and $l[0].week -eq 2970 -and $l[1].kind -ceq 'CT_HEX' -and (Invoke-Route $p -Tag $r.tag).status -eq 304 -and
+            @((Invoke-Route "/api/account/archimedea-weeks?key=$other").json.rows).Count -eq 0 -and @((Invoke-Route '/api/account/archimedea-weeks?key=nonsense').json.rows).Count -eq 0 }
     Test-Route 'tallies and games are not sent again while they are the same, and are once they change' {
         @('mission-tallies', 'portau-games' | Where-Object {
                 $p = "/api/account/${_}?key=$key"; $a = Invoke-Route $p; $b = Invoke-Route $p -Tag $a.tag
@@ -300,9 +310,10 @@ try {
         if ($let.Count) { throw ($let -join ', ') }
         [IO.File]::ReadAllText((Join-Path $data 'vendors/corrections.json')) -ceq $was }
     Test-Route 'vendors/correct: a damaged file is set aside, never written over' {
+        Remove-Item -LiteralPath (Join-Path $data 'vendors/corrections.json.prev') -Force -ErrorAction SilentlyContinue
         Set-RouteFile (Join-Path $data 'vendors/corrections.json') '{"v":1,"rows":[{"at":17'
         $r = & $fix '{"at":1790000000000,"item":"Madeup Gun","count":1,"costs":[{"currency":"Credits","amount":1}]}'
-        $aside = @(Get-ChildItem -LiteralPath (Join-Path $data 'vendors') -Filter 'corrections.damaged-*')
+        $aside = @(Get-ChildItem -LiteralPath (Join-Path $data 'vendors') -Filter 'corrections.json.unreadable-*')
         $r.status -eq 200 -and @($r.json.corrections).Count -eq 1 -and $aside.Count -eq 1 -and [IO.File]::ReadAllText($aside[0].FullName) -ceq '{"v":1,"rows":[{"at":17' }
 
     # ---------- videos ----------
@@ -419,6 +430,100 @@ try {
                 $one.status -eq 200 -and $first -ceq $one.json.key -and $two.status -eq 200 -and $two.json.key -cne $first -and (& $chosen) -ceq $first
             } finally { foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $keep[$n]) }; & $script:rtHelper { param($s, $a) Save-PantheonUserSettings -Settings $s -Changes @{ account = $a } } $settings $wasChosen } }
     }
+
+    # ---------- dialogue lines (development builds) ----------
+    Test-Route 'dialogue: a player''s build has none and takes no answer; a development one gives the lines without a path, keeps an answer, and says when nothing changed' {
+        $held = $state.PSObject.Properties['Dialogue']; $was = $(if ($held) { $held.Value } else { $null })
+        try {
+            if (-not $held) { $state | Add-Member -NotePropertyName Dialogue -NotePropertyValue $null }
+            $state.Dialogue = @{ dev = $false; d = $null }
+            $off = Invoke-Route '/api/dialogue'; $no = Send-Route '/api/dialogue/answer' '{"id":"DMadeUpCapsule0010Ikki","answer":"right"}'
+            $state.Dialogue = @{ dev = $true; d = $null }
+            $empty = Invoke-Route '/api/dialogue'
+            $line = New-Object Pantheon.DialogueLine; $line.Id = 'DMadeUpCapsule0010Ikki'; $line.Heard = 3; $state.Dialogue.d.Book.Put($line)
+            $yes = Send-Route '/api/dialogue/answer' '{"id":"DMadeUpCapsule0010Ikki","answer":"fixed","words":"A made-up capsule."}'
+            $gone = Send-Route '/api/dialogue/answer' '{"id":"DMadeUpNothing0010","answer":"right"}'; $odd = Send-Route '/api/dialogue/answer' '{"id":"DMadeUpCapsule0010Ikki","answer":"perhaps"}'
+            $page = Invoke-Route '/api/dialogue'; $same = Invoke-Route "/api/dialogue?since=$($state.Dialogue.d.Book.Changes)"
+            $kept = [IO.File]::ReadAllText((Join-Path $data 'dialogue/lines.json'))
+            $off.json.off -and $no.status -eq 400 -and $empty.status -eq 200 -and @($empty.json.lines).Count -eq 0 -and $yes.status -eq 200 -and $gone.status -eq 400 -and $gone.json.error -and $odd.status -eq 400 -and
+                @($page.json.lines).Count -eq 1 -and $page.json.lines[0].words -ceq 'A made-up capsule.' -and $same.json.same -and $kept -match 'A made-up capsule' -and
+                (Invoke-Route '/api/dialogue?picture=DMadeUpCapsule0010Ikki').status -eq 404 -and (Invoke-Route '/api/dialogue?clip=DMadeUpCapsule0010Ikki').status -eq 404
+        } finally { $state.Dialogue = $was; Remove-Item -LiteralPath (Join-Path $data 'dialogue') -Recurse -Force -ErrorAction SilentlyContinue } }
+
+    # A made-up copy of Pantheon as the maintainer's development folder, for the page Correct tiles.
+    $tileDev = Join-Path $scratch 'tile-dev'
+    [void](New-Item -ItemType Directory -Force -Path (Join-Path $tileDev '.git'), (Join-Path $tileDev 'tools')); [IO.File]::WriteAllText((Join-Path $tileDev '.git/config'), "[core]`n[remote `"origin`"]`n`turl = x`n[remote `"dev`"]`n`turl = y`n")
+    foreach ($f in 'Send-ReviewedTiles.ps1', 'Pantheon.DevUpdate.psm1') { Copy-Item -LiteralPath (Join-Path $repo "tools/$f") -Destination (Join-Path $tileDev 'tools') }
+
+    Test-Route 'dialogue: a clone of the public repository learns no lines and never listens; the maintainer''s development folder does' {
+        $was = $settings.RepoRoot; $held = $state.PSObject.Properties['Dialogue']; $before = $(if ($held) { $held.Value } else { $null }); $clone = Join-Path $scratch 'dialogue-clone'
+        [void](New-Item -ItemType Directory -Force -Path (Join-Path $clone '.git')); [IO.File]::WriteAllText((Join-Path $clone '.git/config'), "[core]`n[remote `"origin`"]`n`turl = x`n")
+        try {
+            $state.PSObject.Properties.Remove('Dialogue'); $settings.RepoRoot = $clone; $player = Invoke-Route '/api/dialogue'
+            $state.PSObject.Properties.Remove('Dialogue'); $settings.RepoRoot = $tileDev; $own = Invoke-Route '/api/dialogue'
+            $player.json.off -and $own.status -eq 200 -and -not $own.json.PSObject.Properties['off']
+        } finally {
+            $settings.RepoRoot = $was; $state.PSObject.Properties.Remove('Dialogue'); if ($held) { $state | Add-Member -NotePropertyName Dialogue -NotePropertyValue $before }
+        } }
+
+    Test-Route 'tiles/fix: only the maintainer''s development folder corrects tiles: not an installed copy, a download or a clone of the public repository; nothing is read, changed or sent there' {
+        $was = $settings.RepoRoot; $bad = @(); $shared = Join-Path $settings.DataRoot 'tiles'
+        $installed = Join-Path $scratch 'tile-installed'; $clone = Join-Path $scratch 'tile-clone'; $second = Join-Path $scratch 'tile-second'; $secondClone = Join-Path $scratch 'tile-second-clone'
+        try {
+            # (each with the sending script, which a release does not hold: the address refuses before it looks for it)
+            foreach ($d in $installed, $clone, $second, $secondClone) { [void](New-Item -ItemType Directory -Force -Path $d); Copy-Item -LiteralPath (Join-Path $tileDev 'tools') -Destination $d -Recurse }
+            [void](New-Item -ItemType Directory -Force -Path (Join-Path $clone '.git')); [IO.File]::WriteAllText((Join-Path $clone '.git/config'), "[remote `"origin`"]`n`turl = https://example.invalid/dev`n[branch `"dev`"]`n`tremote = origin`n")
+            # (second working folders, of the development folder and of the clone)
+            foreach ($p in @($second, $tileDev), @($secondClone, $clone)) { $at = Join-Path $p[1] '.git/worktrees/w'; [void](New-Item -ItemType Directory -Force -Path $at); [IO.File]::WriteAllText((Join-Path $at 'commondir'), "../..`n"); [IO.File]::WriteAllText((Join-Path $p[0] '.git'), "gitdir: $at`n") }
+            foreach ($d in $installed, $clone, $secondClone, (Join-Path $scratch 'no-such-folder'), '') {
+                $settings.RepoRoot = $d
+                foreach ($q in '', '?map=1', '?map=1&like=0', '?map=1&suggest=1%2C0', '?same=abcdefghijkl', '?send=1', '?later=1') { $r = Invoke-Route "/api/tiles/fix$q"; if ($r.json.off -ne $true -or @($r.json.PSObject.Properties).Count -ne 1) { $bad += "$d GET $q" } }
+                foreach ($do in 'join', 'keep', 'pass', 'split', 'move', 'door', 'review', 'odd', 'undo', 'redo', 'send') { $r = Send-Route '/api/tiles/fix' ('{"do":"' + $do + '","map":"1","a":1,"b":2}'); if ($r.json.off -ne $true) { $bad += "$d POST $do" } }
+            }
+            foreach ($d in $tileDev, $second) { $settings.RepoRoot = $d; if ((Invoke-Route '/api/tiles/fix?send=1').json.can -ne $true) { $bad += "$d is not let in" } }
+            $none = Invoke-Route '/api/tiles/fix' -Key ''
+        } finally { $settings.RepoRoot = $was }
+        if ($bad.Count) { Write-Host ('   ' + ($bad -join '; ')) }
+        -not $bad.Count -and $none.status -ge 401 -and $none.status -le 403 -and -not (Test-Path -LiteralPath $shared) }
+
+    Test-Route 'tiles/fix: what takes longer is given a number, and the answer is asked for by it' {
+        $was = $settings.RepoRoot
+        try {
+            $settings.RepoRoot = $tileDev
+            $first = Send-Route '/api/tiles/fix' '{"do":"undo"}'; if ($first.status -eq 500) { return $env:OS -ne 'Windows_NT' }   # (the tile library's code is for Windows)
+            $r = $first; for ($i = 0; $i -lt 200 -and $r.json.PSObject.Properties['later']; $i++) { Start-Sleep -Milliseconds 50; $r = Invoke-Route "/api/tiles/fix?later=$($r.json.later)" }
+            $none = Invoke-Route '/api/tiles/fix?later=999999'; $bad = Send-Route '/api/tiles/fix' '{"do":"nothing"}'
+        } finally { $settings.RepoRoot = $was }
+        $first.status -eq 200 -and $r.json.problem -eq 'There is nothing to undo.' -and $none.status -eq 404 -and $bad.status -eq 400 }
+
+    Test-Route 'tiles/tags: every copy reads what happens in a tile; only the maintainer''s development folder changes it, and not into something odd' {
+        $was = $settings.RepoRoot; $file = Join-Path $settings.DataRoot 'tiles/library/tags.json'; $ask = { param($Do, $Kind) '{"tile":"abcdefghijkl","do":"' + $Do + '","kind":"' + $Kind + '","mission":"MT_INTEL","label":"B","at":[5,-7]}' }
+        try {
+            $other = Join-Path $scratch 'tile-installed'; $settings.RepoRoot = $other   # (not the folder of these checks: on the maintainer's PC that is a development one)
+            $none = Invoke-Route '/api/tiles/tags'; $off = Send-Route '/api/tiles/tags' (& $ask 'yes' 'spy-vault'); $kept = Test-Path -LiteralPath $file; $look = Invoke-Route '/api/tiles/tags?read=1'; $start = Send-Route '/api/tiles/tags' '{"do":"read"}'
+            $settings.RepoRoot = $tileDev; $edit = Invoke-Route '/api/tiles/tags'; $yes = Send-Route '/api/tiles/tags' (& $ask 'yes' 'spy-vault')
+            $first = $none.status -eq 200 -and -not $none.json.edit -and @($none.json.kinds).Count -gt 20 -and -not @($none.json.tags.PSObject.Properties).Count -and $off.json.off -and $look.json.off -and $start.json.off -and -not $kept -and $edit.json.edit
+            if ($yes.status -eq 500) { return $first -and $env:OS -ne 'Windows_NT' }   # (the tile library's code is for Windows)
+            $odd = @((Send-Route '/api/tiles/tags' (& $ask 'yes' 'No Kind')), (Send-Route '/api/tiles/tags' '[1]'), (Send-Route '/api/tiles/tags' '{"tile":"../x","do":"yes","kind":"start"}'), (Send-Route '/api/tiles/tags' '{"tile":"abcdefghijkl","do":"other","kind":"spy-vault","mission":"MT_INTEL","label":"B"}'))
+            $move = Send-Route '/api/tiles/tags' '{"tile":"abcdefghijkl","do":"spot-move","kind":"spy-vault","mission":"MT_INTEL","label":"B","at":[5,-7],"to":[6,40]}'
+            $lost = Send-Route '/api/tiles/tags' '{"tile":"abcdefghijkl","do":"spot-no","kind":"spy-vault","mission":"MT_INTEL","label":"B","at":[500,500]}'
+            $left = Invoke-Route '/api/tiles/tags?read=1'; $settings.RepoRoot = $other; $read = Invoke-Route '/api/tiles/tags'
+        } finally { $settings.RepoRoot = $was; Remove-Item -LiteralPath (Split-Path $file) -Recurse -Force -ErrorAction SilentlyContinue }
+        $tag = @($read.json.tags.abcdefghijkl)
+        $first -and $left.json.left -eq 0 -and -not $left.json.running -and $yes.status -eq 200 -and $yes.json.problem -eq '' -and -not @($odd | Where-Object { $_.status -ne 200 -or -not $_.json.problem }).Count -and $tag.Count -eq 1 -and $tag[0].kind -eq 'spy-vault' -and $tag[0].by -eq 'yes' -and $move.json.problem -eq '' -and $lost.json.problem -and @($tag[0].spots).Count -eq 1 -and "$($tag[0].spots[0])" -eq '6 40 0 0 1' }
+
+    Test-Route 'tiles/fix: the reviewed tiles are counted, and sent only when asked; a failed sending says why' {
+        $was = $settings.RepoRoot; $ready = Join-Path $settings.DataRoot 'tiles/share-ready.json'; $to = Join-Path $scratch 'tiles.git'; $keep = @($env:PANTHEON_TEST, $env:PANTHEON_TILES_REPO)
+        $wait = { for ($i = 0; $i -lt 300; $i++) { $r = (Invoke-Route '/api/tiles/fix?send=1').json; if (-not $r.running) { return $r }; Start-Sleep -Milliseconds 100 } }
+        try {
+            $settings.RepoRoot = $tileDev; $env:PANTHEON_TEST = '1'; $env:PANTHEON_TILES_REPO = ''
+            [void](New-Item -ItemType Directory -Force -Path (Split-Path $ready)); $git = @(Get-Command git -CommandType Application)[0].Path; [void](& $git init -q --bare $to)
+            [IO.File]::WriteAllText($ready, '{"sets":{"Lua_Orokin":[{"ref":"abcdefghijkl","name":"","reviewed":1,"scale":250,"q":90,"full":1,"outline":[0,0,9,0,9,9],"walls":[],"doors":[]},{"ref":"abcdefghijkm","name":"","scale":250,"q":90,"full":1,"outline":[0,0,9,0,9,9],"walls":[],"doors":[]}]},"retired":[]}')
+            $first = (Invoke-Route '/api/tiles/fix?send=1').json; [void](Send-Route '/api/tiles/fix' '{"do":"send"}'); $no = & $wait
+            $env:PANTHEON_TILES_REPO = $to.Replace('\', '/'); [void](Send-Route '/api/tiles/fix' '{"do":"send"}'); $yes = & $wait; [void](Send-Route '/api/tiles/fix' '{"do":"send"}'); $again = & $wait
+            $there = (& $git "--git-dir=$to" show tiles:reviewed.json) -join ''
+        } finally { $settings.RepoRoot = $was; $env:PANTHEON_TEST = $keep[0]; $env:PANTHEON_TILES_REPO = $keep[1]; Remove-Item -LiteralPath (Split-Path $ready), $to -Recurse -Force -ErrorAction SilentlyContinue }
+        $first.can -and $first.tiles -eq 1 -and $null -eq $first.sent -and $no.problem -eq 'A test sends nothing.' -and $yes.sent -eq 1 -and -not $yes.same -and -not $yes.problem -and $again.same -and $there -match 'abcdefghijkl' -and $there -notmatch 'abcdefghijkm' }
 
     # ---------- no address without a check ----------
     Test-Route 'every address of the helper is named in a check: a new one gets its own' {

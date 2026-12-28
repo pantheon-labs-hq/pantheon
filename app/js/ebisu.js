@@ -24,25 +24,54 @@ let ebisuTraits = null, ebisuTraitsFor = '';   // what the game data says about 
 let ebisuStock = null;       // /api/ebisu/stock (the wiki's report of Acrithis's picks); null = not asked yet
 let ebisuStockAt = 0;
 let ebisuSeen = null, ebisuSeenFor = '';   // /api/ebisu/seen for the current account: { known, seen }; null = not asked yet
-let ebisuList = null, ebisuListFor = '';   // /api/ebisu/list for the current account: the shopping list's entries; null = not asked yet
 let ebisuNightwave = null;   // app/data/wiki/nightwave.json (each season's rank rewards); null = not asked yet
-// The shopping list of the current account.
-async function ebisuLoadList(key) {
-  ebisuListFor = key; ebisuList = [];
-  try { ebisuList = (await api('/api/ebisu/list?key=' + key)).items || []; } catch (e) { ebisuList = []; }
-  ebisuRedraw();
+// ---------- What the helper keeps whole for an account: the shopping list, and what is hidden from the shops ----------
+// (2026-12-27) Read, changed and saved whole. A click before the answer had come, or after it had failed, saved a list of
+// one over the account's own; an answer that came after a change of account was taken for the new one's. Nothing is saved
+// now before this account's list was read, and a save that fails is taken back and said (ebisuKeepProblem).
+let ebisuKeepProblem = '';
+function ebisuKeptStore(address, what, empty) {
+  const store = { key: '', read: false, value: empty(), asking: null, failedAt: 0 };
+  // Whether this account's was never asked for, or could not be read half a minute ago or longer.
+  store.wanted = key => !!key && (store.key !== key || (!store.read && !store.asking && Date.now() - store.failedAt > 30000));
+  store.load = key => {
+    if (store.key === key && store.asking) return store.asking;
+    store.key = key; store.read = false; store.value = empty();
+    const mine = store.asking = (async () => {
+      let got = null, problem = null;
+      try { got = await api(address + '?key=' + key); } catch (e) { problem = e; }
+      if (store.asking !== mine) return;   // another account was asked for meanwhile
+      store.asking = null;
+      if (got) { store.value = Object.assign(empty(), got); store.read = true; ebisuKeepProblem = ''; }
+      else { store.failedAt = Date.now(); ebisuKeepProblem = plainProblem('Couldn\'t read your ' + what + '.', problem); }
+      ebisuRedraw();
+    })();
+    return mine;
+  };
+  // `next` makes the new value of the one that is kept. Gives whether it was saved.
+  store.change = async next => {
+    const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, key = meta && meta.key;
+    if (!key) return false;
+    if (store.key !== key || !store.read) await store.load(key);
+    if (store.key !== key || !store.read) return false;
+    const before = store.value, value = next(before);
+    store.value = value; ebisuRedraw();
+    let saved = null;
+    try { saved = await api(address, { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ key }, value)) }); ebisuKeepProblem = ''; }
+    catch (e) { ebisuKeepProblem = plainProblem('Couldn\'t save your ' + what + '.', e); }
+    if (store.value === value) store.value = saved ? Object.assign(empty(), saved) : before;   // else a later change is on its way
+    ebisuRedraw();
+    return !!saved;
+  };
+  return store;
 }
-function ebisuOnList(tag, w) { const k = PantheonShops.wareKey(tag, w); return (ebisuList || []).some(e => e.key === k); }
-// Puts a ware on the list, or takes it off; the whole list is kept by the helper.
-async function ebisuToggleList(tag, w) {
-  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  if (!meta || !meta.key) return;
-  const k = PantheonShops.wareKey(tag, w), had = (ebisuList || []).some(e => e.key === k);
-  const next = had ? ebisuList.filter(e => e.key !== k) : (ebisuList || []).concat([PantheonShops.listEntry(tag, w, Date.now())]);
-  ebisuList = next;
-  ebisuRedraw();
-  try { ebisuList = (await api('/api/ebisu/list', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: meta.key, items: next }) })).items || next; } catch (e) { /* kept for this visit */ }
-  ebisuRedraw();
+// The shopping list of the current account.
+const ebisuList = ebisuKeptStore('/api/ebisu/list', 'shopping list', () => ({ items: [] }));
+function ebisuOnList(tag, w) { const k = PantheonShops.wareKey(tag, w); return ebisuList.value.items.some(e => e.key === k); }
+// Puts a ware on the list, or takes it off.
+function ebisuToggleList(tag, w) {
+  const k = PantheonShops.wareKey(tag, w);
+  return ebisuList.change(was => ({ items: was.items.some(e => e.key === k) ? was.items.filter(e => e.key !== k) : was.items.concat([PantheonShops.listEntry(tag, w, Date.now())]) }));
 }
 // A picture from the WARFRAME Wiki by its file name (only files the shop table names; the helper keeps them).
 function ebisuWikiPicture(file, size) {
@@ -79,46 +108,35 @@ function ebisuNews() {
 // 2026-12-02). Before this, wares hidden from "Can buy now" were kept in this browser under EBISU_HIDDEN_KEY: they
 // are moved to the helper once, by name.
 const EBISU_HIDDEN_KEY = 'pantheon.ebisu.hidden';
-let ebisuHidden = null, ebisuHiddenFor = '';   // { items: [{ key, name }], cats: [] }; null = not asked yet
+const ebisuHidden = ebisuKeptStore('/api/ebisu/hidden', 'hidden items', () => ({ items: [], cats: [] }));   // { items: [{ key, name }], cats: [] }
 async function ebisuLoadHidden(key) {
-  ebisuHiddenFor = key; ebisuHidden = { items: [], cats: [] };
-  try { ebisuHidden = await api('/api/ebisu/hidden?key=' + key); } catch (e) { ebisuHidden = { items: [], cats: [] }; }
+  await ebisuHidden.load(key);
+  if (!ebisuHidden.read) return;
   let old = [];
   try { const v = JSON.parse(localStorage.getItem(EBISU_HIDDEN_KEY) || '[]'); old = Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.length < 400) : []; } catch (e) { old = []; }
   if (old.length) {
-    const items = ebisuHidden.items.slice();
-    for (const k of old) { const name = k.split('|')[2]; const hk = PantheonShops.hiddenKey(name); if (name && hk && !items.some(i => i.key === hk)) items.push({ key: hk, name }); }
-    if (await ebisuSaveHidden({ items, cats: ebisuHidden.cats })) { try { localStorage.removeItem(EBISU_HIDDEN_KEY); } catch (e) { /* kept: tried again next time */ } }
+    const moved = await ebisuHidden.change(was => {
+      const items = was.items.slice();
+      for (const k of old) { const name = k.split('|')[2]; const hk = PantheonShops.hiddenKey(name); if (name && hk && !items.some(i => i.key === hk)) items.push({ key: hk, name }); }
+      return { items, cats: was.cats };
+    });
+    if (moved) { try { localStorage.removeItem(EBISU_HIDDEN_KEY); } catch (e) { /* kept: tried again next time */ } }
   }
-  ebisuRedraw();
 }
 function ebisuHiddenState() {
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  if (meta && meta.key && (ebisuHidden === null || ebisuHiddenFor !== meta.key)) { ebisuHidden = { items: [], cats: [] }; ebisuLoadHidden(meta.key); }
-  return ebisuHidden || { items: [], cats: [] };
+  if (meta && ebisuHidden.wanted(meta.key)) ebisuLoadHidden(meta.key);
+  return ebisuHidden.value;
 }
 function ebisuHiddenKeys() { return new Set(ebisuHiddenState().items.map(i => i.key)); }
 function ebisuHiddenCats() { return new Set(ebisuHiddenState().cats); }
-async function ebisuSaveHidden(next) {
-  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  ebisuHidden = next;
-  ebisuRedraw();
-  if (!meta || !meta.key) return false;
-  try { ebisuHidden = await api('/api/ebisu/hidden', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: meta.key, items: next.items, cats: next.cats }) }); ebisuRedraw(); return true; }
-  catch (e) { return false; }
-}
 function ebisuHideItem(name, hide) {
-  const h = ebisuHiddenState(), key = PantheonShops.hiddenKey(name);
-  if (!key) return;
-  const items = h.items.filter(i => i.key !== key);
-  if (hide) items.push({ key, name: String(name).slice(0, 160) });
-  ebisuSaveHidden({ items, cats: h.cats });
+  const key = PantheonShops.hiddenKey(name);
+  if (!key) return false;
+  return ebisuHidden.change(was => ({ items: was.items.filter(i => i.key !== key).concat(hide ? [{ key, name: String(name).slice(0, 160) }] : []), cats: was.cats }));
 }
-function ebisuHideCat(cat, hide) {
-  const h = ebisuHiddenState(), cats = h.cats.filter(c => c !== cat);
-  if (hide) cats.push(cat);
-  ebisuSaveHidden({ items: h.items, cats });
-}
+function ebisuHideCat(cat, hide) { return ebisuHidden.change(was => ({ items: was.items, cats: was.cats.filter(c => c !== cat).concat(hide ? [cat] : []) })); }
+function ebisuShowAllItems() { return ebisuHidden.change(was => ({ items: [], cats: was.cats })); }
 function ebisuRedraw() { if (typeof ebisuCalloutClose === 'function') ebisuCalloutClose(); if (typeof current !== 'undefined' && current === 'ebisu') { const main = document.getElementById('main'); swapMain(main, renderEbisu(), 'ebisu'); } }
 function ebisuNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 // A game thing's name from the game data, without DE's tags; null when the game data does not know it.
@@ -300,8 +318,9 @@ function renderEbisu() {
     { id: 'shops', label: 'Shops', draw: () => ebisuShopsTab(rep) }
   ];
   const metaNow = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  if (metaNow && metaNow.key && (ebisuList === null || ebisuListFor !== metaNow.key)) ebisuLoadList(metaNow.key);
-  tabs.push({ id: 'list', label: 'Shopping list', count: (ebisuList || []).length || null, draw: () => ebisuListTab(rep) });
+  if (metaNow && ebisuList.wanted(metaNow.key)) ebisuList.load(metaNow.key);
+  if (ebisuKeepProblem) parts.push(plainStatus(ebisuKeepProblem));
+  tabs.push({ id: 'list', label: 'Shopping list', count: ebisuList.value.items.length || null, draw: () => ebisuListTab(rep) });
   if (rep.nightwave && rep.nightwave.seasons.length) tabs.push({ id: 'nightwave', label: 'Nightwave', draw: () => ebisuNightwaveTab(rep) });
   // Operations: shown only while one runs or is announced.
   const ops = ebisuOperations(rep);
@@ -1110,7 +1129,7 @@ function ebisuHiddenSection() {
     el('div', { class: 'shop-hide-cats' }, ...EBISU_CATS.filter(c => c.key !== 'all' && !c.filter).map(box)),
     items.length ? el('ul', { class: 'plain shop-hidden-list' }, ...items.map(i => el('li', {}, el('span', {}, i.name), el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', onclick: () => ebisuHideItem(i.name, false) }, 'Show again'))))
       : el('p', { class: 'dim' }, 'No items hidden.'),
-    items.length > 1 ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => ebisuSaveHidden({ items: [], cats: h.cats }) }, 'Show every item again') : null);
+    items.length > 1 ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: ebisuShowAllItems }, 'Show every item again') : null);
 }
 
 // ---------- Prices read from the screen (2026-12-22) ----------
@@ -1265,9 +1284,9 @@ function ebisuListTab(rep) {
   if (!ebisuShops) { ebisuWantShops(); return [ebisuShopsState(ebisuRedraw)]; }
   const S = PantheonShops, ctx = ebisuContext(rep), parts = [];
   // Your list.
-  const mine = S.shoppingList(ebisuList || [], ctx);
+  const mine = S.shoppingList(ebisuList.value.items, ctx);
   const listKids = [el('h2', {}, 'Your list')];
-  if (!mine.rows.length && !mine.missing) listKids.push(el('p', { class: 'dim' }, 'Nothing on your list yet. Open a shop on the Shops tab and press "+ List" on what you want.'));
+  if (!mine.rows.length && !mine.missing) listKids.push(el('p', { class: 'dim' }, ebisuList.asking ? 'Reading your list…' : !ebisuList.read ? 'Your list couldn\'t be read just now.' : 'Nothing on your list yet. Open a shop on the Shops tab and press "+ List" on what you want.'));
   else {
     if (mine.needs.length) listKids.push(el('ul', { class: 'plain shop-facts' }, ...mine.needs.map(n => el('li', {}, ebisuNumber(n.sum) + ' ' + n.currency + ' at ' + n.shop + ': ' +
       (n.held == null ? 'Pantheon cannot count that currency.' : n.short === 0 ? 'you have ' + ebisuNumber(n.held) + ', enough.' : 'you have ' + ebisuNumber(n.held) + ', ' + ebisuNumber(n.short) + ' short' + (n.days ? ' (' + n.days + (n.days === 1 ? ' day' : ' days') + ' of the daily limit).' : '.'))))));
@@ -1307,7 +1326,7 @@ function ebisuListTab(rep) {
   const hide = c => el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-hide-ware': '1', 'aria-description': 'Hide ' + c.tile.ware.name + ' everywhere in the shops (Show again on the Shops tab, under Hidden)', onclick: () => ebisuHideItem(c.tile.ware.name, true) }, 'Hide');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Can buy now', el('span', { class: 'subtab-count' }, String(can.length))),
     nHidden ? el('p', { class: 'dim' }, nHidden + (nHidden === 1 ? ' item you hid is' : ' items you hid are') + ' left out here and in every shop. ',
-      el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-show-wares': '1', onclick: () => ebisuSaveHidden({ items: [], cats: ebisuHiddenState().cats }) }, 'Show them all again')) : null,
+      el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-show-wares': '1', onclick: ebisuShowAllItems }, 'Show them all again')) : null,
     el('p', { class: 'dim' }, can.length ? can.length + (can.length === 1 ? ' thing' : ' things') + ' you do not have, at ' + shops + (shops === 1 ? ' shop' : ' shops') + ', that you can pay for, have the rank for, and that are on sale now. Left out: resources and consumables, blueprints for things you already have, and wares Pantheon cannot match to a game item.'
       : 'Nothing right now: every ware you could pay for is one you already have, is locked behind a rank, or is not on sale.'),
     // (2026-12-19, page speed) Drawn 60 at a time as it is scrolled (growList, dom.js), every one reachable; before, the

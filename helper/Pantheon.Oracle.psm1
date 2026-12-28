@@ -18,6 +18,7 @@ Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:OracleUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:OracleMaxBytes = 256KB
@@ -114,10 +115,9 @@ function Start-PantheonOracleFetch {
     $box = [hashtable]::Synchronized(@{ raw = $null; error = $null })
     $shell = [powershell]::Create()
     [void]$shell.AddScript({
-        param($Source, $TimeoutSec, $Box)
-        $ProgressPreference = 'SilentlyContinue'
-        try { $Box.raw = (Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec -UserAgent 'Pantheon' -ErrorAction Stop).RawContentStream.ToArray() } catch { $Box.error = $_.Exception }
-    }).AddArgument($Source).AddArgument($TimeoutSec).AddArgument($box)
+        param($Reader, $Source, $TimeoutSec, $MaxBytes, $Box)
+        try { Import-Module $Reader; $Box.raw = (Invoke-PantheonWebRead -Uri $Source -TimeoutSec $TimeoutSec -UserAgent 'Pantheon' -MaxBytes $MaxBytes).RawContentStream.ToArray() } catch { $Box.error = $_.Exception }
+    }).AddArgument((Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')).AddArgument($Source).AddArgument($TimeoutSec).AddArgument($script:OracleMaxBytes).AddArgument($box)
     return @{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box; At = 0L }
 }
 
@@ -164,7 +164,7 @@ function Update-PantheonOracle {
             if ($null -eq $job.Box.raw) { throw 'The request ended without an answer' }
             $raw = [byte[]]$job.Box.raw
         } elseif ($isWeb) {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:OracleTimeoutSec -UserAgent 'Pantheon'
+            $answer = Invoke-PantheonWebRead -Uri $source -TimeoutSec $script:OracleTimeoutSec -UserAgent 'Pantheon' -MaxBytes $script:OracleMaxBytes
             $raw = $answer.RawContentStream.ToArray()
         } else {
             if ((Get-Item -LiteralPath $source).Length -gt $script:OracleMaxBytes) { throw 'The answer is too large' }

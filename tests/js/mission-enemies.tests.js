@@ -67,4 +67,12 @@
     return arcus.map(d => d.item + '@' + d.chance + '/' + d.table).join() === 'Rare Mod@0.01/mod' && boss.map(d => d.item).join() === 'Boss Essence' && none.length === 0 && noMatch.length === 0 &&
       lachesis === arcus.map(d => d.item + '@' + d.chance).join();
   });
+  // (2026-12-27) From the drop index, which holds DE's own tables: a boss's sigil and an enemy's relic are on its page too.
+  T('Enemy drops: read from the drop index, an enemy also gives what only Digital Extremes\' tables list, and no other kind of source counts', () => {
+    const index = window.PantheonDrops.buildDropIndex({}, { sections: { modByAvatar: [{ title: 'Test Arcus', chance: 10, rows: [[null, null, 'Rare Mod', 10]] }],
+      sigilByAvatar: [{ title: 'Test Boss (Level 0 - 100)', chance: 50, rows: [[null, null, 'Test Sigil', 20]] }], relicByAvatar: [{ title: 'Test Arcus', chance: 20, rows: [[null, null, 'Lith Z1 Relic', 10]] }],
+      transientRewards: [{ title: 'Test Arcus', rows: [[null, null, 'Not From It', 50]] }] } });
+    const by = P.matcher(wikiEnemies, index), say = n => P.dropsFor(by, n).map(d => d.item + '@' + Math.round(d.chance * 100) / 100).join();
+    return say('Test Arcus') === 'Lith Z1 Relic@2,Rare Mod@1' && say('Test Boss') === 'Test Sigil@10' && by('TestRifleLancer').name === 'Test Lancer';
+  });
 })(window.PantheonTest);

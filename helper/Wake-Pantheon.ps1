@@ -42,5 +42,6 @@ if (-not $running) {
     if ((Split-Path -Leaf (Split-Path -Parent $versionDir)) -eq 'versions' -and (Test-Path -LiteralPath (Join-Path $root 'current.txt')) -and (Test-Path -LiteralPath (Join-Path $root 'Start-Pantheon.cmd'))) {
         $cmd = Join-Path $root 'Start-Pantheon.cmd'
     }
-    if (Test-Path -LiteralPath $cmd) { Start-Process -FilePath $cmd -WorkingDirectory (Split-Path -Parent $cmd) -WindowStyle Minimized }
+    # Minimized without taking the focus (7), as nobody pressed anything: Start-Process's own Minimized takes it, from a game too.
+    if (Test-Path -LiteralPath $cmd) { [void](New-Object -ComObject WScript.Shell).Run('"' + $cmd + '"', 7, $false) }
 }

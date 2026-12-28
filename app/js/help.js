@@ -25,7 +25,8 @@ function helpKeep() { try { localStorage.setItem(helpStoreName(), JSON.stringify
 // What was kept from players who are no longer friends goes: after a removal or a block, and once at the start (up to
 // 0.1.95 a removed friend's posts and lists were hidden, but stayed here).
 function helpForget() {
-  if (social.state !== 'ready' || !social.contacts || !Array.isArray(social.contacts.list)) return 0;
+  // (2026-12-27) Not while the friend list is a damaged one read as empty: every friend would count as gone.
+  if (social.state !== 'ready' || (social.unreadable && social.unreadable.contacts) || !social.contacts || !Array.isArray(social.contacts.list)) return 0;
   const stays = new Set(social.contacts.list.filter(c => c.state !== 'blocked').map(c => c.id)), all = helpFriendsStore(), gone = Object.keys(all).filter(id => !stays.has(id));
   for (const id of gone) delete all[id];
   if (gone.length) helpKeep();

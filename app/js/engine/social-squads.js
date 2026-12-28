@@ -11,7 +11,7 @@
   const SLOTS_MAX = 3, WHAT_MAX = 60, NOTE_MAX = 80, AFTER_MS = 60 * 60000, AHEAD_MS = 7 * 24 * 60 * 60000, PAST_MS = 5 * 60000;
   const STATES = ['open', 'closed', 'cancelled'];
 
-  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
   const tagOf = id => String(id || '').slice(0, 11);
 
   // A new post. o: { id (random, base64url), what, relic?, slots, at (0 = now), note?, now }. { ok, post } or { ok: false, error }.

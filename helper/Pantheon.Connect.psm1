@@ -200,6 +200,16 @@ function Remove-PantheonConnectProfile {
     }
 }
 
+function Clear-PantheonConnectLeftover {
+    # (2026-12-27) At Pantheon's start, when no login can be open: a throwaway profile that an earlier run left behind
+    # (the PC or Pantheon ended during a sign-in) goes now, not at the next sign-in. One try: if its browser is still
+    # open, the next start or sign-in deletes it. Returns whether nothing is left.
+    param($Settings)
+    $dir = Get-PantheonConnectDir -Settings $Settings
+    if (Test-Path -LiteralPath $dir) { try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop } catch { } }
+    return (-not (Test-Path -LiteralPath $dir))
+}
+
 function Stop-PantheonConnectBrowser {
     # Stops only the browser process Pantheon started.
     param($Connect)
@@ -228,7 +238,7 @@ function Start-PantheonConnect {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $port = Get-PantheonFreePort
     $browserArgs = @(Get-PantheonBrowserQuietFlags) + @(   # (helper review H7) not $args, PowerShell's own automatic variable
-        "--user-data-dir=$dir",
+        "--user-data-dir=`"$dir`"",   # (2026-12-27) quoted: a Windows user name may hold a space
         "--remote-debugging-port=$port",
         '--remote-allow-origins=http://127.0.0.1',
         '--no-first-run', '--no-default-browser-check', '--no-service-autorun', '--disable-sync',
@@ -255,7 +265,7 @@ function Complete-PantheonConnect {
         foreach ($c in $cookies) {
             if ($c -is [System.Collections.IDictionary] -and $c.ContainsKey('name') -and ([string]$c['name'] -eq $script:ConnectCookieName)) {
                 $dom = $(if ($c.ContainsKey('domain')) { [string]$c['domain'] } else { '' })
-                if (-not $dom -or $dom -match 'warframe\.com$') { $hit = $c; break }
+                if (-not $dom -or $dom -match '(^|\.)warframe\.com$') { $hit = $c; break }
             }
         }
         if (-not $hit) { $problem = 'You do not seem to be signed in to warframe.com yet. Sign in, then try again.' }
@@ -282,4 +292,4 @@ function Stop-PantheonConnect {
     return [pscustomobject]@{ ok = $true }
 }
 
-Export-ModuleMember -Function Get-PantheonBrowserQuietFlags, Start-PantheonConnect, Complete-PantheonConnect, Stop-PantheonConnect, ConvertFrom-PantheonUserInfoCookie, Find-PantheonBrowser, Select-PantheonBrowserByName, Get-PantheonBrowserNames, Test-PantheonLikelyAccountId
+Export-ModuleMember -Function Get-PantheonBrowserQuietFlags, Start-PantheonConnect, Complete-PantheonConnect, Stop-PantheonConnect, Clear-PantheonConnectLeftover, ConvertFrom-PantheonUserInfoCookie, Find-PantheonBrowser, Select-PantheonBrowserByName, Get-PantheonBrowserNames, Test-PantheonLikelyAccountId

@@ -11,7 +11,7 @@
 #    alerts were already sent (so each goes out once). The sending itself is in Pantheon.Helper.psm1.
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read- and Save-PantheonOwnFile: a list read and saved whole
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:MaxCustomTasks = 60
@@ -361,39 +361,36 @@ function Get-PantheonKairos {
     # A damaged file falls back to its .prev copy, then to an empty checklist.
     param($Settings)
     $path = Get-PantheonKairosPath -Settings $Settings
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
-            $done = [ordered]@{}
-            $stored = Get-PantheonKairosProp $data 'done'
-            if ($stored) {
-                foreach ($p in @($stored.PSObject.Properties | Select-Object -First 200)) {
-                    $ms = 0L
-                    if ($p.Name -match $script:IdPattern -and [long]::TryParse([string]$p.Value, [ref]$ms) -and $ms -gt 0 -and $ms -lt 99999999999999) { $done[$p.Name] = $ms }
-                }
+    $data = Read-PantheonOwnFile -Path $path -Needs 'done'
+    if ($data) {
+        $done = [ordered]@{}
+        $stored = Get-PantheonKairosProp $data 'done'
+        if ($stored) {
+            foreach ($p in @($stored.PSObject.Properties | Select-Object -First 200)) {
+                $ms = 0L
+                if ($p.Name -match $script:IdPattern -and [long]::TryParse([string]$p.Value, [ref]$ms) -and $ms -gt 0 -and $ms -lt 99999999999999) { $done[$p.Name] = $ms }
             }
-            $custom = @()
-            foreach ($t in @(Get-PantheonKairosProp $data 'custom')) { $clean = ConvertTo-PantheonKairosTask -Value $t; if ($clean) { $custom += $clean } }
-            $hidden = @(@(Get-PantheonKairosProp $data 'hidden') | Where-Object { $_ -is [string] -and $_ -match $script:IdPattern } | Select-Object -Unique -First 200)
-            $phone = [ordered]@{ on = $false; topic = ''; shops = $false; foundry = $false }
-            $storedPhone = Get-PantheonKairosProp $data 'phone'
-            $topic = Get-PantheonKairosProp $storedPhone 'topic'
-            if ($topic -is [string] -and $topic -match $script:TopicPattern) { $phone.topic = $topic; $phone.on = ((Get-PantheonKairosProp $storedPhone 'on') -eq $true) }
-            # (s57) rotating shops' stock as phone alerts too: opt-in, off unless switched on
-            $phone.shops = ((Get-PantheonKairosProp $storedPhone 'shops') -eq $true)
-            # (s57) Foundry items ready to claim as phone alerts too: opt-in, off unless switched on
-            $phone.foundry = ((Get-PantheonKairosProp $storedPhone 'foundry') -eq $true)
-            $sent = [ordered]@{}
-            $storedSent = Get-PantheonKairosProp $data 'sent'
-            if ($storedSent) {
-                foreach ($p in @($storedSent.PSObject.Properties | Select-Object -First 500)) {
-                    $ms = 0L
-                    if ($p.Name -match $script:KeyPattern -and [long]::TryParse([string]$p.Value, [ref]$ms) -and $ms -gt 0 -and $ms -lt 99999999999999) { $sent[$p.Name] = $ms }
-                }
+        }
+        $custom = @()
+        foreach ($t in @(Get-PantheonKairosProp $data 'custom')) { $clean = ConvertTo-PantheonKairosTask -Value $t; if ($clean) { $custom += $clean } }
+        $hidden = @(@(Get-PantheonKairosProp $data 'hidden') | Where-Object { $_ -is [string] -and $_ -match $script:IdPattern } | Select-Object -Unique -First 200)
+        $phone = [ordered]@{ on = $false; topic = ''; shops = $false; foundry = $false }
+        $storedPhone = Get-PantheonKairosProp $data 'phone'
+        $topic = Get-PantheonKairosProp $storedPhone 'topic'
+        if ($topic -is [string] -and $topic -match $script:TopicPattern) { $phone.topic = $topic; $phone.on = ((Get-PantheonKairosProp $storedPhone 'on') -eq $true) }
+        # (s57) rotating shops' stock as phone alerts too: opt-in, off unless switched on
+        $phone.shops = ((Get-PantheonKairosProp $storedPhone 'shops') -eq $true)
+        # (s57) Foundry items ready to claim as phone alerts too: opt-in, off unless switched on
+        $phone.foundry = ((Get-PantheonKairosProp $storedPhone 'foundry') -eq $true)
+        $sent = [ordered]@{}
+        $storedSent = Get-PantheonKairosProp $data 'sent'
+        if ($storedSent) {
+            foreach ($p in @($storedSent.PSObject.Properties | Select-Object -First 500)) {
+                $ms = 0L
+                if ($p.Name -match $script:KeyPattern -and [long]::TryParse([string]$p.Value, [ref]$ms) -and $ms -gt 0 -and $ms -lt 99999999999999) { $sent[$p.Name] = $ms }
             }
-            return [ordered]@{ done = $done; custom = @($custom | Select-Object -First $script:MaxCustomTasks); hidden = @($hidden); phone = $phone; sent = $sent }
-        } catch { continue }
+        }
+        return [ordered]@{ done = $done; custom = @($custom | Select-Object -First $script:MaxCustomTasks); hidden = @($hidden); phone = $phone; sent = $sent }
     }
     return [ordered]@{ done = [ordered]@{}; custom = @(); hidden = @(); phone = [ordered]@{ on = $false; topic = ''; shops = $false; foundry = $false }; sent = [ordered]@{} }
 }
@@ -403,9 +400,7 @@ function Save-PantheonKairos {
     $path = Get-PantheonKairosPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; done = $State.done; custom = @($State.custom); hidden = @($State.hidden); phone = $State.phone; sent = $State.sent }) -Depth 4
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json $json
 }
 
 function Set-PantheonKairosTick {

@@ -3,10 +3,11 @@
 #
 # Packs only the shipping files (see tools\Pantheon.Release.psm1) into dist\Pantheon-<version>.zip with a
 # manifest.json inside (every file's size and SHA-256) and a .sha256.txt beside it for the player to check.
-# Once there are release keys (helper\release-keys.json) the maintainer then signs it: tools\Sign-Release.ps1.
+# Once there are release keys (helper\release-keys.json) the maintainer then signs it: tools\Open-SigningWindow.ps1.
 # Refuses: a file kept under app\ whose type would not ship, files that differ from the last passing test run (run tools\Test-Pantheon.ps1 first), shipping
 # files containing private details (home paths, private addresses, tracker or notification links), and
-# overwriting an existing zip without -Force. Sends nothing anywhere.
+# overwriting an existing zip without -Force, a version history without this version's section on top, and map tiles that are behind the published ones by more than two days. Sends
+# nothing anywhere; it only reads which map tiles are published.
 
 param([switch]$Force)
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,13 @@ $pass = Get-Content $passPath -Raw | ConvertFrom-Json
 $treeHash = Get-PantheonTreeHash -RepoRoot $repoRoot
 if ($pass.treeHash -ne $treeHash) { throw 'The shipping files changed since the last passing test run. Run tools\Test-Pantheon.ps1 again.' }
 if ($pass.version -ne $version) { throw "The last passing run was for version $($pass.version), not $version." }
+
+# (2026-12-28) Its notes come first in the version history, under its own number (tools\Set-Version.ps1).
+$top = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $repoRoot 'docs\version-history.md'), $utf8), '(?m)^## (.+?)\s*$').Groups[1].Value
+if (($top -split ' ')[0] -ne $version) { throw "docs\version-history.md begins with '$top', not with $version. Run tools\Set-Version.ps1." }
+
+# (2026-12-27) A release carries the newest common map tiles (tools\Set-Version.ps1 takes them in).
+& (Join-Path $PSScriptRoot 'Get-ReleaseTiles.ps1') -Check
 
 # 2. Privacy scan of every shipping file.
 $files = Get-PantheonShippingFiles -RepoRoot $repoRoot
@@ -68,5 +76,5 @@ $zipHash = Get-PantheonFileSha256 -Path $zipPath
 
 "Built dist\Pantheon-$version.zip: {0} files, {1:n0} KB, tested by {2} checks." -f @($entries).Count, ((Get-Item $zipPath).Length / 1KB), $pass.checks
 "SHA-256: $zipHash (also in dist\Pantheon-$version.zip.sha256.txt)"
-if ($keys.ready) { 'NOT SIGNED YET. Players'' copies refuse it until the maintainer has run tools\Sign-Release.ps1 and the .signed.txt is published beside the zip.' }
+if ($keys.ready) { 'NOT SIGNED YET. Players'' copies refuse it until the maintainer has run tools\Open-SigningWindow.ps1 and the .signed.txt is published beside the zip.' }
 else { 'No release key exists yet, so this release can only be checked by its checksum (tools\release-signing.md).' }

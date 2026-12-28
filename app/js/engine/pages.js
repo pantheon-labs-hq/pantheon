@@ -156,6 +156,7 @@
     ],
     lachesis: [
       { id: 'last', label: 'Last mission', words: 'last mission' },
+      { id: 'replays', label: 'Map replays', words: 'map replay replays playback video clip export share trail last week' },
       { id: 'rewards', label: 'Rewards', words: 'rewards drops' },
       { id: 'types', label: 'By mission type', words: 'mission types' },
       { id: 'loadouts', label: 'Loadouts', words: 'loadouts used' },
@@ -213,13 +214,20 @@
       { id: 'window', label: 'Window', words: 'window text size' },
       { id: 'data', label: 'Data and sites', words: 'data sites wiki trade prices site browser websites sign out' },
       { id: 'updates', label: 'Warframe updates', words: 'warframe updates' },
-      { id: 'ai', label: 'Local AI', words: 'ai cephalon metis model' },
+      { id: 'ai', label: 'Cephalon Metis', words: 'local ai metis model ollama assistant questions' },
       { id: 'update', label: 'Update', words: 'pantheon update version' },
       { id: 'about', label: 'About', words: 'about' },
       { id: 'glance', label: 'All at a glance', words: 'every switch on off overview' }
     ]
   };
 
+
+  // (2026-12-27) A page of the development build only: players have nothing to review yet. The helper names the build in the
+  // page's head.
+  const REVIEW = { id: 'review', menu: 'Review', name: 'Forseti', job: 'Check what Pantheon learned', does: 'Say whether what Pantheon saw and heard is right', words: 'review dialogue lines transmissions voice right wrong correct learn' };
+  function addDevPages() { const g = GROUPS.find(x => x.id === 'reference'); if (!g.pages.includes(REVIEW)) g.pages.splice(2, 0, REVIEW); }
+  const build = typeof document !== 'undefined' && document.querySelector ? document.querySelector('meta[name="pantheon-build"]') : null;
+  if (build && build.content === 'dev') addDevPages();
 
   // Every page, home first, each knowing its group's name.
   function all() {
@@ -256,7 +264,7 @@
     return scored.sort((a, b) => b.score - a.score || a.order - b.order).map(s => s.id);
   }
 
-  const api = { GROUPS, HOME, TABS, all, row, find, plain };
+  const api = { GROUPS, HOME, TABS, REVIEW, all, row, find, plain, addDevPages };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonPages = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -51,6 +51,10 @@
     const r = a.rows[0];
     return a.rows.length === 1 && r.name === 'Test Glyph' && r.cost === 12 && r.currency === 'Live Heartcell' && r.fromLog && r.sure && r.shop === 'Palladino';
   });
+  T('purchases: a gift counts with its number and the price of one, and says that it is a gift', () => {
+    const a = P.priceAll([{ at: 14, item: null, name: 'Test Hat', priceAmount: 20, priceCurrency: 'Platinum', outcome: 'done', count: 3, gift: true }], table, names), r = P.assign(a, {}).rows[0];
+    return r.gift && r.count === 3 && r.cost === 60 && r.match.state === 'matched' && a.totals.length === 1 && a.totals[0].cost === 60;
+  });
   T('purchases: with no shop table yet, purchases are still listed by name without a price', () => {
     const a = P.priceAll([{ at: 1, item: pack, outcome: 'done' }], null, null);
     return a.rows.length === 1 && a.rows[0].cost === null && a.rows[0].name === 'Random Syndicate Projection Pack' && a.totals.length === 0;
@@ -235,16 +239,20 @@
     return is(a.rows[0], 'unmatched:(differ) null') && a.totals.length === 0 && P.matchText(a.rows[0]) === 'Not matched: the shop\'s panel showed 120 Red Token, the price list says 150 Red Token' &&
       is(b.rows[0], 'matched:screen+inventory 120 Red Token') && is(c.rows[0], 'unmatched:(differ) null');
   });
+  T('purchases (2026-12-27): a price list out of date: two visits whose panels say the same other price outweigh it; one visit, or a price the reader can have misread twice, does not', () => {
+    const twice = (cost, apart) => run([bought('Lamp', 5 * M), bought('Lamp', (5 + apart) * M)], [panel('Lamp', 5 * M, [[cost, 'Red Token']]), panel('Lamp', (5 + apart) * M, [[cost, 'Red Token']])]).rows;
+    return twice(120, 90).every(r => is(r, 'matched:screen 120 Red Token')) && [twice(120, 10), twice(50, 90), twice(130, 90)].every(rows => rows.every(r => is(r, 'unmatched:(differ) null')));
+  });
   T('purchases (2026-12-25): several wares bought seconds apart each keep their own panel; the same ware twice uses two panels', () => {
     const a = run([bought('A', 5 * M), bought('B', 5 * M + 3000), bought('A', 5 * M + 6000)], [panel('B', 5 * M + 3100, [[2, 'Blue Token']]), panel('A', 5 * M + 100, [[1, 'Red Token']]), panel('A', 5 * M + 6100, [[3, 'Red Token']])]);
     return is(a.rows[2], 'matched:screen 1 Red Token') && is(a.rows[1], 'matched:screen 2 Blue Token') && is(a.rows[0], 'matched:screen 3 Red Token');
   });
-  T('purchases (2026-12-25): a quantity: the list says whether the panel\'s price is for one or for all; with no list it stays open until the inventory tells', () => {
+  T('purchases (2026-12-25): a quantity: the list says whether the panel\'s price is for one or for all; in no list it is for all, as on the real panels, unless the inventory or other purchases say it is for one', () => {
     const all = run([bought('Lamp', 5 * M)], [panel('Lamp', 5 * M, [[450, 'Red Token']], { qty: 3 })]).rows[0], each = run([bought('Lamp', 5 * M)], [panel('Lamp', 5 * M, [[150, 'Red Token']], { qty: 3 })]).rows[0];
     const unread = run([bought('Lamp', 5 * M)], [panel('Lamp', 5 * M, [[450, 'Red Token']], { qty: 0 })]).rows[0];
     const open = [bought('New', 5 * M)], rows = [panel('New', 5 * M, [[4, 'Blue Token']], { qty: 5 })];
     return is(all, 'matched:table+screen 450 Red Token') && all.count === 3 && all.each === 150 && is(each, 'matched:table+screen 450 Red Token') && unread.count === 3 && is(unread, 'matched:table+screen 450 Red Token') &&
-      is(run(open, rows).rows[0], 'unmatched:(quantity) null') && is(run(open, rows, copies({ [C + 'BlueToken']: [50, 30] })).rows[0], 'matched:screen+inventory 20 Blue Token');
+      is(run(open, rows).rows[0], 'matched:screen 4 Blue Token') && run(open, rows).rows[0].count === 5 && is(run(open.concat(bought('Lamp', 7 * M)), rows.concat(panel('Lamp', 7 * M, [[150, 'Red Token']], { qty: 3 }))).rows[1], 'unmatched:(quantity) null') && is(run(open, rows, copies({ [C + 'BlueToken']: [50, 30] })).rows[0], 'matched:screen+inventory 20 Blue Token');
   });
   T('purchases (2026-12-25): packs counted by their cards: the panel\'s price for all of them, or for one, both fit', () => {
     const list = [bought('Pair', 5 * M, { count: 10 })];

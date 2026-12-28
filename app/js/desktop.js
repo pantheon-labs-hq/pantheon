@@ -438,9 +438,10 @@ function deskSaveSoon() {
 async function deskSaveNow() {
   clearTimeout(desk.saveTimer);
   const text = PantheonDesktop.save(desk.d);
-  if (text === userSettings.desktop) return;
+  if (text === userSettings.desktop && !desk.unsaved) return;
   userSettings.desktop = text;
-  try { await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ desktop: text }) }); } catch (e) { /* kept for this run */ }
+  try { await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ desktop: text }) }); desk.unsaved = false; }
+  catch (e) { desk.unsaved = true; }   // kept for this run, and saved at a later look (deskWatch)
 }
 
 // A desktop option changed in Settings or a menu.
@@ -674,6 +675,7 @@ function deskWatch() {
   if (deskSurfaceProblems().length) { const f = deskFront(); deskSetMain(f ? desk.wins[f].body : null); }
   deskClockDraw();
   deskToDoDraw();
+  if (desk.unsaved) deskSaveNow();   // (2026-12-27, code review) the windows' places the helper could not save last time
   try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', deskOpenYear); } catch (e) { }
   try { if (typeof deCheckLine === 'function' && deCheckLine(true) && deCheckState.report) deskNotify('decheck-' + deCheckState.report.at, deCheckLine(true).textContent, 'hermes'); } catch (e) { }
   try { if (typeof settingsNote === 'string' && settingsNote) deskNotify('settings-note', settingsNote, 'settings'); } catch (e) { }   // (2026-12-23) settings.json mended

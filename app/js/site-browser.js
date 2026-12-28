@@ -305,6 +305,13 @@ function irisWatchPopped() {
 
 // ---- Settings > Data and sites: the list ----
 async function siteSave(list, box) {
+  // (2026-12-27, code review) A list made before the settings were read is not the player's: read, shown, and not saved.
+  if (!settingsLoaded) {
+    await loadSettings();
+    siteUi.note = settingsLoaded ? SETTINGS_READ_NOW : SETTINGS_UNREAD;
+    siteSettingsDraw(box);
+    return;
+  }
   try {
     const got = await siteAsk('/api/settings', { siteBrowser: list });
     userSettings = got.settings;

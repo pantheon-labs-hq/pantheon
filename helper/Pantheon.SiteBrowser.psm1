@@ -2271,7 +2271,7 @@ function Write-PantheonSiteFilterLog {
     $logDir = Join-Path $Settings.DataRoot 'logs'
     if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
     $line = ([ordered]@{ at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); url = [string]$Entry.url; ok = [bool]$Entry.ok; bytes = [long]$Entry.bytes; problem = [string]$Entry.problem } | ConvertTo-Json -Compress) + "`n"
-    [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), $line, $script:SbUtf8)
+    try { [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), $line, $script:SbUtf8) } catch { Write-Verbose 'the request was not noted' }
 }
 
 function Update-PantheonSiteFilterWatch {

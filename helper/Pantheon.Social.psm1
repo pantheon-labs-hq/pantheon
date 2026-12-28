@@ -121,10 +121,22 @@ function Read-PantheonSocialDoc {
     $path = Join-Path (Get-PantheonSocialRoot -Settings $Settings) ($Name + '.json')
     foreach ($candidate in @($path, ($path + '.prev'))) {
         if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        $text = [System.IO.File]::ReadAllText($candidate, $script:SocialUtf8)
+        $text = $null
+        for ($i = 1; $null -eq $text; $i++) {   # held open by another program (a backup, a virus scan): waited for, then it throws
+            try { $text = [System.IO.File]::ReadAllText($candidate, $script:SocialUtf8) }
+            catch { if ($i -ge 6 -or -not [System.IO.File]::Exists($candidate)) { throw }; Start-Sleep -Milliseconds (Get-Random -Minimum 10 -Maximum 91) }
+        }
         if (Test-PantheonSocialJsonObject -Text $text) { return $text }
     }
     return $null
+}
+
+function Test-PantheonSocialDocDamaged {
+    # Whether a document is there of which neither copy can be read. Never the same as "none yet": an empty friend list
+    # in its place would be saved over it, and what friends sent would be forgotten.
+    param($Settings, [string]$Name)
+    $path = Join-Path (Get-PantheonSocialRoot -Settings $Settings) ($Name + '.json')
+    return ([bool](([System.IO.File]::Exists($path)) -or ([System.IO.File]::Exists($path + '.prev'))) -and $null -eq (Read-PantheonSocialDoc -Settings $Settings -Name $Name))
 }
 
 function Save-PantheonSocialDoc {
@@ -132,7 +144,9 @@ function Save-PantheonSocialDoc {
     if (-not $script:SocialDocs.ContainsKey($Name)) { return [ordered]@{ ok = $false; error = 'No such document.' } }
     if (-not $Text -or $Text.Length -gt $script:SocialDocs[$Name]) { return [ordered]@{ ok = $false; error = 'Empty or too large.' } }
     if (-not (Test-PantheonSocialJsonObject -Text $Text)) { return [ordered]@{ ok = $false; error = 'Not a JSON object.' } }
-    Write-PantheonSocialFile -Path (Join-Path (Get-PantheonSocialRoot -Settings $Settings) ($Name + '.json')) -Bytes ($script:SocialUtf8.GetBytes($Text)) -KeepPrev
+    $path = Join-Path (Get-PantheonSocialRoot -Settings $Settings) ($Name + '.json')
+    Move-PantheonDamagedAside -Path $path -Good { param($T) Test-PantheonSocialJsonObject -Text $T }   # (kept as <name>.json.unreadable-<ms>, the newest four)
+    Write-PantheonSocialFile -Path $path -Bytes ($script:SocialUtf8.GetBytes($Text)) -KeepPrev
     return [ordered]@{ ok = $true }
 }
 
@@ -452,5 +466,5 @@ function Read-PantheonSocialFolder {
 
 Export-ModuleMember -Function Test-PantheonSocialDrivePath, Get-PantheonLinkSwitch, Set-PantheonLinkSwitch, Read-PantheonIncomingLink, Get-PantheonSocialFolder, Set-PantheonSocialFolder,
     Sync-PantheonSocialFolderOut, Read-PantheonSocialFolder
-Export-ModuleMember -Function Get-PantheonSocialRoot, Get-PantheonSocialVaultState, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
+Export-ModuleMember -Function Get-PantheonSocialRoot, Get-PantheonSocialVaultState, Save-PantheonSocialVault, Read-PantheonSocialDoc, Test-PantheonSocialDocDamaged, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
     Import-PantheonSocialBundle, Get-PantheonSocialStore, Get-PantheonSocialEnvelopePath, Remove-PantheonSocialEnvelopes, Save-PantheonSocialOut, Get-PantheonSocialState

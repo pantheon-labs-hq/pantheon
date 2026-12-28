@@ -15,6 +15,7 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 # (normalise, 2026-12-19) The adapter's standard form. Each answer becomes, besides the shape Seshat reads today (price):
 #   form = { id (DE's game id, or ''), slug, variant { rank (0-based mod/arcane rank, or null), set, refinement },
@@ -229,7 +230,7 @@ function Get-PantheonMarketAnswer {
             $since = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $script:MarketLastAt
             if ($since -ge 0 -and $since -lt $script:MarketGapMs) { Start-Sleep -Milliseconds ($script:MarketGapMs - [int]$since) }
             $script:MarketLastAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-            try { $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:MarketTimeoutSec -UserAgent 'Pantheon' }
+            try { $answer = Invoke-PantheonWebRead -Uri $source -TimeoutSec $script:MarketTimeoutSec -UserAgent 'Pantheon' -MaxBytes $script:MarketMaxBytes }
             catch [System.Net.WebException] {
                 $resp = $_.Exception.Response
                 if ($resp -and [int]$resp.StatusCode -eq 404) { $none = $true } else { throw }
@@ -326,7 +327,7 @@ function Get-PantheonPrimeList {
     $isWeb = ($source -match '^https?://')
     $problem = ''; $bytes = 0L; $rows = $null
     try {
-        if ($isWeb) { $raw = (Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:MarketTimeoutSec -UserAgent 'Pantheon').RawContentStream.ToArray() }
+        if ($isWeb) { $raw = (Invoke-PantheonWebRead -Uri $source -TimeoutSec $script:MarketTimeoutSec -UserAgent 'Pantheon' -MaxBytes $script:PrimeMaxBytes).RawContentStream.ToArray() }
         else {
             if (-not (Test-Path -LiteralPath $source)) { return $stale }
             if ((Get-Item -LiteralPath $source).Length -gt $script:PrimeMaxBytes) { throw 'The price list is too large' }

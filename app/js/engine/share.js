@@ -62,7 +62,7 @@
     try { build = JSON.parse(fromBase64(parts[2])); } catch (e) { build = null; }
     if (!build || typeof build !== 'object' || Array.isArray(build)) return { ok: false, error: 'That share code is damaged.' };
     if (!idOk(parts[1], build[k.item])) return { ok: false, error: 'That share code names no ' + k.thing + '.' };
-    const name = String(build.name == null ? '' : build.name).replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 50) || 'Build';
+    const name = String(build.name == null ? '' : build.name).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069<>]/g, ' ').trim().slice(0, 50) || 'Build';
     const out = {};
     for (const key of Object.keys(build)) if (key !== '__proto__' && key !== 'constructor' && key !== 'prototype') out[key] = build[key];
     out.id = newId(now, random);

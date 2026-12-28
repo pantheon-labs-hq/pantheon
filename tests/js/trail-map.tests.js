@@ -142,6 +142,10 @@
     const cut = M.uncheckedOf(p.panels[0]), part = M.checkedPart(p);
     return n[0] >= 2 && all === 1 && part < 1 && part > 0 && cut.length === 1 && cut[0].length === 4 && cut[0][0] === p.panels[0].pieces[0][0] && M.checkedPart(M.parse(path())) === null && M.parse(o).panels[0].checked === undefined;
   });
+  T('trail map: the page says how many rooms are drawn with finished tiles, and nothing for a map without them or with odd counts', () => {
+    const say = (finished, parts) => M.finishedWords(M.parse(Object.assign(path(), { finished, parts })));
+    return say(5, 2) === '5 rooms are drawn with finished tiles from your library, 2 of them seen only in part this time. ' && say(1, 0) === '1 room is drawn with finished tiles from your library. ' && say(0, 0) === '' && say(-1, 3) === '' && say('4', 1) === '' && M.finishedWords(M.parse(path())) === '';
+  });
   T('trail map: a warframe\'s teleport is a line of dots and a small ring where it ended, without a number; the others keep theirs in order', () => {
     const o = path(); o.panels[0].jumps = [[10, 20, 90, 60, 2, 5, 5.1], [30, 30, 80, 80, 0, 20, 22]];
     const p = M.parse(JSON.stringify(o)), words = [], arcs = [], c = { save() {}, restore() {}, beginPath() {}, fill() {}, stroke() {}, arc: (x, y, r) => arcs.push([x, y, r]), fillText: t => words.push(t) };
@@ -162,6 +166,57 @@
     const c = ctx(); c.fillText = (t, x, y) => c.log.push(['text', t, x, y]); c.fillRect = () => {}; c.measureText = t => ({ width: t.length * 6 }); const hit = M.drawEvents(c, p, p.panels[0], [e.placed[0], Object.assign({}, e.placed[0], { n: 2 }), e.placed[1]], 0, 0, at => 'at ' + (at - t0));
     return n >= 2 && p.clock === 500 && e.placed.length === 2 && e.rest.length === 1 && e.rest[0].n === 3 && e.placed[0].text === 'First' && Math.abs(e.placed[0].x - (q[0] + q[2]) / 2) < 1e-6 && Math.abs(e.placed[1].x - q[2]) < 1e-6 &&
       c.log.filter(v => v[0] === 'text').map(v => v[1]).join('|') === '\u00d72|at 500 at 500|at 1500' && hit.length === 2 && hit[0].events.length === 2 && M.drawEvents(c, p, p.panels[0], [e.placed[0]], 0, 0).length === 1 && M.eventsOf(p, null).placed.length === 0;
+  });
+  T('trail map: the mission events have marks of their own, by the log\u2019s name for them or by their words', () => {
+    const t0 = 1700000000000, p = M.parse(path()), of = e => M.eventsOf(p, { events: [Object.assign({ at: t0 + 1000, kind: 'objective' }, e)] }).placed.concat(M.eventsOf(p, { events: [Object.assign({ at: t0 + 1000, kind: 'objective' }, e)] }).rest)[0].type.key;
+    const words = { 'Excavator 2 set down': 'excavator', 'Dig done (1 so far)': 'excavator-end', 'Netracell started: eliminations charge the door': 'kill-zone', 'Vault open: search the Netracell': 'kill-zone-end', 'Netracell looted': 'netracell', 'Vault A cracked undetected (1 of 3)': 'vault', 'Vault B failed': 'vault-failed',
+      'Stalker spawned': 'objective', 'Kela De Thaym: the fight begins': 'boss-fight', 'Kela De Thaym: beaten': 'boss-fight-end', 'A Sister beacon picked up: all three summon your Sister of Parvos at the top': 'sister-beacon', 'Sister of Parvos killed': 'sister-end', 'Syndicate medallion dropped (2 so far): pick it up': 'medallion', 'There are 3 hidden caches here': 'objective',
+      'A life support capsule has landed': 'air', 'Life support capsule used (2, at 4:10)': 'air-used', 'The engineer stopped: defend it (point 1)': 'escort-stop', 'Point 1 defended': 'escort-stop-end', 'Conduit started': 'conduit', 'Scanner no longer needed': 'scanner-lost', 'Conduit done (2 this round)': 'conduit-held', 'Alarm panel hacked': 'start-terminal', 'You hacked a console': 'console', 'The enemy took Alpha': 'tower', 'The squad took Alpha': 'tower-lost', 'Mixing: Iraxe': 'crucible', 'Crucible 1 completed': 'crucible-end', 'Scanner chosen: charge it here': 'scanner', 'Hostage freed: lead them to extraction': 'escort', 'This cell is empty: 3 left': 'prison-cell', 'The defense is done': 'defense-target-end', 'Demolyst killed': 'demolyst-end' };
+    const wrong = Object.keys(words).filter(w => of({ text: w }) !== words[w]).map(w => w + ' = ' + of({ text: w }));
+    return wrong.length ? wrong.join('; ') : of({ text: 'Odd', mark: 'capture-target', step: 'end' }) === 'capture-target-end' && of({ text: 'Odd', mark: 'excavator', step: 'start' }) === 'excavator' && of({ text: 'Odd', mark: 'medallion', step: 'end' }) === 'medallion' && of({ text: 'Vault A cracked', mark: 'vault', step: 'end' }) === 'vault' && of({ text: 'Excavator out of power: bring a power cell', mark: 'excavator', step: 'once' }) === 'excavator-power' && of({ text: 'The engineer stopped: defend it (point 1)', mark: 'md-terminal', step: 'start' }) === 'escort-stop' && of({ text: 'The squad took Alpha', mark: 'tower', step: 'start' }) === 'tower' && of({ text: 'Scanner given up', mark: 'scanner', step: 'end' }) === 'scanner-lost' && of({ text: 'Excavator 1 set down', mark: 'not-known' }) === 'excavator' && of({ kind: 'boss', text: 'Hyena Pack', boss: 'own' }) === 'boss-fight' && of({ kind: 'boss', text: 'Hyena Pack', boss: 'roaming' }) === 'boss' && new Set(M.typeKeys()).size === M.typeKeys().length;
+  });
+  T('trail map: what is going on stands out from its start to its end; each end finds its own, and one without an end does not last', () => {
+    const t0 = 1700000000000, o = path(); o.panels.forEach((q, i) => { q.pageMs = t0; q.times = [q.pieces[0].filter((v, j) => j % 2).map((v, j) => i * 100 + j)]; q.left = q.times; });
+    const p = M.parse(JSON.stringify(o)), ev = (s, text, more) => Object.assign({ at: t0 + s * 100, kind: 'objective', text }, more), until = list => { const o = M.eventsOf(p, { events: list }); return o.placed.concat(o.rest).sort((a, b) => a.n - b.n).map(e => (e.until ? (e.until === Infinity ? 'end' : (e.until - t0) / 100) : '-')).join(); };
+    const a = until([ev(1, 'Excavator 1 set down'), ev(2, 'Excavator 2 set down'), ev(3, 'Dig done (1 so far)'), ev(4, 'Dig done (2 so far)')]), b = until([ev(1, 'x', { mark: 'excavator', step: 'start', n: 1 }), ev(2, 'x', { mark: 'excavator', step: 'start', n: 2 }), ev(3, 'x', { mark: 'excavator', step: 'lost', n: 2 })]);
+    const c = until([ev(1, 'The engineer moves on: follow it'), ev(2, 'The engineer stopped: defend it (point 1)'), ev(3, 'Point 1 defended'), ev(4, 'The engineer moves on: follow it')]), d = until([ev(1, 'x', { mark: 'excavator', step: 'once' }), ev(2, 'Dig done (1 so far)')]);
+    const at = (s, step, pos) => ev(s, 'x', { mark: 'exolizer', step, pos }), f = until([at(1, 'start', [0, 0, 0]), at(2, 'start', [40, 0, 5]), at(3, 'end', [40.4, 0, 5]), ev(4, 'Extraction is open')]);
+    const told = M.eventsOf(p, { events: [ev(5, 'Netracell started: eliminations charge the door'), ev(9, 'Vault open: search the Netracell')] }), r = M.playback(p, told), on = s => (r ? r.at(t0 + s * 100).active.length : -1), g = ctx();
+    if (told.placed.length) M.drawActive(g, p, p.panels[told.placed[0].panel], told.placed[0]);
+    const got = [a, b, c, d, f, on(4), on(6), on(9)].join(' ');
+    return got === '3,4,-,- end,3,- 2,3,-,end -,- 4,3,-,- 0 1 0' || got;
+  });
+  T('trail map: an event with a place in the log lies there when the map says how the log lies on it, also with the map turned; else where the player was', () => {
+    const t0 = 1700000000000, o = path(); o.panels.forEach((q, i) => { q.pageMs = t0; q.times = [q.pieces[0].filter((v, j) => j % 2).map((v, j) => i * 100 + j)]; q.left = q.times; });
+    const list = { events: [{ at: t0 + 1000, kind: 'objective', text: 'Scanner chosen', mark: 'scanner', step: 'start', pos: [10, 3, -20] }, { at: t0 + 1000, kind: 'objective', text: 'Scanner chosen', mark: 'scanner', step: 'start', pos: [9000, 0, 0] }, { at: t0 + 100000, kind: 'objective', text: 'Elsewhere', pos: [10, 3, -20] }] };
+    const old = M.eventsOf(M.parse(JSON.stringify(o)), list).placed; o.panels[0].at = [2, 0, 40, 0, -2, 30]; o.panels[0].fixed = 90;
+    const p = M.parse(JSON.stringify(o)), e = M.eventsOf(p, list).placed, r = M.turned(p), q = M.eventsOf(r.path, list).placed, a = p.panels[0], b = r.path.panels[0], near = (u, v) => Math.abs(u - v) < 1e-6;
+    o.panels[0].at = [1, 2, 'x']; const odd = M.parse(JSON.stringify(o)).panels[0].at;
+    const ok = [e[0].x === 60 && e[0].y === 70, old[0].x !== 60, e[1].x === old[1].x && e[1].y === old[1].y, e[2].panel === old[2].panel && e[2].x === old[2].x, near(q[0].x, b.x + b.w / 2 - (70 - a.y - a.h / 2)) && near(q[0].y, b.y + b.h / 2 + (60 - a.x - a.w / 2)), odd === undefined];
+    return ok.every(Boolean) || ok.join();
+  });
+  T('trail map: a bounty\u2019s stages run one after another, also when a second bounty counts from 1 again', () => {
+    const t0 = 1700000000000, p = M.parse(path()), ev = (s, step, n) => ({ at: t0 + s * 100, kind: 'objective', text: 'Stage ' + n + (step === 'start' ? ' begins: x' : step === 'end' ? ' done: x' : ' failed: x'), mark: 'bounty-stage', step, n, pos: [n, 0, n] });
+    const o = M.eventsOf(p, { events: [ev(1, 'start', 1), ev(2, 'end', 1), ev(3, 'start', 2), ev(5, 'start', 1), ev(6, 'lost', 1)] }), e = o.placed.concat(o.rest).sort((a, b) => a.n - b.n), got = e.map(v => (v.until ? (v.until - t0) / 100 : '-') + v.type.key).join();
+    return got === '2bounty-stage,-bounty-stage-end,5bounty-stage,6bounty-stage,-bounty-stage-lost' || got;
+  });
+  T('trail map: an excavator\u2019s end lies where it was set down, also where an old log told it as a companion killed; a real companion stays one', () => {
+    const t0 = 1700000000000, o = path(); o.panels.forEach((q, i) => { q.pageMs = t0; q.times = [q.pieces[0].filter((v, j) => j % 2).map((v, j) => i * 100 + j)]; q.left = q.times; });
+    const p = M.parse(JSON.stringify(o)), ev = (s, text, kind) => ({ at: t0 + s * 100, kind: kind || 'objective', text }), old = 'A companion was killed by /Layer0/Layer2/Thing';
+    const r = M.eventsOf(p, { events: [ev(1, old, 'down'), ev(1, 'Excavator 1 set down'), ev(9, 'Excavator 2 set down'), ev(12, old, 'down'), ev(900000, 'Dig done (2 so far)'), ev(900001, old, 'down')] }), e = r.placed.concat(r.rest).sort((a, b) => a.n - b.n);
+    const same = (a, b) => a.panel === b.panel && a.x === b.x && a.y === b.y, ok = [e[0].type.mark !== 'excavator', e[3].type.key === 'excavator-end' && e[3].text === 'Dig done', same(e[3], e[1]), r.placed.includes(e[4]) && same(e[4], e[2]), e[1].until === e[3].at, e[5].type.mark !== 'excavator', !same(e[1], e[2])];
+    return ok.every(Boolean) || ok.join();
+  });
+  T('trail map: a Netracell\u2019s kill zone is where the player fought between its start and its end, without the way to the drones; the drones have a mark of their own', () => {
+    const t0 = 1700000000000, o = path(); o.panels = [o.panels[0]]; const a = o.panels[0]; a.pageMs = t0;
+    // Round and round (100, 60) for 40 s, 20 s far away at the drones, back again.
+    const q = [], t = []; for (let s = 0; s < 100; s++) { const far = s >= 40 && s < 60; q.push(far ? 200 : 100 + 12 * Math.cos(s), far ? 110 : 60 + 12 * Math.sin(s)); t.push(s); }
+    a.pieces = [q]; a.joins = []; a.times = [t]; a.left = [t]; delete a.checked; delete a.jumps;
+    const p = M.parse(JSON.stringify(o)), ev = (s, text, more) => Object.assign({ at: t0 + s * 1000, kind: 'objective', text }, more);
+    const seen = more => M.eventsOf(p, { events: [ev(1, 'Netracell started: eliminations charge the door', more && { mark: 'kill-zone', step: 'start' }), ev(39, 'Drone phase: destroy the drones', more && { mark: 'kill-zone', step: 'once' }), ev(61, 'Drones done: back to eliminations', more && { mark: 'kill-zone', step: 'once' }), ev(98, 'Vault open: search the Netracell', more && { mark: 'kill-zone', step: 'end' })] }).placed;
+    const c = ctx(), all = [seen(false), seen(true)], z = all[0][0]; c.fillText = () => {}; c.fillRect = () => {}; c.measureText = () => ({ width: 6 }); M.drawEvents(c, p, p.panels[0], all[0], 0, 0, null); M.drawActive(c, p, p.panels[0], z);
+    const ok = all.map(l => l.map(e => e.type.key).join() === 'kill-zone,netracell-drones,netracell-drones-end,kill-zone-end' && Math.hypot(l[0].x - 100, l[0].y - 60) < 6 && l[0].zone > 8 && l[0].zone < 20);
+    return ok.every(Boolean) || JSON.stringify([z.x, z.y, z.zone, all.map(l => l.map(e => e.type.key))]);
   });
   T('trail map: the legend names the types seen in this mission, by what happened and by the mission type, in order, with how many and how many have no place', () => {
     const p = M.parse(path()), ev = (at, kind, text) => ({ at, kind, text });

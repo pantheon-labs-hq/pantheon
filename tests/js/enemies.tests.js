@@ -36,7 +36,7 @@
     const c = fixed['Deep Archimedea Void Angel'];
     return c.Stats.Health === 25000 && c._corrections && /Update 40/.test(c._corrections.source) && enemies['Deep Archimedea Void Angel'].Stats.Health === 12000 && !fixed['Void Angel']._corrections;
   });
-  T('R129: target maths use the Zariman class for weaknesses, the Grineer curve for level scaling', () => {
+  T('R129: target maths use the Zariman class for weaknesses, the default curve for level scaling', () => {
     const t = W.scaleEnemy(enemies['Void Angel'], 1, false);
     const damage = { Types: { Void: { Positives: ['Zariman'] }, Impact: {} } };
     return t.faction === 'Zariman' && t.ownFaction === 'Unknown' && near(t.health, 12000) && W.typeMultiplier(damage, 'Void', t.faction) === 1.5;

@@ -15,25 +15,26 @@
 # When: every 3 seconds while no health is read in the panel, every 10 seconds while one is, and every 10 seconds in what has
 # no such health or was never seen (PanelKeepSlow; 2026-12-26: Survival, Netracells, Sabotage, Mirror Defense, Alchemy and
 # Assassination, whose panels no kept picture showed). At most 150 pictures a mission
-# and 60 MB in all, 15 MB more only for the boss bar and for two excavators at once.
+# and 90 MB in all (60 until 2026-12-28), 15 MB more only for the boss bar and for two excavators at once.
 # Gone again: on hold, never by age for now (it was 3 days; 2026-12-25, the owner: no screen reading may get worse): the
 # pictures stay until this reader gives the same results on them before and after, and is proven in play (the list of proven
 # readers in helper\Pantheon.PictureData.psm1). Then: 3 again.
 # (2026-12-26, the owner: "whenever pantheon gets what it needs from image data, the images should be gotten ridof") What was
 # read surely doesn't wait for that: when a mission is over (at the next one's first picture, or at a start) only examples stay
-# (Limit-PantheonPanelKeep): of each mode one sure look for each fifth of its value, and the newest 20 doubtful; of each boss
+# (Limit-PantheonPanelKeep): of each mode, on each shape of screen and apart for the panel under the small map (2026-12-28),
+# one sure look for each fifth of its value, and the newest 20 doubtful; of each boss
 # one for each third of its bar, and 10 doubtful. The readings stay in looks.jsonl. The pictures from before that rule, gone
 # through by hand, are not touched.
-# With 60 MB there nothing more is kept. Clear-PantheonPanelKeep removes the lot. Nothing is sent anywhere.
+# With 90 MB there nothing more is kept. Clear-PantheonPanelKeep removes the lot. Nothing is sent anywhere.
 
 $script:PanelKeepUtf8 = New-Object System.Text.UTF8Encoding($false)
 Import-Module (Join-Path $PSScriptRoot '..\helper\Pantheon.PictureData.psm1') -DisableNameChecking
 $script:PanelKeepDays = Get-PantheonPictureDays -Kind 'panel' -Days 3   # no end while its reader is not proven: see "Gone again" above
 $script:PanelKeepRuleFrom = [long]1798293600000   # 2026-12-26 14:00 UTC: Limit-PantheonPanelKeep looks at pictures taken from then on
-$script:PanelKeepMaxBytes = 60MB
+$script:PanelKeepMaxBytes = 90MB   # (2026-12-28: 60 were full of the held pictures, and nothing new came in for screens never seen)
 $script:PanelKeepMaxPerMission = 150
 $script:PanelKeepMaxBars = 90
-$script:PanelKeepSpareBytes = 15MB   # beyond the 60: only for the boss bar's place and for two excavators at once, neither ever seen
+$script:PanelKeepSpareBytes = 15MB   # beyond the 90: only for the boss bar's place and for two excavators at once, neither ever seen
 $script:PanelKeepTypes = @('MT_DEFENSE', 'MT_MOBILE_DEFENSE', 'MT_EXCAVATE', 'MT_TERRITORY', 'MT_INTERCEPTION', 'MT_RETRIEVAL', 'MT_EVACUATION', 'MT_ARTIFACT', 'MT_ARMAGEDDON', 'MT_VOID_CASCADE', 'MT_CORRUPTION', 'MT_CONVOY_DEFENSE', 'MT_SALVAGE', 'MT_EXTERMINATION')
 $script:PanelKeepSlow = @('MT_ASSASSINATION', 'survival', 'netracell', 'sabotage', 'mirrordefense', 'alchemy')   # a mission type, or a mode as the log tells it
 
@@ -71,6 +72,7 @@ function Get-PantheonPanelLookItems {
     # often misread the same way twice (an excavator's power, life support) never makes a look sure.
     # A boss bar is sure when it was found and within 3 points of the value settled on.
     param([string[]]$Lines, [string]$Root, [long]$From = 0)
+    # (2026-12-28) Of each shape of screen and of the panel under the small map examples of their own: the game places it otherwise.
     $looks = @(foreach ($l in $Lines) { $o = $null; try { $o = ConvertFrom-Json -InputObject $l } catch { continue }; if ($o -and $null -ne $o.PSObject.Properties['at'] -and [long]$o.at -ge $From) { $o } })
     $near = { param([int]$I, [int]$Step, [string]$Key)
         for ($n = $I + $Step; $n -ge 0 -and $n -lt $looks.Count; $n += $Step) {
@@ -81,12 +83,14 @@ function Get-PantheonPanelLookItems {
         return $null
     }
     for ($i = 0; $i -lt $looks.Count; $i++) {
-        $o = $looks[$i]; $done = $false; $part = ''
+        $o = $looks[$i]; $done = $false; $part = ''; $place = ''
+        if ($null -ne $o.PSObject.Properties['width'] -and [double]$o.height -gt 0) { $place = ' ' + [string][int][math]::Round(10 * [double]$o.width / [double]$o.height) }
+        if ($null -ne $o.PSObject.Properties['down'] -and $o.down) { $place += ' under the map' }
         if ($null -ne $o.PSObject.Properties['bar']) {
-            $group = 'boss ' + [string]$o.bar.name; $end = 'b.png'
+            $group = 'boss ' + [string]$o.bar.name + $place; $end = 'b.png'
             if ($o.bar.found -and $null -ne $o.bar.settled) { $done = [math]::Abs([double]$o.bar.fill - [double]$o.bar.settled) -le 3; $part = [string][int][math]::Min(2, [math]::Floor([double]$o.bar.fill / 34)) }
         } else {
-            $group = [string]$o.type + ' ' + [string]$o.mode; $end = '.png'
+            $group = [string]$o.type + ' ' + [string]$o.mode + $place; $end = '.png'
             if ($null -ne $o.PSObject.Properties['settled']) {
                 $fresh = @($o.settled.PSObject.Properties | Where-Object { [math]::Abs([long]$_.Value.at - [long]$o.at) -le 1000 })
                 $done = $fresh.Count -gt 0
@@ -189,7 +193,7 @@ function Save-PantheonPanelLook {
     $path = Join-Path $Keep.root "$NowMs.png"; $top = [int](60 * $s)
     $cut = $Bitmap.Clone((New-Object System.Drawing.Rectangle 0, $top, ([Math]::Min($Bitmap.Width, [int](460 * $s))), ([Math]::Min($Bitmap.Height - $top, [int](460 * $s)))), $Bitmap.PixelFormat)
     try { $cut.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $cut.Dispose() }
-    $line = [ordered]@{ at = $NowMs; mission = [long]$Keep.mission; part = (Get-PantheonPanelKeepPart -Mission $Keep.mission); type = [string]$Activity['missionType']; mode = [string]$o['mode']; width = $Bitmap.Width; height = $Bitmap.Height; top = $top
+    $line = [ordered]@{ at = $NowMs; mission = [long]$Keep.mission; part = (Get-PantheonPanelKeepPart -Mission $Keep.mission); type = [string]$Activity['missionType']; mode = [string]$o['mode']; width = $Bitmap.Width; height = $Bitmap.Height; top = $top; down = [int]$o['panelDown']
         read = @($Tokens | Where-Object { $_ } | ForEach-Object { [ordered]@{ kind = $_.kind; value = $_.value; of = $_.of; x = $_.x; y = $_.y; hue = $_.hue } }); settled = $settled }
     [IO.File]::AppendAllText((Join-Path $Keep.root 'looks.jsonl'), (ConvertTo-Json -InputObject $line -Compress -Depth 5) + "`n", $script:PanelKeepUtf8)
     $Keep.bytes += (New-Object IO.FileInfo $path).Length

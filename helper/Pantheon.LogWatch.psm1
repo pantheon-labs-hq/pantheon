@@ -537,7 +537,7 @@ function Add-PantheonLogWatchLines {
         # Players' names, learnt from the lines that bring them (a squad joining), before the line is cut to its type.
         $nm = [regex]::Match($line, '(?:JOIN message from |AddSquadMember: |user name=|has new player: |Player name is |CanJoinSquadSession\(|AddPlayerToSession\()(?<n>[^\s,()]+)')
         if ($nm.Success) {
-            $who = $nm.Groups['n'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), ''
+            $who = $nm.Groups['n'].Value -replace '[\uE000-\uF8FF]', ''
             if ($who.Length -ge 3 -and -not $Watch.names.ContainsKey($who)) { $Watch.names[$who] = $true }
         }
         # (2026-12-18, helper memory) Made again only when a name was learnt, not at every line.
@@ -786,8 +786,8 @@ function Get-PantheonLogWatchSnapshot {
 
 function Update-PantheonLogWatch {
     # After each look at the log: sorts the new lines, copies Heimdall's new events, notes changes of state and new flags,
-    # writes a coverage line and the two files (types.json, lexicon.json) every 10 minutes.
-    param($Watch, $Live, [long]$NowMs)
+    # writes a coverage line and the two files (types.json, lexicon.json) every 10 minutes. MaxMs: how long the lines are sorted (0: LogWatchLookMs).
+    param($Watch, $Live, [long]$NowMs, [int]$MaxMs = 0)
     $Watch.live = $Live
     $names = @()
     if ($Live.self) { $names += [string]$Live.self }
@@ -805,7 +805,7 @@ function Update-PantheonLogWatch {
             Add-PantheonLogWatchLines -Watch $Watch -Lines $part -NowMs $NowMs -Names $names -NewTypes $newKinds
             $took.AddRange([string[]]$part)
             if ($Live.watchBuffer.Count -and (Test-PantheonLogWatchRequestWaiting)) { $Watch['stoppedForRequest'] = [long]$Watch['stoppedForRequest'] + 1; break }
-            if ($lookSw.ElapsedMilliseconds -ge $script:LogWatchLookMs) { break }
+            if ($lookSw.ElapsedMilliseconds -ge $(if ($MaxMs -gt 0) { $MaxMs } else { $script:LogWatchLookMs })) { break }
         }
         Add-PantheonLogWatchNewTypes -Watch $Watch -NowMs $NowMs -NewTypes $newKinds
         $lines = $took.ToArray()

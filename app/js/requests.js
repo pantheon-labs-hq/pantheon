@@ -48,7 +48,7 @@ function requestsConductBox() {
   const agreed = requestsConductAgreed();
   return el('section', { class: 'section' }, el('h2', {}, 'Friend requests'),
     el('p', { class: 'dim' }, agreed ? 'You agreed to the rules for Pantheon friends on ' + formatFriendDate(social.me.conduct.at) + '.'
-      : 'Before your first friend request, Pantheon shows the rules for Pantheon friends once.'),
+      : 'Before your first friend request or public post, Pantheon shows the rules for Pantheon friends once.'),
     el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => requestsConductWindow().then(() => socialRedraw()) }, 'Read the rules')),
     typeof requestsAskersBox === 'function' ? requestsAskersBox() : null);   // (piece 8)
 }
@@ -213,6 +213,21 @@ async function requestsCancel(id) {
 }
 // An answer just made goes with a mail check now rather than at the next one due (not waited for).
 function requestsCheckSoon() { if (typeof relaySync === 'function') relaySync(false).catch(() => null); }
+// (2026-12-27) The lists as a read leaves them, with what the player did while it ran: a request sent meanwhile went
+// missing (and its answer was then never opened), and one declined came back. For each player the side that changed
+// counts; one that either side took off stays off.
+function requestsJoin(before, read, now) {
+  const side = k => {
+    const by = l => new Map((l[k] || []).map(x => [x.id, x])), was = by(before), mine = by(read), theirs = by(now), out = [];
+    for (const id of new Set([...mine.keys(), ...theirs.keys()])) {
+      const w = JSON.stringify(was.get(id)), m = mine.get(id), n = theirs.get(id);
+      const pick = JSON.stringify(m) === w ? n : JSON.stringify(n) === w ? m : m && n ? Object.assign({}, n, m) : was.has(id) ? null : m || n;
+      if (pick) out.push(pick);
+    }
+    return out;
+  };
+  return { in: side('in'), out: side('out') };
+}
 // After a mail check: reads what came from players who are not friends. A request goes to the list; an answer to a
 // request I sent makes them a friend; a cancel takes their request away. Anything else from a stranger stays unopened.
 // Returns { asked: [names], accepted: [names], cancelled }.
@@ -224,6 +239,7 @@ async function requestsRead() {
   const skip = new Set();
   for (const c of social.contacts.list || []) if (c.state === 'friend' || c.state === 'blocked') skip.add(await socialSenderFolder(c.id));
   let r = requestsLists();
+  const before = JSON.parse(JSON.stringify(r));   // what the read began from (requestsJoin)
   const folderOf = {};
   for (const x of r.in.concat(r.out)) folderOf[x.id] = await socialSenderFolder(x.id);
   const drop = [];
@@ -283,9 +299,9 @@ async function requestsRead() {
     if (m.rh) q.rh = m.rh;   // (moderation) the relay's hash of the envelope (helper store), so a report can name it
     const a = R.addIn(r, q, now);
     r = a.r; drop.push(m.id);
-    if (a.status === 'new' || a.status === 'again') { changed = true; folderOf[q.from] = m.sender; if (!q.filtered) out.asked.push(q.card.name || 'Someone'); }
+    if (a.status === 'new' || a.status === 'again') { changed = true; folderOf[q.from] = m.sender; if (!q.filtered) out.asked.push(PantheonContacts.shownName(q.card.name) || 'Someone'); }
   }
-  if (changed) await requestsSaveLists(r);
+  if (changed) await requestsSaveLists(requestsJoin(before, r, requestsLists()));
   if (drop.length) { try { await socialPost('/api/social/drop', { ids: [...new Set(drop)] }); } catch (e) { } }
   if (out.accepted.length) requestsShareSoon();
   return out;
@@ -419,7 +435,7 @@ async function requestsAskWindow(card, status) {
     } catch (e) { w.status.textContent = socialErr(e); send.disabled = false; }
   };
   w.box.append(...[
-    el('p', {}, 'Name, as they claim it: ', el('b', { class: 'no-names' }, card.name || '(none given)')),
+    el('p', {}, 'Name, as they claim it: ', el('b', { class: 'no-names' }, PantheonContacts.shownName(card.name) || '(none given)')),
     el('p', { class: 'dim' }, 'Their friend code'),
     el('p', { class: 'social-code-big no-names' }, c.code),
     theirs ? el('p', { class: 'social-note' }, 'They already sent you a request.') : el('p', {}, 'They see your name, your friend code and your note, and can accept, decline or block. Nothing is shared until they accept.'),
@@ -437,6 +453,7 @@ function requestsSection(status) {
   const list = items => el('ul', { class: 'plain friends-list' }, ...items.map(x => el('li', { class: 'friend-row' },
         requestsFace(x.id, x.name), el('b', { class: 'no-names' }, x.name || 'Someone'), el('span', { class: 'dim no-names' }, el('span', { 'data-code-of': x.id }, '…'), ' · ' + when(x.at)),
         x.note ? el('span', { class: 'no-names' }, '\u201c' + x.note + '\u201d') : null,
+        PantheonContacts.sameName(social.contacts, x.name, x.id) ? el('span', { class: 'social-mark social-mark-bad' }, 'You already have a friend with this name and another code') : null,
         ...requestsWhisperParts(x.id, x.name, null, x.check, x, false),   // (piece 5)
         el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: act(() => requestsAccept(x.id), m => (m.name || 'They') + ' is your friend now.') }, 'Accept'),
         el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: act(() => requestsDecline(x.id), 'Declined. Nothing was sent to them.') }, 'Decline'),

@@ -22,7 +22,9 @@ function itemPageRow(id, name) {
   const row = byId && s ? byId.get(s) || byId.get(PantheonCodex.idOf(s)) : null;
   if (row || !name || typeof catalogue === 'undefined' || !catalogue) return row || null;
   const want = String(name).toLowerCase();
-  return catalogue.find(r => String(r.name).replace(/<[^>]+>\s*/g, '').toLowerCase() === want) || null;
+  // (A Nightwave act can carry a mod's name, Deep Freeze: the thing is meant.)
+  const named = r => String(r.name).replace(/<[^>]+>\s*/g, '').toLowerCase() === want;
+  return catalogue.find(r => r.category !== 'Nightwave act' && named(r)) || catalogue.find(named) || null;
 }
 // Opens a thing's item page in Mímir; a thing the game data lacks (or before it is loaded) is searched for by name.
 function openItemPage(id, name) {
@@ -304,6 +306,50 @@ function mimirYourCopy(rowIn) {
       } catch (e) { note.replaceChildren(typeof plainProblem === 'function' ? plainProblem('Couldn\'t save the goal.', e) : 'Couldn\'t save the goal.'); }
     } }, 'Set as a goal'), note));
   }
+  return box;
+}
+// (2026-12-27) A star chart place's own part of its page: its mission, who is met there at what level, and what the drop
+// tables say it gives, by rotation. A place's hidden caches and extra rewards are tables of their own and say so.
+function mimirPlaceParts(row) {
+  const e = row.entry || {}, planet = String(e.systemName || ''), low = Number(e.minEnemyLevel), high = Number(e.maxEnemyLevel);
+  const what = [typeof worldTabsMission === 'function' ? worldTabsMission(row.id) : '', typeof worldTabsFaction === 'function' ? worldTabsFaction(row.id) : '',
+    low > 0 && high >= low ? 'level ' + low + ' to ' + high : ''].filter(Boolean);
+  const out = [el('p', {}, [planet].concat(what).filter(Boolean).join(' · ') || 'A place on the star chart.'), el('h3', {}, 'What it gives')];
+  if (!dropIndex) {
+    if (dropsMissing) return out.concat(dropTablesMissingPanel('what it gives'));
+    if (lazyState('drops') !== 'failed') loadDrops().catch(() => { /* the page says so when drawn again */ });
+    return out.concat(panelState(lazyState('drops') === 'failed' ? { state: 'error', text: 'The drop tables couldn\u2019t be read, so what it gives isn\u2019t shown.' } : { state: 'loading', text: 'Reading the drop tables\u2026' }));
+  }
+  const rows = PantheonDrops.givenAt(dropIndex, row.name, planet), num = v => v.toLocaleString(PantheonFormat.locale());
+  if (!rows.length) return out.concat(panelState({ state: 'empty', text: 'The drop tables list no rewards for this place.' }));
+  const parted = new Set(rows.map(r => r.part)).size > 1;
+  return out.concat(el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Item'), parted ? el('th', {}, 'From') : null, el('th', {}, 'Rotation'), el('th', {}, 'Amount'), el('th', {}, 'Chance')),
+    ...rows.map(r => el('tr', {}, el('td', {}, itemPageName('', r.item, 's')), parted ? el('td', {}, r.part) : null, el('td', {}, r.rotation), el('td', {}, r.amount > 1 ? '\u00d7' + num(r.amount) : ''), el('td', {}, Math.round(r.chance * 100) / 100 + '%'))))));
+}
+// (2026-12-27) How a thing is got beside its drops, in the words Goals uses (ganeshaSold, ganeshaOtherWays): who sells
+// it, the dojo's research, the Market, a quest. For a thing that is built, the same of its blueprint. dropped:
+// the page lists drops for it. The page said "It's
+// probably bought, built or a reward" of things whose shop and price Goals and Metis knew.
+function mimirWaysPart(row, dropped) {
+  const box = el('div', { 'data-item-ways': row.id });
+  const fill = () => {
+    if (typeof cephalonRecipes === 'function') cephalonRecipes();   // the recipe index, shared with Ganesha
+    const id = PantheonGoals.plainId(row.id), recipe = ganeshaIndex && (ganeshaIndex.byResult.get(id) || [])[0], out = [];
+    const put = (label, text) => { if (text && !out.some(x => x[1] === text)) out.push([label, text]); };
+    // A Lich's, a Sister's or a Coda's weapon is won: told in the weapon planner's words.
+    if (/^(Kuva|Tenet|Coda) /.test(row.name) && typeof plannerWhereFrom === 'function') put('', plannerWhereFrom({ name: row.name, uniqueName: id }).replace(/ Needs Mastery Rank \d+\.$/, '').replace(/\.$/, ''));
+    if (!out.length) put('', ganeshaSold(id));
+    if (recipe) { const plan = PantheonGoals.plainId(recipe.uniqueName); put('Its blueprint: ', [ganeshaSold(plan), ganeshaDrops(plan).replace(' (click its name for all)', '')].filter(Boolean).join('. Drops: ')); }
+    put('', ganeshaIndex ? ganeshaOtherWays(id) : '');
+    const how = ganeshaHowTo(id);
+    box.replaceChildren(...out.map(([label, text]) => el('p', {}, label ? el('strong', {}, label) : null, text + '.')), ...(how && how.text ? [ganeshaWikiLine('From the wiki', how.text)] : []));
+    if (!box.childNodes.length && !dropped) box.append(el('p', { class: 'dim' }, 'Pantheon\'s shop, dojo and quest lists have nothing on it either.'));
+  };
+  // The tables are read once a visit; the page is not kept waiting for them.
+  const ask = [[ganeshaMarket, loadGaneshaMarket], [ganeshaResearch, loadGaneshaResearch], [ganeshaGameShops, loadGaneshaGameShops]].filter(x => x[0] === null).map(x => x[1]());
+  const wait = ask.length || ganeshaVendors === null || ganeshaAcqFile === null || ganeshaPending.size;
+  if (wait) Promise.all(ask.concat(ganeshaTablesRead())).then(fill).catch(() => { /* the page stands without them */ });
+  else fill();
   return box;
 }
 // The saved builds ([{ kind, b }]) that use a game id: built on it, or carrying it in a slot. Pure; tested.

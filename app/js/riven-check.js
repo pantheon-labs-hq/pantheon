@@ -125,5 +125,5 @@ function rivenCheckSection() {
   // The state is asked for once when the tab opens (a check may still run from before), then only while it runs.
   if (!rivenCheck.asked) { rivenCheck.asked = true; setTimeout(() => rivenCheckAsk(), 0); } else rivenCheckWatch();
   return el('section', { class: 'card section', 'aria-labelledby': 'rc-head' }, el('h2', { id: 'rc-head' }, 'Riven check'),
-    el('p', {}, 'Open a Riven in the game, or its cycling screen, and Pantheon reads the card and shows how good each roll is, here and over the game. It reads pictures of the Warframe window only and keeps none. English game text only; Kitgun, Zaw and companion weapon Rivens aren\u2019t read yet.'), body);
+    el('p', {}, 'Open a Riven in the game, or its cycling screen, and Pantheon reads the card and shows how good each roll is, here and over the game. It reads pictures of the Warframe window only and keeps none. English game text only.'), body);
 }

@@ -1,0 +1,21 @@
+# Once a week: are the facts Pantheon ships still those of the game? tools/data/check_game_data.py compares the tables in
+# app/data/wiki/ with the game's own files (warframe-public-export-plus, from registry.npmjs.org). The run fails when a game
+# update made something new differ, so GitHub tells whoever set it up, and its summary names what changed.
+# What to do then stands at the top of that script. Read-only: it holds no secrets, sends nothing and changes nothing.
+# It takes under a minute, about four times a month. GitHub starts it only from the default branch.
+name: game-data
+on:
+  schedule:
+    - cron: '20 11 * * 4'   # Thursday: most updates come on a Wednesday, and the package follows within hours
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I tools/data/check_game_data.py --report "$GITHUB_STEP_SUMMARY"

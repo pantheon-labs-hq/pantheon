@@ -24,6 +24,7 @@
 Set-StrictMode -Version 2.0
 # (Not -Force: the helper has it loaded already; this makes Invoke-PantheonEngine known here.)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Watch.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')   # (after 0.1.92) Read-PantheonFileSteady, Write-PantheonJsonFile (not -Force)
 
@@ -131,7 +132,12 @@ function Get-PantheonRelicTables {
     # per game build and kept in CachePath (older builds' copies there are deleted). Returns the JSON text, or '' when
     # there is no game data yet.
     param([string]$AppRoot, [string]$RawDir, [string]$CachePath)
-    if ($CachePath -and (Test-Path -LiteralPath $CachePath)) { return [System.IO.File]::ReadAllText($CachePath, $script:RelicUtf8) }
+    # (2026-12-27, a review) A kept copy that is not whole (cut short as the process or the PC went off) is made again: every
+    # reading failed on it until the next game build. It is written beside its place and then moved there.
+    if ($CachePath -and (Test-Path -LiteralPath $CachePath)) {
+        $kept = [System.IO.File]::ReadAllText($CachePath, $script:RelicUtf8); $ends = $kept.Trim()
+        if ($ends.StartsWith('{') -and $ends.EndsWith('}')) { return $kept }
+    }
     if (-not $RawDir -or -not (Test-Path -LiteralPath (Join-Path $RawDir 'Drops.json'))) { return '' }
     $read = { param($n) $p = Join-Path $RawDir $n; if (Test-Path -LiteralPath $p) { [System.IO.File]::ReadAllText($p, $script:RelicUtf8) } else { '{}' } }
     $g = @{ DROPS = (& $read 'Drops.json'); RES = (& $read 'ExportResources.json'); REC = (& $read 'ExportRecipes.json'); N1 = (& $read 'ExportWeapons.json'); N2 = (& $read 'ExportWarframes.json'); N3 = (& $read 'ExportSentinels.json') }
@@ -140,7 +146,8 @@ function Get-PantheonRelicTables {
         $dir = Split-Path $CachePath
         if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
         foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'relic-*.json' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
-        [System.IO.File]::WriteAllText($CachePath, $json, $script:RelicUtf8)
+        $part = "$CachePath.tmp"
+        [System.IO.File]::WriteAllText($part, $json, $script:RelicUtf8); Move-PantheonFileOver -From $part -To $CachePath
     }
     return $json
 }
@@ -161,15 +168,37 @@ function Read-PantheonRelicScreenLines {
     return (Invoke-PantheonEngine -AppRoot $AppRoot -Files @('screenread') -Globals $g -Script $script -MaxMegabytes 128 | ConvertFrom-Json)
 }
 
+function Read-PantheonRelicPartLines {
+    # (2026-12-27) The text of the part the reward names stand in alone, twice as large; the boxes are in the whole picture's pixels.
+    # Windows' reader gave no text at all for one of five kept reward screens read whole, and a name of it read this way.
+    param([System.Drawing.Bitmap]$Bitmap)
+    $s = $Bitmap.Height / 1080.0; $half = [Math]::Min(640 * $s, $Bitmap.Width / 2.0)
+    $x0 = [int]($Bitmap.Width / 2.0 - $half); $y0 = [int](108 * $s); $w = [int](2 * $half); $h = [int](392 * $s); $k = 2.0 / $s
+    $part = New-Object System.Drawing.Bitmap ([int]($w * $k)), ([int]($h * $k)), ([System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    try {
+        $g = [System.Drawing.Graphics]::FromImage($part)
+        try { $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.DrawImage($Bitmap, (New-Object System.Drawing.Rectangle 0, 0, $part.Width, $part.Height), (New-Object System.Drawing.Rectangle $x0, $y0, $w, $h), [System.Drawing.GraphicsUnit]::Pixel) } finally { $g.Dispose() }
+        return @(foreach ($l in @(Read-PantheonRelicOcrLines -Bitmap $part)) { @{ text = $l.text; x = [Math]::Round($x0 + $l.x / $k, 1); y = [Math]::Round($y0 + $l.y / $k, 1); w = [Math]::Round($l.w / $k, 1); h = [Math]::Round($l.h / $k, 1) } })
+    } finally { $part.Dispose() }
+}
+
 function Read-PantheonRelicScreenPicture {
     # One picture of the reward screen, read whole: OCR, the reader, the advice. The picture is let go here.
     # Returns the result of Read-PantheonRelicScreenLines with width, height and ms (how long it took).
     param([System.Drawing.Bitmap]$Bitmap, [string]$AppRoot, [string]$RawDir, [string]$CachePath, $Prices)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $w = $Bitmap.Width; $h = $Bitmap.Height
-    try { $lines = Read-PantheonRelicOcrLines -Bitmap $Bitmap } finally { $Bitmap.Dispose() }
-    $tables = Get-PantheonRelicTables -AppRoot $AppRoot -RawDir $RawDir -CachePath $CachePath
-    $r = Read-PantheonRelicScreenLines -AppRoot $AppRoot -Lines $lines -Tables $tables -Prices $Prices
+    try {
+        $lines = Read-PantheonRelicOcrLines -Bitmap $Bitmap
+        $tables = Get-PantheonRelicTables -AppRoot $AppRoot -RawDir $RawDir -CachePath $CachePath
+        $r = Read-PantheonRelicScreenLines -AppRoot $AppRoot -Lines $lines -Tables $tables -Prices $Prices
+        # Nothing found: the names' own part once more, larger.
+        if ($tables -and -not $r.reader.found) {
+            $r2 = Read-PantheonRelicScreenLines -AppRoot $AppRoot -Lines (Read-PantheonRelicPartLines -Bitmap $Bitmap) -Tables $tables -Prices $Prices
+            if ($r2.reader.found -and -not $r2.reader.others) { $r = $r2 }
+        }
+    } finally { $Bitmap.Dispose() }
     $r | Add-Member -NotePropertyName width -NotePropertyValue $w; $r | Add-Member -NotePropertyName height -NotePropertyValue $h
     $r | Add-Member -NotePropertyName ms -NotePropertyValue ([int]$sw.ElapsedMilliseconds)
     return $r
@@ -351,4 +380,4 @@ function Get-PantheonRelicReadLines {
     return $out
 }
 
-Export-ModuleMember -Function Add-PantheonRelicReadLine, Get-PantheonRelicReadLines, Read-PantheonRelicOcrLines, Get-PantheonRelicOcrState, Get-PantheonRelicTables, Read-PantheonRelicScreenLines, Read-PantheonRelicScreenPicture, New-PantheonRelicLook, Test-PantheonRelicLookDue, Select-PantheonRelicRead, Add-PantheonRelicLook, Complete-PantheonRelicLook, Start-PantheonRelicRead, ConvertTo-PantheonRelicRecord, Format-PantheonRelicOverlay
+Export-ModuleMember -Function Add-PantheonRelicReadLine, Get-PantheonRelicReadLines, Read-PantheonRelicOcrLines, Get-PantheonRelicOcrState, Get-PantheonRelicTables, Read-PantheonRelicScreenLines, Read-PantheonRelicScreenPicture, Read-PantheonRelicPartLines, New-PantheonRelicLook, Test-PantheonRelicLookDue, Select-PantheonRelicRead, Add-PantheonRelicLook, Complete-PantheonRelicLook, Start-PantheonRelicRead, ConvertTo-PantheonRelicRecord, Format-PantheonRelicOverlay

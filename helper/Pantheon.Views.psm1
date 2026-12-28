@@ -6,9 +6,8 @@
 # Sends nothing anywhere.
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read- and Save-PantheonOwnFile: a list read and saved whole
 
-$script:ViewsUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:MaxViews = 50
 $script:ViewFields = @('type', 'node', 'planet', 'faction', 'mode', 'squad', 'preset', 'frame', 'item', 'outcome', 'day', 'week', 'hour', 'session', 'length', 'snapshots')
 $script:ViewNumbers = @('minutes', 'squadSize')
@@ -63,16 +62,11 @@ function Get-PantheonViews {
     # The saved views, newest first. A damaged file falls back to its .prev copy, then to none.
     param($Settings)
     $path = Get-PantheonViewsPath -Settings $Settings
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:ViewsUtf8) | ConvertFrom-Json
-            $list = @()
-            foreach ($v in @($data.views)) { $c = ConvertTo-PantheonView -Value $v; if ($c) { $c.savedAt = $(if ($v.PSObject.Properties['savedAt']) { [long]$v.savedAt } else { 0 }); $list += $c } }
-            return $list
-        } catch { continue }
-    }
-    return @()
+    $data = Read-PantheonOwnFile -Path $path -Needs 'views'
+    if (-not $data) { return @() }
+    $list = @()
+    foreach ($v in @($data.views)) { $c = ConvertTo-PantheonView -Value $v; if ($c) { $at = 0L; if ($v.PSObject.Properties['savedAt']) { [void][long]::TryParse([string]$v.savedAt, [ref]$at) }; $c.savedAt = $at; $list += $c } }
+    return $list
 }
 
 function Save-PantheonViewList {
@@ -80,9 +74,7 @@ function Save-PantheonViewList {
     $path = Get-PantheonViewsPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; views = @($Views) }) -Depth 8
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:ViewsUtf8)
-    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json $json
 }
 
 function Save-PantheonView {
@@ -128,16 +120,11 @@ function Get-PantheonRewardCalls {
     $out = [ordered]@{}
     $path = Get-PantheonRewardCallsPath -Settings $Settings -Key $Key
     if (-not $path) { return $out }
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:ViewsUtf8) | ConvertFrom-Json
-            $whole = '^' + $script:RewardWindowPattern.TrimStart('^').TrimEnd('$') + '\|' + $script:RewardItemPattern.TrimStart('^')
-            foreach ($p in @($data.calls.PSObject.Properties)) {
-                if ($p.Value -in @('mission', 'elsewhere') -and $p.Name -match $whole) { $out[$p.Name] = [string]$p.Value }
-            }
-            return $out
-        } catch { continue }
+    $data = Read-PantheonOwnFile -Path $path -Needs 'calls'
+    if (-not $data -or -not $data.calls) { return $out }
+    $whole = '^' + $script:RewardWindowPattern.TrimStart('^').TrimEnd('$') + '\|' + $script:RewardItemPattern.TrimStart('^')
+    foreach ($p in @($data.calls.PSObject.Properties)) {
+        if ($p.Value -in @('mission', 'elsewhere') -and $p.Name -match $whole) { $out[$p.Name] = [string]$p.Value }
     }
     return $out
 }
@@ -158,9 +145,7 @@ function Set-PantheonRewardCall {
         $calls[$name] = [string]$Call
     }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; calls = $calls }) -Depth 4
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:ViewsUtf8)
-    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json $json
     return [ordered]@{ ok = $true; calls = $calls }
 }
 
@@ -185,16 +170,11 @@ function Get-PantheonMissionChecksOk {
     $out = [ordered]@{}
     $path = Get-PantheonMissionChecksPath -Settings $Settings -Key $Key
     if (-not $path) { return $out }
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:ViewsUtf8) | ConvertFrom-Json
-            foreach ($p in @($data.ok.PSObject.Properties)) {
-                $parts = $p.Name -split '\|'
-                if ($parts.Count -eq 2 -and $parts[0] -match $script:CheckIdPattern -and $parts[1] -match $script:CheckRulePattern) { $out[$p.Name] = [long]$p.Value }
-            }
-            return $out
-        } catch { continue }
+    $data = Read-PantheonOwnFile -Path $path -Needs 'ok'
+    if (-not $data -or -not $data.ok) { return $out }
+    foreach ($p in @($data.ok.PSObject.Properties)) {
+        $parts = $p.Name -split '\|'; $at = 0L
+        if ($parts.Count -eq 2 -and $parts[0] -match $script:CheckIdPattern -and $parts[1] -match $script:CheckRulePattern -and [long]::TryParse([string]$p.Value, [ref]$at)) { $out[$p.Name] = $at }
     }
     return $out
 }
@@ -214,9 +194,7 @@ function Set-PantheonMissionCheckOk {
         $marks[$name] = $NowMs
     }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; ok = $marks }) -Depth 4
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:ViewsUtf8)
-    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json $json
     return [ordered]@{ ok = $true; marks = $marks }
 }
 

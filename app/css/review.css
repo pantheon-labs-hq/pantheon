@@ -1,0 +1,21 @@
+/* The page Review (Forseti): one thing to check at a time, what comes next beside it, and the lists. */
+.review-now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: 1rem; align-items: start; }
+.review-now > p, .review-now > button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 60rem) { .review-now { grid-template-columns: minmax(0, 1fr); } }
+.review-card { padding: 1rem 1.1rem; }
+.review-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; margin-bottom: 0.7rem; }
+.review-shot { display: block; max-width: 100%; border-radius: 6px; border: 1px solid var(--line); margin-bottom: 0.8rem; }
+.review-facts { display: grid; grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr); gap: 0.5rem 0.9rem; margin: 0 0 1rem; }
+.review-facts dt { color: var(--text-dim); }
+.review-facts dd { margin: 0; overflow-wrap: anywhere; }
+.review-ways { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.review-way { border: 1px solid var(--line); border-radius: 6px; padding: 0.1rem 0.5rem; }
+.review-way-none { opacity: 0.65; }
+.review-form, .review-field { display: grid; gap: 0.35rem; }
+.review-form { gap: 0.8rem; }
+.review-input { width: 100%; box-sizing: border-box; }
+.review-next, .review-list { list-style: none; margin: 0; padding: 0; }
+.review-next li { display: grid; gap: 0.15rem; padding: 0.55rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.review-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.review-list li > div { display: grid; gap: 0.15rem; min-width: 0; overflow-wrap: anywhere; }
+.review-note:empty { display: none; }

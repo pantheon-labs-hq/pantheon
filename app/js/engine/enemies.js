@@ -53,7 +53,10 @@
     return by;
   }
 
-  // { enemy name (lower case) -> { name, drops: [{ item, chance, table }] } } from the drop tables (WFCD's all.json).
+  // { enemy name (lower case) -> { name, drops: [{ item, chance, table }] } } from the drop tables: the drop index
+  // (PantheonDrops.buildDropIndex, a Map: DE's own tables first), or WFCD's all.json as it comes.
+  // (2026-12-27) The pages hand over the index. Read from the copy, an enemy's page left out what Metis and "Where to get
+  // it" told from DE's tables: a boss's sigil and gems (sigilByAvatar), and the relics some enemies drop.
   function dropTable(all) {
     const by = new Map();
     const add = (enemy, item, chance, table) => {
@@ -63,6 +66,11 @@
       const d = by.get(k).drops, was = d.get(item);
       if (!was || was.chance < chance) d.set(item, { item, chance, table });
     };
+    if (all instanceof Map) {
+      for (const e of all.values()) for (const s of e.sources) if (s.kind === 'Enemy') add(s.where, e.name, Number(s.chance) || 0, '');
+      for (const v of by.values()) v.drops = [...v.drops.values()];
+      return by;
+    }
     for (const m of (all && all.modLocations) || []) for (const e of m.enemies || []) add(e.enemyName, m.modName, (Number(e.enemyModDropChance) || 0) * (Number(e.chance) || 0) / 100, 'mod');
     for (const b of (all && all.blueprintLocations) || []) for (const e of b.enemies || []) add(e.enemyName, b.itemName || b.blueprintName, (Number(e.enemyItemDropChance || e.enemyBlueprintDropChance) || 100) * (Number(e.chance) || 0) / 100, 'item');
     for (const t of ['resourceByAvatar', 'additionalItemByAvatar']) for (const m of (all && all[t]) || []) for (const r of m.items || []) add(m.source, r.item || r.itemName, Number(r.chance) || 0, t === 'resourceByAvatar' ? 'resource' : 'item');

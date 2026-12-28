@@ -355,7 +355,7 @@ $script:WindowScript = {
             note = ''; open = $false; show = $false; shown = $false; bounds = $null; asking = $null; askedAt = [DateTime]::MinValue; current = $null; want = $null
             dirty = $true; pushing = $null; pushedAt = [DateTime]::MinValue; start = $null; shot = $null; shotStream = $null; shotAt = [DateTime]::MinValue
             navAt = [DateTime]::MinValue; failed = ''; active = $true; lastText = ''; onScreen = $false; awayAt = [DateTime]::MinValue; startSel = 0; trailsDirty = $false; selDirty = $false
-            away = $false; coverAt = [DateTime]::MinValue; coveredSince = [DateTime]::MinValue; actSent = ''; seenSent = ''; actAt = [DateTime]::MinValue; actTask = $null }
+            away = $false; coverAt = [DateTime]::MinValue; coveredSince = [DateTime]::MinValue; actSent = ''; seenSent = ''; actAt = [DateTime]::MinValue; actTask = $null; actLook = '' }
         $homeUrl = Get-PantheonSiteHomeUrl
         $views = New-Object System.Collections.ArrayList     # one per tab: Page (@{ N; Title }), Ctl, Web
         $pending = New-Object System.Collections.ArrayList   # tabs whose web view is being made
@@ -596,6 +596,10 @@ $script:WindowScript = {
             if ($seen.actTask -and -not $seen.actTask.IsCompleted -and ($Now - $seen.actAt).TotalSeconds -lt 5) { return }
             $seen.actAt = $Now; $seen.actTask = $null
             $flags = Get-SbCoverFlags $form.Handle
+            # (2026-12-27, the helper's memory) The same as at the last look, and the page was told: nothing more to work out.
+            $look = "$flags|$OnScreen|$($seen.active)"
+            if ($look -eq [string]$seen.actLook -and $seen.actSent -and $seen.seenSent) { return }
+            $seen.actLook = $look
             $act = $(if ($flags -lt 0) { $OnScreen -and [bool]$seen.active } else { -not (Test-PantheonWindowCovered -OnScreen $OnScreen -Flags $flags) })
             # (0.1.89, performance pass) Also whether it can still be seen (window.pantheonSeen, a 'pantheon:seen' event):
             # on screen and not wholly behind other windows, though another program is in front, as Heimdall on a second
@@ -630,8 +634,14 @@ $script:WindowScript = {
                 try { $seen.asking = $web.ExecuteScriptAsync('(typeof irisHostAsk === "function") ? irisHostAsk() : null') } catch { $seen.asking = $null }
             }
             if ($onScreen -ne [bool]$seen.onScreen) { $seen.onScreen = $onScreen; Set-IrisShown }   # hidden with the window, back with it
-            Update-IrisAway $now $onScreen
+            if ($views.Count -or $pending.Count -or $seen.away -or $seen.coveredSince -ne [DateTime]::MinValue) { Update-IrisAway $now $onScreen }
             Update-PantheonActive $now $onScreen
+            # (2026-12-27, the helper's memory) Iris closed and nothing of it left to do or to tell: the rest of the tick has
+            # nothing to find. Four ticks a second made about a gigabyte of throwaway memory an hour, Pantheon in use or not.
+            if (-not ($seen.open -or $seen.envTask -or $views.Count -or $pending.Count -or $seen.dirty -or $seen.note -or $seen.shot)) {
+                if ($irisTimer.Interval -ne 250) { $irisTimer.Interval = 250 }
+                return
+            }
             if ($seen.envTask -and $seen.envTask.IsCompleted) {
                 if ($seen.envTask.IsFaulted) { $seen.failed = [string]$seen.envTask.Exception.InnerException.Message } else { $seen.env = $seen.envTask.Result }
                 $seen.envTask = $null; $seen.dirty = $true

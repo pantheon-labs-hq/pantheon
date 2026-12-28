@@ -9,6 +9,8 @@
 // rooms the game's log named for a mission's level beside the tiles seen in it, which in time tells a tile's name (Names).
 // The finished tiles, as lines, are also written to tiles\share-ready.json (Ready), where Pantheon.TileShare.psm1 finds what
 // may be sent; this file sends nothing.
+// (2026-12-27) The other way round, TileDraw puts the library's finished tiles on the map kept after a mission, also for rooms
+// the mission showed only in part; the library learns only what the mission itself showed.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -120,6 +122,51 @@ namespace Pantheon
                 }
             }
             var o = Px(f); foreach (var g in all) if (g != f && g.Score >= f.Score - 0.06 && Apart(g.Turn, f.Turn) > 12) o.Also.Add(Px(g)); return o;
+        }
+        // (2026-12-27, the owner: "It needs to get better at reading tiles and matching previous reads to new reads") The same room
+        // cut differently: how a lies on b where only a part of one is in the other. Score: how well the lines agree on the
+        // ground both have; InA, InB: the share of each one's lines there. Same: one room, whichever drawing stays; Near: a read of it, a little more or less. Whole maps are turned upright, so only the four turns
+        // by a right angle are tried, a little to each side. On real tiles the same rooms scored 0.87 and more, others of a
+        // room's size 0.82 at most.
+        public class Shared { public TileFit Fit = new TileFit(); public double InA, InB; public bool Same { get { return Fit.Score >= Alike && InA >= Most && InB >= Most; } } public bool Near { get { return Same || (Fit.Score >= Alike && InA >= 0.95 && InB >= 0.75); } } }
+        public static double Alike = 0.86, Most = 0.85, Inside = 0.9; const int Coarse = 12;
+        static double Part(TileSheet a, TileSheet b, int step, double c, double s, double x, double y, double reach, int most, out double inside)
+        {
+            inside = 0; int n = 0, all = 0, off = 0; double on = 0, ox = x + b.W / 2.0, oy = y + b.H / 2.0; for (int i = 0; i + 1 < a.Pts.Length; i += 2 * step)
+            {
+                all++; if (off > most) return 0; int u = (int)Math.Floor(c * a.Pts[i] - s * a.Pts[i + 1] + ox), v = (int)Math.Floor(s * a.Pts[i] + c * a.Pts[i + 1] + oy); if ((uint)u >= (uint)b.W || (uint)v >= (uint)b.H) { off++; continue; } int j = v * b.W + u;
+                if (b.C[j] == 0) { off++; continue; } n++; if (b.Near[j] < reach) on += 1 - b.Near[j] / reach;
+            }
+            inside = n / (double)Math.Max(1, all); return n == 0 ? 0 : on / n;
+        }
+        static double Parts(TileSheet a, TileSheet b, int sa, int sb, double turn, double x, double y, double reach, out double ia, out double ib)
+        {
+            double r = turn * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r), one = Part(a, b, sa, c, s, x, y, reach, (int)(0.3 * a.Pts.Length / 2 / sa), out ia); ib = 0; if (one < 0.4) return 0;
+            return Math.Min(one, Part(b, a, sb, c, -s, -(c * x + s * y), s * x - c * y, reach, int.MaxValue, out ib));
+        }
+        // a: the one with the smaller ground.
+        public static Shared Share(TileSheet a, TileSheet b)
+        {
+            a.Ready(); b.Ready(); var o = new Shared(); if (a.Pts.Length < 160 || b.Pts.Length < 160) return o; int sa = Math.Max(1, a.Pts.Length / 2 / 70), sb = Math.Max(1, b.Pts.Length / 2 / 90); double ia, ib, st = Math.Max(5, Math.Max(b.W, b.H) / 70.0); var top = new List<double[]>();
+            for (int t = 0; t < 360; t += 90) for (double y = -b.H / 2.0; y <= b.H / 2.0; y += st) for (double x = -b.W / 2.0; x <= b.W / 2.0; x += st) { double z = Parts(a, b, sa, sb, t, x, y, Coarse, out ia, out ib); if (z > 0.42) top.Add(new[] { z * (0.6 + 0.4 * ia), t, x, y }); }
+            top.Sort(delegate(double[] p, double[] q) { return q[0].CompareTo(p[0]); }); sa = Math.Max(1, a.Pts.Length / 2 / 500); sb = Math.Max(1, b.Pts.Length / 2 / 500);
+            if (top.Count == 0 || top[0][0] < 0.68) return o;   // (the same rooms: 0.78 and more already here)
+            var from = new List<double[]>(); foreach (var g in top) { if (!from.Exists(delegate(double[] h) { return h[1] == g[1] && Math.Abs(h[2] - g[2]) < 2 * st && Math.Abs(h[3] - g[3]) < 2 * st; })) from.Add(g); if (from.Count == 4) break; }
+            foreach (var g in from)
+            {
+                if (g[0] < 0.55 || o.Fit.Score > 0.9) break; double t = g[1], x = g[2], y = g[3], z8 = 1; foreach (double reach in new[] { 8.0, 4.0 })
+                {
+                    if (z8 < 0.6) break; sa = Math.Max(1, a.Pts.Length / 2 / (reach > 5 ? 160 : 500)); sb = Math.Max(1, b.Pts.Length / 2 / (reach > 5 ? 160 : 500)); double z = Parts(a, b, sa, sb, t, x, y, reach, out ia, out ib);
+                    for (double e = reach / 1.3, tu = 2; e > 0.3; )
+                    {
+                        double bz = z, bx = x, by = y, bt = t; for (int m = 0; m < 27; m++) { if (m == 13) continue; double nx = x + (m % 3 - 1) * e, ny = y + (m / 3 % 3 - 1) * e, nt = t + (m / 9 - 1) * tu, q = Parts(a, b, sa, sb, nt, nx, ny, reach, out ia, out ib); if (q > bz) { bz = q; bx = nx; by = ny; bt = nt; } }
+                        if (bz == z) { e /= 2; tu /= 2; } else { z = bz; x = bx; y = by; t = bt; }
+                    }
+                    z8 = z;
+                }
+                if (z8 < 0.6) continue; double f = Parts(a, b, sa, sb, t, x, y, 4, out ia, out ib); if (f > o.Fit.Score) { o.Fit = new TileFit { Score = f, Turn = t, X = x / 2, Y = y / 2 }; o.InA = ia; o.InB = ib; }
+            }
+            return o;
         }
         static TileFit Px(TileFit f) { return new TileFit { Score = f.Score, Turn = f.Turn, X = f.X / 2, Y = f.Y / 2, Scale = f.Scale }; }
         static double Apart(double a, double b) { return Math.Abs(((a - b) % 360 + 540) % 360 - 180); }
@@ -256,11 +303,292 @@ namespace Pantheon
         }
     }
 
+    // What a person said of the tiles (PantheonTileFix.cs), as learning asks it. Null in TileLib.Fixes: nobody said anything.
+    public interface ITileFixes
+    {
+        // A map just cut: the borders a person corrected before are put right on it. Returns the rooms not to learn from.
+        HashSet<int> Apply(TrailWide.Plan p, string set);
+        // Checked by a person: its outline and doors stay, whatever a mission shows.
+        bool Reviewed(string tile);
+        // A person took this door off the tile.
+        bool Barred(string tile, double x, double y);
+        // A mission showed a door that a reviewed tile does not have, or (null) another edge; for a tile that is not reviewed: it
+        // looks like several known tiles taken for one.
+        void Differs(TileSheet k, TileDoor d);
+        // The reviewed tiles as they were last, for a library that lost one.
+        IEnumerable<TileSheet> Checked();
+        // The map as it was learned from. tiles: each room's tile.
+        void Learned(TrailWide.Plan p, Dictionary<int, string> tiles, string place, string set, long at);
+        // The pieces that were wrong, as the shared sets take them: [{ set, outline, walls, scale }], "" for none.
+        string Retired(int scale);
+        void Save();
+    }
+
+    // The marks of tiles (PantheonTileTags.cs keeps them). An event that marks the tile it happened in. At: ms by the PC's clock; Within: how far the nearest known place may be in time.
+    // Has: the log gave the thing's own place (X, Z in metres, as the log writes them). Far: then the player need not be near it.
+    // Area: the player need not stand at the thing, so without a place of its own only the tile is marked.
+    public class TagEvent
+    {
+        public long At, Within = 3000; public string Kind = ""; public bool Has, Far, Area; public double X, Z;
+        // As Get-PantheonTileTagEvents (Pantheon.Tiles.psm1) tells it.
+        public static TagEvent Of(System.Collections.IDictionary e)
+        {
+            var o = new TagEvent { At = Convert.ToInt64(e["at"]), Kind = Convert.ToString(e["kind"]), Within = Convert.ToInt64(e["within"]), Far = Convert.ToBoolean(e["far"] ?? false), Area = Convert.ToBoolean(e["area"] ?? false) }; var pos = e["pos"] as double[];
+            if (pos != null && pos.Length == 3) { o.Has = true; o.X = pos[0]; o.Z = pos[2]; } return o;
+        }
+    }
+    // (the owner, 2026-12-28: "Pantheon needs to learn where exactly in a tile where certain things are to be found, like spy
+    // consoles, vault jokers, medallions") One exact place of a mark. X, Y: map px from the middle of the tile's drawing; N: the
+    // missions that had it there; Own: the place is the thing's own, by the log, else it is where the player stood at it; By: a person's word, as on the mark.
+    public class TileSpot { public int X, Y, N; public bool Own; public string By = ""; public TileSpot Copy() { return (TileSpot)MemberwiseClone(); } }
+    public class TileTag
+    {
+        public const int Near = 8;   // map px (some 7 m; a person at the same console in two missions stood up to 5 apart): places closer than this are one
+        public string Kind = "", Mission = "", Label = "", By = ""; public int N; public List<TileSpot> Spots = new List<TileSpot>();
+        public TileSpot At(double x, double y, double within) { TileSpot o = null; double least = within; foreach (var s in Spots) { double e = Math.Sqrt((s.X - x) * (s.X - x) + (s.Y - y) * (s.Y - y)); if (e <= least && (o == null || e < least)) { least = e; o = s; } } return o; }
+    }
+    // A tile's drawing changed its middle or its turn (From is To), or the tile turned out to be another one: a point p of
+    // From's drawing is at (X, Y) + R(Turn) p on To's. Told: false when it is not known which way round.
+    public class TileMove
+    {
+        public string From = "", To = ""; public double Turn, X, Y; public bool Told = true;
+        public void Point(ref double x, ref double y) { double a = Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), u = X + c * x - s * y; y = Y + s * x + c * y; x = u; }
+        public TileMove Back() { double a = -Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a); return new TileMove { From = To, To = From, Turn = -Turn, X = -(c * X - s * Y), Y = -(s * X + c * Y), Told = Told }; }
+    }
+    // What one mission taught of marks, so that a mission whose map is made twice teaches once. Seen: the known tiles it showed.
+    // Moves: what became of tiles before these marks were placed. A mark counts once a mission, with all its places in it.
+    public class TileTaught
+    {
+        public string Mission = ""; public HashSet<string> Seen = new HashSet<string>(); public List<KeyValuePair<string, TileTag>> Tags = new List<KeyValuePair<string, TileTag>>(); public List<TileMove> Moves = new List<TileMove>();
+        // at: null when only the tile is known.
+        public void Add(string tile, string kind, TileSpot at)
+        {
+            Seen.Add(tile); int i = Tags.FindIndex(delegate(KeyValuePair<string, TileTag> g) { return g.Key == tile && g.Value.Kind == kind; }); if (i < 0) { i = Tags.Count; Tags.Add(new KeyValuePair<string, TileTag>(tile, new TileTag { Kind = kind, Mission = Mission })); } if (at == null) return;
+            var t = Tags[i].Value; var had = t.At(at.X, at.Y, TileTag.Near); if (had == null) t.Spots.Add(at); else if (at.Own && !had.Own) { had.X = at.X; had.Y = at.Y; had.Own = true; }
+        }
+    }
+
+    // A finished tile of the library where it lies on a mission's map: a point q of it (map px from its middle) is at
+    // (X, Y) + R(Turn) q. Room: the map's room it stands for. Part: the mission showed only a part of it.
+    public class TileLaid
+    {
+        public TileSheet K; public double Turn, X, Y; public int Room; public bool Part, Told = true;   // Told: which way round it lies is known too
+        // Which tile it is stays known when its drawing is let go (TileDraw.Put, before TrailWide.TagRooms asks).
+        string kept = ""; public string Ref { get { return K == null ? kept : K.Ref; } } internal void Free() { if (K != null) kept = K.Ref; K = null; }
+        internal int Step;   // how many moves (TileLib.Moves) there had been when it was laid
+        // A place on the map as a place on the tile: map px from its middle, turned as it is kept. moves: what became of the tile
+        // since. tile: which one it is now. Null when it is not known which way round the tile lies.
+        internal TileSpot Mark(double x, double y, bool own, List<TileMove> moves, out string tile)
+        {
+            double a = -Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), dx = x - X, dy = y - Y, u = c * dx - s * dy, v = s * dx + c * dy; bool told = Told; tile = Ref;
+            if (moves != null) for (int i = Step; i < moves.Count; i++) if (moves[i].From == tile) { told &= moves[i].Told; moves[i].Point(ref u, ref v); tile = moves[i].To; }
+            return told ? new TileSpot { X = (int)Math.Round(u), Y = (int)Math.Round(v), N = 1, Own = own } : null;
+        }
+    }
+
+    // (the owner, 2026-12-27: "The map and the mission replay that's shown at the end of the mission should use completed
+    // tiles, not just what it saw from that mission") The finished tiles on the kept map: in place of the rooms they were
+    // recognised as, and in place of a room the mission showed only in part, when the part leaves no doubt which tile it is.
+    public static class TileDraw
+    {
+        internal static TileLaid Lay(TileSheet k, TileFit f, double x, double y, int room) { double a = -f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a); return new TileLaid { K = k, Turn = -f.Turn, X = x - c * f.X + s * f.Y, Y = y - s * f.X - c * f.Y, Room = room }; }
+        const int Margin = 400;                      // cells round the map that a tile may reach over its edge
+        // How sure a room seen in part must be. Doubt: the most of the map's lines there that lie on none of the tile's, and of the
+        // tile's that the map had in view and did not show, together; Shown, ShownCells: the least of the tile's lines that the map
+        // showed (half as many cells do once it is Most of the tile); Lead: how much worse any other tile, or the same one laid
+        // otherwise, must fit, unless its drawing is the same or only a piece of it (the library has a few rooms cut in pieces).
+        // Tried on 180 pairs of the owner's finished tiles, the second seen in part: of those seen by half or more 70 of 93 were
+        // completed, all rightly. With the right tile taken out of the library, 2 of 180 got lines that were not true.
+        public static double Doubt = 0.08, Shown = 0.4, Lead = 0.08, Over = 0.03, Most = 0.5; public static int ShownCells = 600, MostParts = 12;
+        public static Action<string> Log;            // for measuring
+
+        class Scene { public TrailWide.Plan P; public int W, H; public byte[] Own, Wall, FromOwn; public List<float> Free = new List<float>(); public List<TrailWide.Door> Doors = new List<TrailWide.Door>(); }   // cells, the map with Margin round it
+        class Try { public TileLaid L; public double Score, Fit, Miss, Shown; }
+
+        // Rooms seen in part. A tile meets its neighbour at a door of both, so only that way of laying it is tried: a door of a
+        // tile that lies there already against each door of each finished tile. own: the rooms seen whole, known or not.
+        public static void Complete(TrailWide.Plan p, List<TileSheet> pool, HashSet<int> own)
+        {
+            if (pool.Count == 0 || p.S == null || p.S.V == null) return; foreach (var k in pool) k.Ready();
+            for (int n = 0; n < MostParts; n++)
+            {
+                var c = SceneOf(p, own); if (c.Free.Count < 200) return; var all = new List<Try>();
+                foreach (var d in c.Doors) for (int side = -1; side <= 1; side += 2)
+                {
+                    double a = d.Turn * Math.PI / 180, nx = -Math.Sin(a) * side, ny = Math.Cos(a) * side; if (Taken(c, d.X + 5 * nx, d.Y + 5 * ny) || Taken(c, d.X + 8 * nx, d.Y + 8 * ny)) continue;
+                    foreach (var k in pool) foreach (var q in k.Doors)
+                    {
+                        if (Math.Abs(q.Long - d.Long) > 6) continue; int to = Inward(k, q); if (to == 0) continue; double turn = d.Turn + (side == to ? 0 : 180) - q.Turn;
+                        var t = Best(c, k, d, q, turn); if (t != null) all.Add(t);
+                    }
+                }
+                if (all.Count == 0) return; all.Sort(delegate(Try x, Try y) { return y.Score.CompareTo(x.Score); }); Try top = null;
+                foreach (var t in all)
+                {
+                    if (1 - t.Fit + t.Miss > Doubt || t.Shown < Shown || Had(t) < (t.Shown >= Most ? ShownCells / 2 : ShownCells) || Overlaps(c, t.L) > Over) continue; bool sure = !Lacks(c, t.L); if (!sure) { if (Log != null) Log("another room: " + Say(t)); continue; }
+                    foreach (var o in all) if (o != t && o.Score > t.Score - Lead && !Alike(o.L, t.L) && Near(o.L, t.L) && Overlaps(c, o.L) <= Over && !(On(o.L, t.L) >= 0.95 && (Had(t) > 1.1 * Had(o) || On(t.L, o.L) >= 0.95))) { sure = false; if (Log != null) Log("two fit: " + Say(t) + " and " + Say(o)); break; }
+                    if (sure) { top = t; break; }
+                }
+                if (top == null) { if (Log != null) Log("none: " + Say(all[0])); return; } if (Log != null) Log("laid: " + Say(top));
+                top.L.Part = true; p.Laid.Add(top.L); double b = top.L.Turn * Math.PI / 180, cs = Math.Cos(b), sn = Math.Sin(b);
+                foreach (var q in top.L.K.Doors)
+                {
+                    double x = top.L.X + cs * q.X - sn * q.Y, y = top.L.Y + sn * q.X + cs * q.Y; bool have = false; foreach (var e in p.Doors) if (Math.Abs(e.X - x) < TileLib.Apart && Math.Abs(e.Y - y) < TileLib.Apart) have = true;
+                    if (!have) p.Doors.Add(new TrailWide.Door { X = x, Y = y, Turn = q.Turn + top.L.Turn, Long = q.Long, End = true });
+                }
+            }
+        }
+        static double Had(Try t) { return t.Shown * t.L.K.Pts.Length / 2; }
+        static string Say(Try t) { return t.L.K.Ref + " at " + t.L.X.ToString("0") + "," + t.L.Y.ToString("0") + " turn " + t.L.Turn.ToString("0") + " fit " + t.Fit.ToString("0.00") + " miss " + t.Miss.ToString("0.00") + " shown " + t.Shown.ToString("0.00"); }
+        static bool Alike(TileLaid a, TileLaid b) { return a.K == b.K && Math.Abs(a.X - b.X) < 4 && Math.Abs(a.Y - b.Y) < 4 && Math.Abs(((a.Turn - b.Turn) % 360 + 540) % 360 - 180) < 6; }
+        // The share of one's lines that lie on the other's.
+        static double On(TileLaid a, TileLaid b)
+        {
+            double p = a.Turn * Math.PI / 180, pc = Math.Cos(p), ps = Math.Sin(p), q = b.Turn * Math.PI / 180, qc = Math.Cos(q), qs = Math.Sin(q); var k = b.K; int n = 0, on = 0;
+            for (int i = 0; i + 1 < a.K.Pts.Length; i += 6)
+            {
+                double x = (a.X - b.X) * 2 + pc * a.K.Pts[i] - ps * a.K.Pts[i + 1], y = (a.Y - b.Y) * 2 + ps * a.K.Pts[i] + pc * a.K.Pts[i + 1]; int u = (int)Math.Floor(qc * x + qs * y + k.W / 2.0), v = (int)Math.Floor(-qs * x + qc * y + k.H / 2.0); n++; if ((uint)u < (uint)k.W && (uint)v < (uint)k.H && k.Near[v * k.W + u] <= 4) on++;
+            }
+            return n == 0 ? 0 : on / (double)n;
+        }
+        // Whether two lie in the same place, so that only one of them can be true.
+        static bool Near(TileLaid a, TileLaid b) { double x = a.X - b.X, y = a.Y - b.Y, r = (Math.Max(a.K.W, a.K.H) + Math.Max(b.K.W, b.K.H)) / 4.0; return x * x + y * y < r * r; }
+        // The side of a tile's door its ground is on: 1 along the door's normal, -1 against it, 0 when that can't be told.
+        static int Inward(TileSheet k, TileDoor q)
+        {
+            double a = q.Turn * Math.PI / 180, nx = -Math.Sin(a), ny = Math.Cos(a); int s = 0;
+            for (int e = 4; e <= 8; e += 2) { if (Ground(k, q.X + e * nx, q.Y + e * ny)) s++; if (Ground(k, q.X - e * nx, q.Y - e * ny)) s--; } return s >= 2 ? 1 : s <= -2 ? -1 : 0;
+        }
+        static bool Ground(TileSheet k, double x, double y) { int i = (int)Math.Floor(2 * x + k.W / 2.0), j = (int)Math.Floor(2 * y + k.H / 2.0); return (uint)i < (uint)k.W && (uint)j < (uint)k.H && k.C[j * k.W + i] != 0; }
+        static bool Taken(Scene c, double x, double y) { int i = (int)((x - c.P.X0) * 2) + Margin, j = (int)((y - c.P.Y0) * 2) + Margin; return (uint)i >= (uint)c.W || (uint)j >= (uint)c.H || c.Own[j * c.W + i] != 0; }
+
+        // The map as it stands: whose ground is known, and the lines that no tile accounts for yet.
+        static Scene SceneOf(TrailWide.Plan p, HashSet<int> own)
+        {
+            var c = new Scene { P = p, W = p.W + 2 * Margin, H = p.H + 2 * Margin }; c.Own = new byte[c.W * c.H]; var wall = new byte[c.W * c.H];
+            for (int y = 0; y < p.H; y++) for (int x = 0; x < p.W; x++) { int i = y * p.W + x, j = (y + Margin) * c.W + x + Margin; if (p.Room[i] != 0 && own.Contains(p.Room[i])) c.Own[j] = 1; if (p.Wall[i] != 0) wall[j] = 1; }
+            foreach (var l in p.Laid) Cells(l, c.P.X0 - Margin / 2.0, c.P.Y0 - Margin / 2.0, c.W, c.H, delegate(int j, double v) { c.Own[j] = 1; });
+            c.FromOwn = TrailWide.Away(c.Own, c.W, c.H); 
+            for (int j = 0; j < wall.Length; j++) if (wall[j] != 0 && c.FromOwn[j] > 6) { c.Free.Add(j % c.W); c.Free.Add(j / c.W); }
+            // What a tile must not lack is told by every line the looks held, also the loose ones the map leaves out where no room closed.
+            var all = p.S; int sx = (int)Math.Round((p.X0 - all.X0) * 2) - Margin, sy = (int)Math.Round((p.Y0 - all.Y0) * 2) - Margin; for (int y = Math.Max(0, -sy); y < c.H && y + sy < all.H; y++) for (int x = Math.Max(0, -sx); x < c.W && x + sx < all.W; x++) if (all.V[(y + sy) * all.W + x + sx] >= TrailWide.LineLow) wall[y * c.W + x] = 1;
+            c.Wall = TrailWide.Away(wall, c.W, c.H); c.Doors.AddRange(p.Doors); Ways(c);
+            return c;
+        }
+        // Places where something not known yet begins at a known tile's edge, though no door is known there: two ends of line a
+        // door's width apart. They go with the doors.
+        static void Ways(Scene c)
+        {
+            var at = new List<int>(); for (int i = 0; i < c.Free.Count; i += 2) { int j = (int)c.Free[i + 1] * c.W + (int)c.Free[i]; if (c.FromOwn[j] <= 12) at.Add(j); } var mid = new List<double[]>();
+            foreach (var l in TrailWide.Parts(at, c.W)) { if (l.Count < 8) continue; double x = 0, y = 0; foreach (int j in l) { x += j % c.W; y += j / c.W; } mid.Add(new[] { x / l.Count, y / l.Count }); }
+            for (int i = 0; i < mid.Count; i++) for (int k = i + 1; k < mid.Count && c.Doors.Count < 200; k++)
+            {
+                double dx = mid[k][0] - mid[i][0], dy = mid[k][1] - mid[i][1], l = Math.Sqrt(dx * dx + dy * dy); if (l < 2 * TrailWide.DoorLeast || l > TrailWide.DoorMost + 12) continue;
+                double x = (mid[i][0] + mid[k][0]) / 2, y = (mid[i][1] + mid[k][1]) / 2, nx = -dy / l, ny = dx / l; bool one = Taken(c, c.P.X0 + (x + 14 * nx - Margin) / 2, c.P.Y0 + (y + 14 * ny - Margin) / 2), two = Taken(c, c.P.X0 + (x - 14 * nx - Margin) / 2, c.P.Y0 + (y - 14 * ny - Margin) / 2); if (one == two) continue;
+                double back = one ? 8 : -8; x += back * nx; y += back * ny; double px = c.P.X0 + (x - Margin) / 2, py = c.P.Y0 + (y - Margin) / 2; if (c.Doors.Exists(delegate(TrailWide.Door d) { return Math.Abs(d.X - px) < TileLib.Apart && Math.Abs(d.Y - py) < TileLib.Apart; })) continue;
+                c.Doors.Add(new TrailWide.Door { X = px, Y = py, Turn = Math.Atan2(dy, dx) * 180 / Math.PI, Long = l / 2 });
+            }
+        }
+        // The cells of a w x h map (its corner at map px x0, y0) that a laid tile's ground covers, with its line's strength there.
+        static void Cells(TileLaid l, double x0, double y0, int w, int h, Action<int, double> each)
+        {
+            var k = l.K; double a = l.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), mx = (l.X - x0) * 2, my = (l.Y - y0) * 2, rx = (Math.Abs(c) * k.W + Math.Abs(s) * k.H) / 2 + 1, ry = (Math.Abs(s) * k.W + Math.Abs(c) * k.H) / 2 + 1;
+            for (int y = Math.Max(0, (int)(my - ry)); y <= Math.Min(h - 1, (int)(my + ry)); y++) for (int x = Math.Max(0, (int)(mx - rx)); x <= Math.Min(w - 1, (int)(mx + rx)); x++)
+            {
+                double dx = x - mx, dy = y - my, tx = c * dx + s * dy + k.W / 2.0, ty = -s * dx + c * dy + k.H / 2.0; int ix = (int)Math.Floor(tx), iy = (int)Math.Floor(ty); if (ix < 0 || iy < 0 || ix + 1 >= k.W || iy + 1 >= k.H) continue;
+                int j = iy * k.W + ix; double fx = tx - ix, fy = ty - iy; if (k.C[(fy < 0.5 ? j : j + k.W) + (fx < 0.5 ? 0 : 1)] == 0) continue;
+                each(y * w + x, (k.V[j] * (1 - fx) + k.V[j + 1] * fx) * (1 - fy) + (k.V[j + k.W] * (1 - fx) + k.V[j + k.W + 1] * fx) * fy);
+            }
+        }
+        // The share of a laid tile's ground that is another's (its edge apart: outlines lie close to each other).
+        static double Overlaps(Scene c, TileLaid l) { int n = 0, over = 0; Cells(l, c.P.X0 - Margin / 2.0, c.P.Y0 - Margin / 2.0, c.W, c.H, delegate(int j, double v) { n++; if (c.Own[j] != 0) over++; }); return n == 0 ? 1 : Math.Max(0, over - 0.02 * n) / n; }
+
+        // The tile laid door to door, moved and turned a little until its lines and the map's agree best.
+        static Try Best(Scene c, TileSheet k, TrailWide.Door d, TileDoor q, double turn)
+        {
+            Func<double, double, double, TileLaid> lay = delegate(double u, double mx, double my) { double a = u * Math.PI / 180, cs = Math.Cos(a), sn = Math.Sin(a); return new TileLaid { K = k, Turn = u, X = d.X + mx - cs * q.X + sn * q.Y, Y = d.Y + my - sn * q.X - cs * q.Y }; };
+            Try best = null; for (int u = -4; u <= 4; u += 4) for (int y = -4; y <= 4; y += 4) for (int x = -4; x <= 4; x += 4) { var t = Score(c, lay(turn + u, x, y), 150, 8); if (best == null || t.Score > best.Score) best = t; }
+            if (best.Score < 0.35) return null; best = Score(c, best.L, 500, 4);
+            for (double st = 2, tu = 2; st > 0.2; )
+            {
+                var was = best; for (int m = 0; m < 27; m++) { if (m == 13) continue; var l = was.L; double a = (m / 9 - 1) * tu; var t = Score(c, new TileLaid { K = k, Turn = l.Turn + a, X = l.X + (m % 3 - 1) * st, Y = l.Y + (m / 3 % 3 - 1) * st }, 500, 4); if (t.Score > best.Score) best = t; }
+                if (best == was) { st /= 2; tu /= 2; }
+            }
+            // (doors lie within a door's width of each other, however well the lines fit elsewhere)
+            double b = best.L.Turn * Math.PI / 180, ex = best.L.X + Math.Cos(b) * q.X - Math.Sin(b) * q.Y - d.X, ey = best.L.Y + Math.Sin(b) * q.X + Math.Cos(b) * q.Y - d.Y; return best.Score < 0.5 || ex * ex + ey * ey > 100 ? null : best;
+        }
+        // points: about how many of each are compared; reach: cells apart that still count.
+        static Try Score(Scene c, TileLaid l, int points, double reach)
+        {
+            var k = l.K; double a = l.Turn * Math.PI / 180, cs = Math.Cos(a), sn = Math.Sin(a), ox = (l.X - c.P.X0) * 2 + Margin, oy = (l.Y - c.P.Y0) * 2 + Margin; int n = 0, i; double on = 0, sum = 0, near = 0, r2 = ((double)k.W * k.W + (double)k.H * k.H) / 4;
+            int step = 2 * Math.Max(1, c.Free.Count / 2 / (4 * points));
+            for (i = 0; i + 1 < c.Free.Count; i += step)
+            {
+                double dx = c.Free[i] - ox, dy = c.Free[i + 1] - oy; if (dx * dx + dy * dy > r2) continue; int x = (int)Math.Floor(cs * dx + sn * dy + k.W / 2.0), y = (int)Math.Floor(-sn * dx + cs * dy + k.H / 2.0);
+                if ((uint)x >= (uint)k.W || (uint)y >= (uint)k.H || k.C[y * k.W + x] == 0) continue; n++; int e = k.Near[y * k.W + x]; if (e < reach) { on++; sum += 1 - e / reach; }
+            }
+            double fit = n < 20 ? 0 : on / n; int had = 0, miss = 0, all = 0; var v = c.P.S; int sx = (int)Math.Round((c.P.X0 - v.X0) * 2) - Margin, sy = (int)Math.Round((c.P.Y0 - v.Y0) * 2) - Margin; step = 2 * Math.Max(1, k.Pts.Length / 2 / points);
+            for (i = 0; i + 1 < k.Pts.Length; i += step)
+            {
+                all++; int x = (int)Math.Floor(cs * k.Pts[i] - sn * k.Pts[i + 1] + ox), y = (int)Math.Floor(sn * k.Pts[i] + cs * k.Pts[i + 1] + oy); if ((uint)x >= (uint)c.W || (uint)y >= (uint)c.H) continue;
+                int j = y * c.W + x; if (c.Wall[j] < reach && c.FromOwn[j] > 6) { had++; near += 1 - c.Wall[j] / reach; continue; } if (c.FromOwn[j] <= 6) continue;
+                int q = x + sx, w = y + sy; if ((uint)q >= (uint)v.W || (uint)w >= (uint)v.H || v.Seen[w * v.W + q] < 4) continue; miss++;
+            }
+            var o = new Try { L = l, Fit = fit, Miss = had + miss == 0 ? 1 : miss / (double)(had + miss), Shown = all == 0 ? 0 : had / (double)all }; o.Score = n < 20 || had == 0 ? 0 : sum / n * near / (had + miss); return o;
+        }
+
+        // Whether a whole stretch of line speaks against it: of the tile's, in view and not there, or of the map's, on its ground and
+        // not the tile's. Small shares hide it: a room built like another up to one niche.
+        public static int Stretch = 14;              // cells
+        static bool Lacks(Scene c, TileLaid l)
+        {
+            var k = l.K; double a = l.Turn * Math.PI / 180, cs = Math.Cos(a), sn = Math.Sin(a), ox = (l.X - c.P.X0) * 2 + Margin, oy = (l.Y - c.P.Y0) * 2 + Margin; var v = c.P.S; int sx = (int)Math.Round((c.P.X0 - v.X0) * 2) - Margin, sy = (int)Math.Round((c.P.Y0 - v.Y0) * 2) - Margin; var odd = new List<int>();
+            Func<int, int, bool> seen = delegate(int x, int y) { x += sx; y += sy; return (uint)x < (uint)v.W && (uint)y < (uint)v.H && v.Seen[y * v.W + x] >= 4; };
+            for (int i = 0; i + 1 < k.Pts.Length; i += 2)
+            {
+                int x = (int)Math.Floor(cs * k.Pts[i] - sn * k.Pts[i + 1] + ox), y = (int)Math.Floor(sn * k.Pts[i] + cs * k.Pts[i + 1] + oy); if ((uint)x >= (uint)c.W || (uint)y >= (uint)c.H) continue;
+                if (c.Wall[y * c.W + x] > 4 && c.FromOwn[y * c.W + x] > 8 && seen(x - 6, y) && seen(x + 6, y) && seen(x, y - 6) && seen(x, y + 6)) odd.Add(y * c.W + x);
+            }
+            if (Long(odd, c.W)) return true; odd.Clear();
+            for (int i = 0; i + 1 < c.Free.Count; i += 2)
+            {
+                double dx = c.Free[i] - ox, dy = c.Free[i + 1] - oy; int x = (int)Math.Floor(cs * dx + sn * dy + k.W / 2.0), y = (int)Math.Floor(-sn * dx + cs * dy + k.H / 2.0); if ((uint)x >= (uint)k.W || (uint)y >= (uint)k.H || k.C[y * k.W + x] == 0) continue;
+                if (k.Near[y * k.W + x] > 4) odd.Add((int)c.Free[i + 1] * c.W + (int)c.Free[i]);
+            }
+            return Long(odd, c.W);
+        }
+        static bool Long(List<int> cells, int w) { foreach (var p in TrailWide.Parts(cells, w)) if (TrailWide.LongOf(p, w) >= Stretch) return true; return false; }
+
+        // The map with its finished tiles: their lines and ground in place of the mission's own there. Everything else stays.
+        public static void Put(TrailWide.Plan p)
+        {
+            if (p.Laid.Count == 0) return; double l = p.X0, t = p.Y0, r = p.X0 + p.W / 2.0, b = p.Y0 + p.H / 2.0; const double Edge = 10;
+            foreach (var q in p.Laid) { double a = q.Turn * Math.PI / 180, rx = (Math.Abs(Math.Cos(a)) * q.K.W + Math.Abs(Math.Sin(a)) * q.K.H) / 4, ry = (Math.Abs(Math.Sin(a)) * q.K.W + Math.Abs(Math.Cos(a)) * q.K.H) / 4; if (!q.Part) continue; l = Math.Min(l, q.X - rx - Edge); r = Math.Max(r, q.X + rx + Edge); t = Math.Min(t, q.Y - ry - Edge); b = Math.Max(b, q.Y + ry + Edge); }
+            int left = (int)Math.Ceiling((p.X0 - l) * 2), top = (int)Math.Ceiling((p.Y0 - t) * 2), w = left + Math.Max(p.W, (int)Math.Ceiling((r - p.X0) * 2)), h = top + Math.Max(p.H, (int)Math.Ceiling((b - p.Y0) * 2)); double x0 = p.X0 - left / 2.0, y0 = p.Y0 - top / 2.0;
+            var wall = new byte[w * h]; var room = new int[w * h]; int last = 0; for (int y = 0; y < p.H; y++) for (int x = 0; x < p.W; x++) { int i = y * p.W + x, j = (y + top) * w + x + left; wall[j] = p.Wall[i]; room[j] = p.Room[i]; last = Math.Max(last, p.Room[i]); }
+            // Its own room's ground goes with the lines: what the mission drew blurred beside the tile's edge would stay as specks.
+            var mine = new byte[w * h]; foreach (var q in p.Laid) Cells(q, x0, y0, w, h, delegate(int j, double v) { mine[j] = 1; }); var off = TrailWide.Away(mine, w, h); var gone = new HashSet<int>(); foreach (var q in p.Laid) if (q.Room > 0) gone.Add(q.Room);
+            for (int j = 0; j < off.Length; j++) { if (off[j] <= 2) wall[j] = 0; if (off[j] == 0 || (off[j] <= 8 && gone.Contains(room[j]))) room[j] = 0; }
+            var line = new TrailWide.Sharp { W = w, H = h, V = new byte[w * h] };
+            foreach (var q in p.Laid) { int id = q.Room; if (id == 0) { id = q.Room = ++last; p.Rooms++; } Cells(q, x0, y0, w, h, delegate(int j, double v) { if (v > line.V[j]) line.V[j] = (byte)v; if (room[j] == 0) room[j] = id; }); }
+            // (the same rule as for the mission's own lines, so loose specks are left out)
+            int bx, by, bw, bh; var walls = TrailWide.WallsOf(line, out bx, out by, out bw, out bh); for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) if (walls[y * bw + x] != 0) wall[(y + by) * w + x + bx] = 1;
+            p.Wall = wall; p.Room = room; p.W = w; p.H = h; p.X0 = x0; p.Y0 = y0; foreach (var q in p.Laid) q.Free();   // (the library's drawings go with it)
+        }
+    }
+
     public class TileLib
     {
         public List<TileSheet> Tiles = new List<TileSheet>(); public List<TileList> Lists = new List<TileList>();
         public int Known, New, Blurred, Swapped, Later;    // Later: doors found on tiles that were fully scanned already
+        // The person's corrections: found by whoever opens the library, from its path (null while PantheonTileFix.cs is not loaded).
+        public static Func<string, ITileFixes> FixesOf; public ITileFixes Fixes; public long At;   // At: the start of the map being learned, ms
+        public void Restore() { if (Fixes != null) foreach (var c in Fixes.Checked()) if (!Tiles.Exists(delegate(TileSheet t) { return t.Ref == c.Ref; })) Tiles.Add(c.Copy()); }
+        // The lines of a reviewed tile as the person saw them, not as missions sharpened them since: the shared sets measure others against these.
+        int[][] AsChecked(TileSheet t) { foreach (var c in Fixes.Checked()) if (c.Ref == t.Ref) { if (c.Lines == null) c.Lines = TileShape.Of(c); return c.Lines; } return null; }
+        bool Kept(TileSheet t) { return Fixes != null && Fixes.Reviewed(t.Ref); }
         public string Place = "";         // the place of the mission being learned (its planet), "": not known
+        public string DrawError = "";     // why the finished tiles could not be laid on the map
         public double Fixed; public static int FullFrom = 85;
         public double MsPerTile;        // the last mission's
         public static double Same = 0.85; public static int Keep = 1200, MaxLooks = 240, Enough = 6;
@@ -272,31 +600,44 @@ namespace Pantheon
         class Seen { public int Room; public TileSheet T, K; public double X, Y; public bool Open, Doors; }
         public void Learn(TrailWide.Plan p, string set, HashSet<TileSheet> seen) { Learn(p, set, seen, false); }
         // joined: only tiles with a door (a map made the old way also has closed shapes that are no tile).
+        public static Action<string, TileTaught, TileTaught> Teach;   // (the library's path, what this mission taught, what it taught before)
+        // The rooms of the map learned last, each with the tile it is; and what became of tiles, in order (their marks go along: PantheonTileTags.cs).
+        public List<TileLaid> On = new List<TileLaid>(); public List<TileMove> Moves = new List<TileMove>();
+        // The drawing of k is now the one that lies on the old by f.
+        void Redrawn(TileSheet k, TileFit f) { Moves.Add(new TileMove { From = k.Ref, To = k.Ref, Turn = f.Turn, X = f.X, Y = f.Y }.Back()); }
         public void Learn(TrailWide.Plan p, string set, HashSet<TileSheet> seen, bool joined)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew(); var all = new List<Seen>(); var unsure = new List<int>(); var whole = TrailWide.WholeRooms(p, unsure);
+            var sw = System.Diagnostics.Stopwatch.StartNew(); var skip = Fixes == null ? null : Fixes.Apply(p, set); var all = new List<Seen>(); var unsure = new List<int>(); var whole = TrailWide.WholeRooms(p, unsure);
+            if (skip != null) { whole.RemoveAll(skip.Contains); unsure.RemoveAll(skip.Contains); }
+            // (2026-12-27) A closed shape with no door that the player was never in is no room: a table or a pillar in a room that was
+            // seen only in part.
+            if (p.Way.Count > 0) { Predicate<int> thing = delegate(int q) { return !p.Doors.Exists(delegate(TrailWide.Door d) { return d.A == q || d.B == q; }) && !Entered(p, q); }; whole.RemoveAll(thing); unsure.RemoveAll(thing); }
             foreach (int r in whole) Look(p, r, set, false, all); foreach (int r in unsure) Look(p, r, set, true, all); if (joined) all.RemoveAll(delegate(Seen e) { return e.T.Doors.Count == 0; });
             // Tiles alike but for a door found on one of them only: the surest first, so the others meet its drawing.
+            var fresh1 = new List<TileSheet>();
             foreach (var e in all)
             {
                 if (e.Open)
                 {
                     // Its lines alone say which tile it is: only a fully scanned one can tell that the way there is a door.
                     TileFit f; var k = Find(e.T, true, out f); if (k == null || !Turned(k, e.T, f, out f)) continue;
-                    foreach (var d in p.Maybe) if (!d.End && (d.A == e.Room || d.B == e.Room) && d.Long <= TrailWide.EndMost && d.Open <= 3) { d.End = true; if (!p.Doors.Contains(d)) p.Doors.Add(d); e.T.Doors.Add(Of(d, e)); }
+                    foreach (var d in p.Maybe) if (!d.End && (d.A == e.Room || d.B == e.Room) && d.Long <= TrailWide.EndUsual && d.Open <= 3) { d.End = true; if (!p.Doors.Contains(d)) p.Doors.Add(d); e.T.Doors.Add(Of(d, e)); }
                     bool fresh = seen.Add(k); if (fresh) { k.Missions++; k.Seen(Place); } e.K = k;   // (2026-12-26: a visit too, though its edge was not whole; one room of 8 missions counted once)
                     e.Doors = true; Known++; AddDoors(k, e.T, f, fresh); continue;
                 }
                 TileFit g; e.K = Find(e.T, false, out g);
-                if (e.K == null) { e.T.Missions = 1; Grade(e.T); e.T.Ref = NewRef(); Tiles.Add(e.T); seen.Add(e.T); e.T.Seen(Place); e.K = e.T; e.Doors = true; New++; continue; }
+                if (e.K == null && Otherwise(e.T, seen, out e.K)) continue;
+                if (e.K == null) { fresh1.Add(e.T); e.T.Missions = 1; Grade(e.T); e.T.Ref = NewRef(); Tiles.Add(e.T); seen.Add(e.T); e.T.Seen(Place); e.K = e.T; e.Doors = true; New++; continue; }
                 Known++; e.Doors = Turned(e.K, e.T, g, out g); bool first = seen.Add(e.K); if (first) { e.K.Missions++; e.K.Seen(Place); } if (e.K.Set == "") e.K.Set = e.T.Set;
                 if (e.Doors) AddDoors(e.K, e.T, g, first); Merge(e.K, e.T, g); Grade(e.K);
             }
+            Settle(fresh1, seen);
             // Fixed: turning the map this far (degrees) stands its biggest tile as the library keeps it, the same in every mission.
-            Fixed = 0; double big = 0; var more = new List<TrailWide.Door>();
+            Fixed = 0; On = new List<TileLaid>(); double big = 0; var more = new List<TrailWide.Door>();
             foreach (var e in all)
             {
-                if (e.K == null || !e.Doors) continue; TileFit f = TileMatch.Fit(e.T, e.K, null); if (f.Score < Same || !Turned(e.K, e.T, f, out f)) continue; e.K.Ready(); if (e.K.Area > big && f.Also.Count == 0) { big = e.K.Area; Fixed = f.Turn; } double a = -f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+                if (e.K == null) continue; TileFit f = TileMatch.Fit(e.T, e.K, null); if (f.Score < Same) continue; bool told = Turned(e.K, e.T, f, out f);
+                var lies = TileDraw.Lay(e.K, f, e.X, e.Y, e.Room); lies.Told = told; lies.Step = Moves.Count; On.Add(lies); if (Finished(e.K)) p.Laid.Add(lies); if (!e.Doors || !told) continue; e.K.Ready(); if (e.K.Area > big && f.Also.Count == 0) { big = e.K.Area; Fixed = f.Turn; } double a = -f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
                 foreach (var d in e.K.Doors)
                 {
                     double x = d.X - f.X, y = d.Y - f.Y, wx = e.X + c * x - s * y, wy = e.Y + s * x + c * y; bool have = false;
@@ -304,8 +645,99 @@ namespace Pantheon
                     if (!have) more.Add(new TrailWide.Door { X = wx, Y = wy, Turn = d.Turn - f.Turn, Long = d.Long, A = e.Room, End = true });
                 }
             }
-            p.Doors.AddRange(more); Fold(seen); MsPerTile = all.Count == 0 ? 0 : sw.ElapsedMilliseconds / (double)all.Count; Trim();
+            p.Doors.AddRange(more); Fold(seen); if (Fixes != null) { var on = new Dictionary<int, string>(); foreach (var e in all) if (e.K != null) on[e.Room] = e.K.Ref; Fixes.Learned(p, on, Place, set, At); } MsPerTile = all.Count == 0 ? 0 : sw.ElapsedMilliseconds / (double)all.Count; Trim();
+            // (last: what the mission showed is learned and kept as it was; only the kept picture gets the finished tiles)
+            var pool = Tiles.FindAll(delegate(TileSheet k) { return Finished(k) && k.Doors.Count > 0 && (k.Set == (set ?? "") || k.Set == "" || (Place != "" && k.Places.ContainsKey(Place))); }); var own = new HashSet<int>(); foreach (var e in all) own.Add(e.Room);
+            DrawError = ""; try { TileDraw.Complete(p, pool, own); } catch (Exception x) { DrawError = x.Message; } foreach (var q in p.Laid) if (q.Part) q.Step = Moves.Count;   // (what was learned stays)
         }
+        // ---- a room cut differently from last time ------------------------------------------------------------------
+        // (2026-12-27, the owner: "It needs to get better at reading tiles and matching previous reads to new reads") A tile that
+        // matches none as a whole may still be a known room: a little more or less of it, or two known rooms the reader took for one.
+        public int Differently, Double, Several, Doubted; public static int PairsMost = 40;   // so matched; rooms taken apart so; tiles that look like several known ones; not learned
+        static bool Room(TileSheet t) { return Math.Sqrt((double)t.W * t.W + (double)t.H * t.H) >= 100; }   // (smaller ones are too plain, cells)
+        bool Alike(TileSheet a, TileSheet b) { return a != b && !Differ(a, b) && Room(a) && Room(b); }
+        static TileMatch.Shared Share(TileSheet a, TileSheet b, out bool turned) { a.Ready(); b.Ready(); turned = a.Area > b.Area; return turned ? TileMatch.Share(b, a) : TileMatch.Share(a, b); }
+        // How t lies on k, out of how k lies on t.
+        static TileFit Back(TileFit f) { double a = -f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a); return new TileFit { Score = f.Score, Turn = -f.Turn, X = -(c * f.X - s * f.Y), Y = -(s * f.X + c * f.Y) }; }
+        // True: t is dealt with. k: the tile it is, null when it is several or was not learned.
+        bool Otherwise(TileSheet t, HashSet<TileSheet> seen, out TileSheet k)
+        {
+            k = null; if (!Room(t)) return false; t.Ready(); TileFit fit = null; double least = 0, inT = 0; bool part = false, over = false;
+            foreach (var q in Tiles)
+            {
+                if (!Alike(q, t)) continue; q.Ready(); if (!Kept(q) && (q.Area < 0.7 * t.Area || q.Area > 1.4 * t.Area)) continue; bool turned; var m = Share(t, q, out turned); double of = turned ? m.InB : m.InA, on = turned ? m.InA : m.InB; if (m.Fit.Score < TileMatch.Alike) continue;   // of: t's share, on: q's
+                if (m.Near) { if (k == null || m.Fit.Score > fit.Score) { k = q; fit = turned ? Back(m.Fit) : m.Fit; least = on; inT = of; } }
+                else if (Kept(q)) { if (of >= TileMatch.Inside) part = true; else if (on >= TileMatch.Inside) over = true; }
+            }
+            if (k != null)
+            {
+                Known++; Differently++; bool first = seen.Add(k); if (first) { k.Missions++; k.Seen(Place); } var on = t.Copy(); double a = fit.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+                // (one seen once only, and now more of it: the fuller drawing stays)
+                if (first && k.Missions == 2 && !Kept(k) && least > 0.97 && inT < 0.97 && inT >= TileMatch.Most && t.Quality() >= k.Quality() - 2)
+                {
+                    foreach (var d in k.Doors) { double dx = d.X - fit.X, dy = d.Y - fit.Y; d.X = c * dx + s * dy; d.Y = -s * dx + c * dy; d.Turn -= fit.Turn; }
+                    k.Lines = null; k.W = t.W; k.H = t.H; k.V = t.V; k.C = t.C; k.Looks = Math.Max(k.Looks, t.Looks); k.Q = 0; k.Full = false; k.Pts = null; k.Near = null; Swapped++; Redrawn(k, fit); Grade(k); AddDoors(k, t, new TileFit { Score = 1 }, false); return true;
+                }
+                var own = k; on.Doors.RemoveAll(delegate(TileDoor d) { return !AtEdge(own, c * d.X - s * d.Y + fit.X, s * d.X + c * d.Y + fit.Y); }); AddDoors(k, on, fit, first); return true;
+            }
+            var ps = Pieces(t, null, delegate(TileSheet q) { return q.Missions >= 2 || Kept(q); }); if (ps != null) { Double++; foreach (var q in ps) { Known++; if (seen.Add(q)) { q.Missions++; q.Seen(Place); } } return true; }
+            // Part of a room a person checked, or such a room and more: the person's borders are right, so this cut is not.
+            if (part || over) { Doubted++; return true; }
+            return false;
+        }
+        // For tools/Measure-PantheonTiles.ps1: pairs that are one room, and pairs where one is a part of the other.
+        public int[] Twice() { var o = new int[2]; for (int i = 0; i < Tiles.Count; i++) for (int j = 0; j < i; j++) { if (!Alike(Tiles[i], Tiles[j])) continue; bool turned; var m = Share(Tiles[i], Tiles[j], out turned); if (m.Same) o[0]++; else if (m.Fit.Score >= TileMatch.Alike && m.InA >= TileMatch.Inside) o[1]++; } return o; }
+        static bool AtEdge(TileSheet k, double x, double y) { for (int j = -4; j <= 4; j += 2) for (int i = -4; i <= 4; i += 2) { int u = (int)(2 * (x + i) + k.W / 2.0), v = (int)(2 * (y + j) + k.H / 2.0); if ((uint)u < (uint)k.W && (uint)v < (uint)k.H && k.C[v * k.W + u] != 0) return true; } return false; }
+        // The known rooms that t is made of, two or more that fill it; null: it is not. from: only of these; the first of them must be in it.
+        List<TileSheet> Pieces(TileSheet t, TileSheet must, Predicate<TileSheet> may)
+        {
+            t.Ready(); var left = t.Copy(); double all = t.Area, had = 0; var o = new List<TileSheet>();
+            for (int n = 0; n < 4 && had < Filled * all; n++)
+            {
+                TileSheet best = null; TileFit by = null; left.Pts = null; left.Near = null; left.Ready(); if (left.Pts.Length < 160) break;
+                foreach (var q in n == 0 && must != null ? new List<TileSheet> { must } : Tiles)
+                {
+                    if (!Alike(q, t) || (may != null && !may(q))) continue; q.Ready(); if (q.Area > 1.05 * left.Area) continue; bool turned; var m = Share(q, left, out turned); double of = turned ? m.InB : m.InA; if (m.Fit.Score < TileMatch.Alike || of < TileMatch.Most) continue;
+                    if (best == null || q.Area > best.Area) { best = q; by = turned ? Back(m.Fit) : m.Fit; }
+                }
+                if (best == null) break; o.Add(best); double a = by.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a); var off = Off(best);
+                for (int i = 0; i < left.C.Length; i++)
+                {
+                    if (left.C[i] == 0) continue; double dx = i % left.W - left.W / 2.0 - 2 * by.X, dy = i / left.W - left.H / 2.0 - 2 * by.Y; int u = (int)Math.Floor(c * dx + s * dy + best.W / 2.0), v = (int)Math.Floor(-s * dx + c * dy + best.H / 2.0);
+                    if ((uint)u >= (uint)best.W || (uint)v >= (uint)best.H || off[v * best.W + u] > Loose) continue; had++; left.C[i] = 0; left.V[i] = 0;
+                }
+            }
+            return o.Count >= 2 && had >= Filled * all ? o : null;
+        }
+        const double Filled = 0.85;
+        // The library itself: two drawings of one room become one; a tile that looks like several others is noted for the page to ask
+        // about, and stays. First what this mission brought, then a few pairs of its other tiles, others each time.
+        void Settle(List<TileSheet> fresh, HashSet<TileSheet> seen)
+        {
+            int left = PairsMost; var rnd = new Random((int)(At & 0x7fffffff)); var ask = new List<TileSheet>(fresh); var rest = new List<TileSheet>(seen); while (rest.Count > 0) { int i = rnd.Next(rest.Count); if (!ask.Contains(rest[i])) ask.Add(rest[i]); rest.RemoveAt(i); }
+            foreach (var t in ask)
+            {
+                if (!Tiles.Contains(t) || !Room(t)) continue; var others = Tiles.FindAll(delegate(TileSheet q) { return Alike(q, t); }); int from = others.Count == 0 ? 0 : rnd.Next(others.Count);
+                for (int n = 0; n < others.Count && left > 0; n++)
+                {
+                    var b = others[(from + n) % others.Count]; if (!Tiles.Contains(b) || (Kept(b) && Kept(t))) continue; left--; bool turned; var m = Share(t, b, out turned); if (m.Fit.Score < TileMatch.Alike) continue;
+                    if (m.Same)
+                    {
+                        TileSheet k = Kept(b) || (!Kept(t) && (b.Missions > t.Missions || (b.Missions == t.Missions && b.Area >= t.Area))) ? b : t, g = k == b ? t : b; bool toK = (g == t) != turned; var f = toK ? m.Fit : Back(m.Fit); double a = f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+                        g.Doors.RemoveAll(delegate(TileDoor d) { return !AtEdge(k, c * d.X - s * d.Y + f.X, s * d.X + c * d.Y + f.Y); }); Join(k, g, f); if (seen.Remove(g)) seen.Add(k); if (g == t) break; continue;
+                    }
+                    TileSheet small = turned ? b : t, big = turned ? t : b; if (Kept(big) || m.InA < TileMatch.Inside) continue; var ps = Pieces(big, small, null); if (ps == null) continue;
+                    Several++; if (Fixes != null) Fixes.Differs(big, null);
+                }
+            }
+        }
+        static bool Entered(TrailWide.Plan p, int room)
+        {
+            foreach (var w in p.Way) for (int i = 0; i + 1 < w.Length; i += 2) { int x = (int)((w[i] - p.X0) * 2), y = (int)((w[i + 1] - p.Y0) * 2); if ((uint)x < (uint)p.W && (uint)y < (uint)p.H && p.Room[y * p.W + x] == room) return true; }
+            return false;
+        }
+        // A finished tile: fully scanned, or reviewed by the person.
+        bool Finished(TileSheet k) { return k.Full || Kept(k); }
         // Only the places of the tiles a map shows, for one that was learned from before places were kept.
         public void LearnPlaces(TrailWide.Plan p, string set)
         {
@@ -327,29 +759,29 @@ namespace Pantheon
             {
                 TileSheet k = Tiles[i], t = Tiles[j]; if (!Differ(k, t) || !Big(k) || !Big(t) || (Tiles.Count > 200 && !seen.Contains(k) && !seen.Contains(t))) continue;
                 bool same = false; foreach (var p in t.Places.Keys) if (k.Places.ContainsKey(p)) same = true; if (!same) continue;
-                if (t.Q > k.Q) { var x = k; k = t; t = x; } var f = TileMatch.Fit(t, k, null); if (f.Score < Twin) continue;
+                if (Kept(k) && Kept(t)) continue; if (Kept(t) || (t.Q > k.Q && !Kept(k))) { var x = k; k = t; t = x; } var f = TileMatch.Fit(t, k, null); if (f.Score < Twin) continue;
                 Join(k, t, f); if (seen.Remove(t)) seen.Add(k); i = -1; break;
             }
         }
         // t is k: k gets its doors, missions and places, and t goes.
         void Join(TileSheet k, TileSheet t, TileFit f)
         {
-            if (Turned(k, t, f, out f)) AddDoors(k, t, f, false); k.Missions += t.Missions; k.Looks = Math.Min(MaxLooks, k.Looks + t.Looks); if (k.Home == "") k.Home = t.Home;
+            bool told = Turned(k, t, f, out f); if (told) AddDoors(k, t, f, false); Moves.Add(new TileMove { From = t.Ref, To = k.Ref, Turn = f.Turn, X = f.X, Y = f.Y, Told = told }); k.Missions += t.Missions; k.Looks = Math.Min(MaxLooks, k.Looks + t.Looks); if (k.Home == "") k.Home = t.Home;
             foreach (var p in t.Places) { int n; k.Places.TryGetValue(p.Key, out n); k.Places[p.Key] = n + p.Value; }
             foreach (var l in Lists) for (int q = 0; q < l.Refs.Length; q++) if (l.Refs[q] == t.Ref) l.Refs[q] = k.Ref;
             Tiles.Remove(t); Folded++;
         }
-        const double Apart = 10;              // map px: doors closer than this are one
+        internal const double Apart = 10;              // map px: doors closer than this are one
         static TileDoor Of(TrailWide.Door d, Seen e) { return new TileDoor { X = d.X - e.X, Y = d.Y - e.Y, Turn = d.Turn, Long = d.Long, N = 1 }; }
         static void Look(TrailWide.Plan p, int room, string set, bool open, List<Seen> all)
         {
             var e = new Seen { Room = room, Open = open }; e.T = Sample(p, room, out e.X, out e.Y); if (e.T == null) return; e.T.Set = set ?? "";
             foreach (var d in p.Doors) if (d.A == room || d.B == room) e.T.Doors.Add(Of(d, e)); all.Add(e);
         }
-        static void Grade(TileSheet t) { t.Q = Math.Max(t.Q, t.Quality()); if (t.Q >= FullFrom) t.Full = true; }
+        internal static void Grade(TileSheet t) { t.Q = Math.Max(t.Q, t.Quality()); if (t.Q >= FullFrom) t.Full = true; }
         // A tile alike from two sides (a plain passage) fits more than one way round: the way its doors agree with the known
         // ones is taken. False: they do not tell, so no door may be carried over.
-        static bool Turned(TileSheet k, TileSheet t, TileFit f, out TileFit best)
+        internal static bool Turned(TileSheet k, TileSheet t, TileFit f, out TileFit best)
         {
             best = f; if (f.Also.Count == 0) return true; var all = new List<TileFit> { f }; all.AddRange(f.Also); int most = -1;
             foreach (var g in all)
@@ -361,16 +793,19 @@ namespace Pantheon
             return most >= 1 && most >= Math.Min(t.Doors.Count, k.Doors.Count);
         }
         // t's doors onto k. first: k's first time in this mission (a door counts once a mission).
-        void AddDoors(TileSheet k, TileSheet t, TileFit f, bool first)
+        internal void AddDoors(TileSheet k, TileSheet t, TileFit f, bool first)
         {
             double a = f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
             foreach (var d in t.Doors)
             {
                 double x = c * d.X - s * d.Y + f.X, y = s * d.X + c * d.Y + f.Y; TileDoor o = null; foreach (var q in k.Doors) if (Math.Abs(q.X - x) < Apart && Math.Abs(q.Y - y) < Apart) o = q;
+                if (o == null && Fixes != null && Fixes.Barred(k.Ref, x, y)) continue;
+                if (o == null && Kept(k)) { Fixes.Differs(k, new TileDoor { X = x, Y = y, Turn = d.Turn + f.Turn, Long = d.Long, N = 1 }); continue; }
+                if (o != null && Kept(k)) { if (first) o.N++; continue; }
                 if (o == null) { k.Doors.Add(new TileDoor { X = x, Y = y, Turn = d.Turn + f.Turn, Long = d.Long, N = 1 }); if (k.Full) Later++; } else { double g = 1.0 / (o.N + 1); o.X += (x - o.X) * g; o.Y += (y - o.Y) * g; o.Long += (d.Long - o.Long) * g; if (first) o.N++; }
             }
         }
-        static TileSheet Sample(TrailWide.Plan p, int room, out double mx, out double my)
+        internal static TileSheet Sample(TrailWide.Plan p, int room, out double mx, out double my)
         {
             int w = p.W, h = p.H, x0 = w, y0 = h, x1 = -1, y1 = -1; mx = my = 0; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (p.Room[y * w + x] == room) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
             if (x1 < 0) return null; const int E = 4; x0 = Math.Max(0, x0 - E); y0 = Math.Max(0, y0 - E); x1 = Math.Min(w - 1, x1 + E); y1 = Math.Min(h - 1, y1 + E);
@@ -392,7 +827,7 @@ namespace Pantheon
             while (s.Count > 0) { int i = s.Pop(), x = i % w, y = i / w; for (int d = 0; d < 4; d++) { int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0); if ((uint)nx >= (uint)w || (uint)ny >= (uint)h) continue; int j = ny * w + nx; if (lab[j] == 0 && !seen[j]) { seen[j] = true; s.Push(j); } } }
             for (int i = 0; i < w * h; i++) if (!seen[i]) lab[i] = 1;
         }
-        TileSheet Find(TileSheet t, bool full, out TileFit fit)
+        internal TileSheet Find(TileSheet t, bool full, out TileFit fit)
         {
             TileSheet best = null; fit = null; foreach (var k in Tiles) { bool other = Differ(k, t); if ((full && !k.Full) || (other && (Place == "" || !k.Places.ContainsKey(Place) || !Big(k)))) continue; var f = TileMatch.Fit(t, k, null); if (f.Score >= (other ? Twin : Same) && (fit == null || f.Score > fit.Score)) { fit = f; best = k; } }
             return best;
@@ -402,7 +837,7 @@ namespace Pantheon
         void Merge(TileSheet k, TileSheet t, TileFit f)
         {
             double a, c, s;
-            if (k.Skipped >= Enough) return; Tune(k, t, f); a = f.Turn * Math.PI / 180; c = Math.Cos(a); s = Math.Sin(a); var was = k.V; var wc = k.C; int q0 = k.Quality(), l0 = k.Looks; var v = (byte[])k.V.Clone(); var n = (byte[])k.C.Clone();
+            if (k.Skipped >= Enough) return; Tune(k, t, f); if (Kept(k) && OtherEdge(k, t, f)) { Fixes.Differs(k, null); return; } a = f.Turn * Math.PI / 180; c = Math.Cos(a); s = Math.Sin(a); var was = k.V; var wc = k.C; int q0 = k.Quality(), l0 = k.Looks; var v = (byte[])k.V.Clone(); var n = (byte[])k.C.Clone();
             // A cell of k is cell R(-turn)(cell - move) of t.
             for (int y = 0; y < k.H; y++) for (int x = 0; x < k.W; x++)
             {
@@ -413,15 +848,39 @@ namespace Pantheon
             }
             k.V = v; k.C = n; k.Looks = Math.Min(MaxLooks, k.Looks + t.Looks); int q1 = k.Quality();
             if (Log != null) Log(k.W + "x" + k.H + " fit " + f.Score.ToString("0.00") + " turn " + f.Turn.ToString("0.0") + " q " + q0 + " to " + q1 + " sample q " + t.Quality());
-            int q2 = t.Quality(); if (q2 > Math.Max(q0, q1) + 5)
+            if (Kept(k) && t.Quality() > Math.Max(q0, q1) + 5)
+            {
+                // (the owner, 2026-12-27: "After human review, a tile can continue to be improved by pantheon in resolution and
+                // definition") The clearer lines, inside the edge a person confirmed: its ground and doors stay as they are.
+                var one = k.Copy(); for (int y = 0; y < k.H; y++) for (int x = 0; x < k.W; x++)
+                {
+                    int i = y * k.W + x; double dx = x - k.W / 2.0 - 2 * f.X, dy = y - k.H / 2.0 - 2 * f.Y, tx = c * dx + s * dy + t.W / 2.0, ty = -s * dx + c * dy + t.H / 2.0; int ix = (int)Math.Floor(tx), iy = (int)Math.Floor(ty); if (wc[i] == 0) continue; one.V[i] = was[i]; one.C[i] = wc[i]; if (ix < 0 || iy < 0 || ix + 1 >= t.W || iy + 1 >= t.H) continue;
+                    int j = iy * t.W + ix, m = Math.Min(Math.Min(t.C[j], t.C[j + 1]), Math.Min(t.C[j + t.W], t.C[j + t.W + 1])); if (m == 0) continue;
+                    double fx = tx - ix, fy = ty - iy; one.V[i] = (byte)Math.Round((t.V[j] * (1 - fx) + t.V[j + 1] * fx) * (1 - fy) + (t.V[j + t.W] * (1 - fx) + t.V[j + t.W + 1] * fx) * fy); one.C[i] = (byte)m;
+                }
+                one.Looks = Math.Max(l0, t.Looks); int q3 = one.Quality(); if (q3 > Math.Max(q0, q1)) { k.V = one.V; k.C = one.C; k.Looks = one.Looks; q1 = q3; }
+            }
+            int q2 = t.Quality(); if (q2 > Math.Max(q0, q1) + 5 && !Kept(k))
             {
                 // The sample alone is clearer than the two together: it becomes the drawing, the doors moved onto it.
                 foreach (var d in k.Doors) { double dx = d.X - f.X, dy = d.Y - f.Y; d.X = c * dx + s * dy; d.Y = -s * dx + c * dy; d.Turn -= f.Turn; }
-                k.Lines = null; k.W = t.W; k.H = t.H; k.V = t.V; k.C = t.C; k.Looks = Math.Max(k.Looks, t.Looks); k.Q = q2; k.Skipped = 0; k.Pts = null; k.Near = null; Swapped++; return;
+                k.Lines = null; k.W = t.W; k.H = t.H; k.V = t.V; k.C = t.C; k.Looks = Math.Max(k.Looks, t.Looks); k.Q = q2; k.Skipped = 0; k.Pts = null; k.Near = null; Swapped++; Redrawn(k, f); return;
             }
             if (q1 < q0) { k.V = was; k.C = wc; k.Looks = l0; Blurred++; if (q0 >= 85) k.Skipped++; q1 = q0; } else if (q1 == q0 && q0 >= 95) k.Skipped++; else k.Skipped = 0;
             k.Q = Math.Max(k.Q, q1); k.Pts = null; k.Near = null; if (k.V != was) k.Lines = null;
         }
+        // Whether t, laid on k, has ground more than drawing accuracy (Loose cells) outside k's, or lacks as much of k's.
+        const int Loose = 6, LooseMost = 80;
+        internal static bool OtherEdge(TileSheet k, TileSheet t, TileFit f)
+        {
+            double a = f.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a); var kg = Off(k); var tg = Off(t); int n = 0;
+            for (int i = 0; i < t.C.Length && n <= LooseMost; i++) { if (t.C[i] == 0) continue; double x = i % t.W - t.W / 2.0, y = i / t.W - t.H / 2.0; int nx = (int)Math.Round(c * x - s * y + 2 * f.X + k.W / 2.0), ny = (int)Math.Round(s * x + c * y + 2 * f.Y + k.H / 2.0); if ((uint)nx >= (uint)k.W || (uint)ny >= (uint)k.H ? Beyond(nx, ny, k) : kg[ny * k.W + nx] > Loose) n++; }
+            if (n > LooseMost) return true; n = 0;
+            for (int i = 0; i < k.C.Length && n <= LooseMost; i++) { if (k.C[i] == 0) continue; double x = i % k.W - k.W / 2.0 - 2 * f.X, y = i / k.W - k.H / 2.0 - 2 * f.Y; int nx = (int)Math.Round(c * x + s * y + t.W / 2.0), ny = (int)Math.Round(-s * x + c * y + t.H / 2.0); if ((uint)nx >= (uint)t.W || (uint)ny >= (uint)t.H ? Beyond(nx, ny, t) : tg[ny * t.W + nx] > Loose) n++; }
+            return n > LooseMost;
+        }
+        static byte[] Off(TileSheet t) { var on = new byte[t.C.Length]; for (int i = 0; i < on.Length; i++) on[i] = (byte)(t.C[i] == 0 ? 0 : 1); return TrailWide.Away(on, t.W, t.H); }
+        static bool Beyond(int x, int y, TileSheet t) { return x < -Loose || y < -Loose || x >= t.W + Loose || y >= t.H + Loose; }
         // The last fraction of a pixel: the lie at which t's own strengths under k's line are highest.
         static void Tune(TileSheet k, TileSheet t, TileFit f)
         {
@@ -446,8 +905,8 @@ namespace Pantheon
             f.X = x0 / 2; f.Y = y0 / 2; f.Turn = u0;
         }
         public Action<string> Log;            // for measuring
-        static string NewRef() { var b = new byte[9]; using (var r = new System.Security.Cryptography.RNGCryptoServiceProvider()) r.GetBytes(b); return Convert.ToBase64String(b).Replace('+', '-').Replace('/', '_'); }
-        void Trim() { if (Tiles.Count <= Keep) return; Tiles.Sort(delegate(TileSheet a, TileSheet b) { int c = b.Missions.CompareTo(a.Missions); return c != 0 ? c : b.Q.CompareTo(a.Q); }); Tiles.RemoveRange(Keep, Tiles.Count - Keep); }
+        internal static string NewRef() { var b = new byte[9]; using (var r = new System.Security.Cryptography.RNGCryptoServiceProvider()) r.GetBytes(b); return Convert.ToBase64String(b).Replace('+', '-').Replace('/', '_'); }
+        void Trim() { if (Tiles.Count <= Keep) return; Tiles.Sort(delegate(TileSheet a, TileSheet b) { int c = Kept(b).CompareTo(Kept(a)); if (c == 0) c = b.Missions.CompareTo(a.Missions); return c != 0 ? c : b.Q.CompareTo(a.Q); }); Tiles.RemoveRange(Keep, Tiles.Count - Keep); }
 
         // ---- ready to share ------------------------------------------------------------------------------------------
         // How many map px the game's map has for a metre, from the missions whose log gave places enough (TrailWide.CheckLog):
@@ -456,17 +915,21 @@ namespace Pantheon
         public void AddScale(double perMetre) { if (!(perMetre > 0.01 && perMetre < 100)) return; Scales.Add(perMetre); if (Scales.Count > 15) Scales.RemoveAt(0); }
         public double Scale { get { var s = new List<double>(Scales); s.Sort(); if (s.Count < 3) return 0; double m = s[s.Count / 2]; int n = 0; foreach (double v in s) if (Math.Abs(v - m) <= 0.02 * m) n++; return n >= 3 && 2 * n > s.Count ? m : 0; } }
         // The tiles fit for other players, as tiles\share-ready.json: { "sets": { "<place>_<folder>": [{ ref, name, scale, outline,
-        // walls, doors, q, full, looks, missions }] } } (Pantheon.TileShare.psm1 says each field). Fit: fully scanned, seen in
+        // walls, doors, q, full, looks, missions, reviewed?, tags?, tagsOnly? }] } } (Pantheon.TileShare.psm1 says each field). Fit: fully scanned, seen in
         // ReadyMissions missions or more (a wrong cut doesn't come twice), with a door, of a known place, not one of the
         // small ones that two PCs cannot tell apart, and drawn by its lines well enough to be known again.
+        // tags: what happens in it (TagsOf: from the library's path, each tile's list as text, and whether a person judged one of
+        // them). A tile a person tagged that is not fit to go goes along as "tagsOnly", for the tags' sake.
+        public static Func<string, Dictionary<string, KeyValuePair<string, bool>>> TagsOf;
         public static int ReadyMissions = 2; const int ReadyDoors = 16;
-        public string Ready()
+        public string Ready(Dictionary<string, KeyValuePair<string, bool>> tags)
         {
-            var sets = new SortedDictionary<string, List<TileSheet>>(StringComparer.Ordinal); int scale = (int)Math.Round(100 * Scale);
+            var loose = new HashSet<string>(); KeyValuePair<string, bool> said; if (tags == null) tags = new Dictionary<string, KeyValuePair<string, bool>>(); var sets = new SortedDictionary<string, List<TileSheet>>(StringComparer.Ordinal); int scale = (int)Math.Round(100 * Scale);
             foreach (var t in Tiles)
             {
-                if (!t.Full || t.Q < FullFrom || t.Missions < ReadyMissions || t.Doors.Count == 0 || t.Shared() == "") continue;
-                if (t.Lines == null) t.Lines = TileShape.Of(t); if (t.Lines.Length == 0 || TileShape.Across(t.Lines[0]) < TileMatch.Least) continue;
+                if (t.Shared() == "") continue;
+                if ((!Kept(t) && (!t.Full || t.Q < FullFrom || t.Missions < ReadyMissions)) || t.Doors.Count == 0) { if (!tags.TryGetValue(t.Ref, out said) || !said.Value) continue; loose.Add(t.Ref); }   // (one a person checked needs no second mission)
+                if (Kept(t)) t.Lines = AsChecked(t); if (t.Lines == null) t.Lines = TileShape.Of(t); if (t.Lines.Length == 0 || TileShape.Across(t.Lines[0]) < TileMatch.Least) continue;
                 // In one set only, and always the same: two sets with the same drawing in them would show that one PC sent both.
                 if (t.Home == "") { int most = 0; foreach (var q in t.Places) if (q.Value > most) { most = q.Value; t.Home = q.Key; } } string at = t.Shared();
                 List<TileSheet> l; if (!sets.TryGetValue(at, out l)) sets[at] = l = new List<TileSheet>(); l.Add(t);
@@ -481,17 +944,18 @@ namespace Pantheon
                     for (int i = 1; i < t.Lines.Length; i++) o.Append(i > 1 ? "," : "").Append(Ints(t.Lines[i])); o.Append("],\"doors\":[");
                     var ds = new List<TileDoor>(t.Doors); ds.Sort(delegate(TileDoor a, TileDoor b) { return b.N.CompareTo(a.N); }); if (ds.Count > ReadyDoors) ds.RemoveRange(ReadyDoors, ds.Count - ReadyDoors);
                     for (int i = 0; i < ds.Count; i++) { var d = ds[i]; int u = (int)Math.Round(d.Turn) % 360; if (u < 0) u += 360; o.Append(i > 0 ? "," : "").Append(Ints(new[] { (int)Math.Round(d.X), (int)Math.Round(d.Y), u, Math.Max(1, (int)Math.Round(d.Long)), Math.Max(1, d.N) })); }
-                    o.Append("],\"q\":").Append(Math.Min(100, t.Q)).Append(",\"full\":1,\"looks\":").Append(Math.Max(1, t.Looks)).Append(",\"missions\":").Append(t.Missions).Append('}');
+                    o.Append("],\"q\":").Append(Math.Min(100, t.Q)).Append(t.Full || !loose.Contains(t.Ref) ? ",\"full\":1,\"looks\":" : ",\"full\":0,\"looks\":").Append(Math.Max(1, t.Looks)).Append(",\"missions\":").Append(t.Missions).Append(Kept(t) ? ",\"reviewed\":1" : "");
+                    if (tags.TryGetValue(t.Ref, out said)) o.Append(",\"tags\":").Append(said.Key); o.Append(loose.Contains(t.Ref) ? ",\"tagsOnly\":1}" : "}");
                 }
                 o.Append(']');
             }
-            return o.Append("}}").ToString();
+            string gone = Fixes == null ? "" : Fixes.Retired(scale); return o.Append(gone == "" ? "}}" : "},\"retired\":" + gone + "}").ToString();
         }
-        static string Ints(int[] v) { var o = new System.Text.StringBuilder("["); for (int i = 0; i < v.Length; i++) { if (i > 0) o.Append(','); o.Append(v[i].ToString(System.Globalization.CultureInfo.InvariantCulture)); } return o.Append(']').ToString(); }
+        internal static string Ints(int[] v) { var o = new System.Text.StringBuilder("["); for (int i = 0; i < v.Length; i++) { if (i > 0) o.Append(','); o.Append(v[i].ToString(System.Globalization.CultureInfo.InvariantCulture)); } return o.Append(']').ToString(); }
         // Written only when it says something else than before; with nothing ready and no file yet, none is made.
         public void WriteReady(string file)
         {
-            string s = Ready(); bool has = File.Exists(file); if (has ? File.ReadAllText(file) == s : s == "{\"sets\":{}}") return;
+            string s = Ready(TagsOf == null ? null : TagsOf(Path.Combine(Path.GetDirectoryName(file), "library", "tiles.bin"))); bool has = File.Exists(file); if (has ? File.ReadAllText(file) == s : s == "{\"sets\":{}}") return;
             File.WriteAllText(file + ".new", s, new System.Text.UTF8Encoding(false)); if (has) File.Replace(file + ".new", file, null); else File.Move(file + ".new", file);
         }
 
@@ -500,6 +964,20 @@ namespace Pantheon
         // some missions only its own name is left. Each name is weighed: a list without it speaks against it (Missed: a line can
         // go unread), and so does each list that has it where the tile was not seen (Shown: how often a named room is seen
         // whole in that tileset). Named: seen in Least lists or more, a name as good as alone (Sure) and no other tile's.
+        // For each mission whose rooms were listed, oldest first: how many of its tiles the library knew already, and how many were
+        // new then. Tiles are kept in the order they came, so a tile is new in the first list that has it, unless a list before
+        // has a later one or it was seen in more missions than lists have it.
+        public List<int[]> Met()
+        {
+            var o = new List<int[]>(); var at = new Dictionary<string, int>(); var times = new Dictionary<string, int>(); var had = new HashSet<string>(); int top = -1; for (int i = 0; i < Tiles.Count; i++) at[Tiles[i].Ref] = i;
+            foreach (var l in Lists) foreach (var r in new HashSet<string>(l.Refs)) { int n; times.TryGetValue(r, out n); times[r] = n + 1; }
+            foreach (var l in Lists)
+            {
+                int known = 0, fresh = 0, high = top; foreach (var r in new HashSet<string>(l.Refs)) { int i; if (!at.TryGetValue(r, out i)) continue; high = Math.Max(high, i); if (!had.Add(r) || i < top || Tiles[i].Missions > times[r]) known++; else fresh++; }
+                top = high; o.Add(new[] { known, fresh });
+            }
+            return o;
+        }
         public class TileList { public string Set = ""; public string[] Names = new string[0], Refs = new string[0]; }
         const double Missed = 0.05, Sure = 0.95; const int LeastLists = 3, KeepLists = 400;
         // (2026-12-26) Not rooms, though the log lists them with the rooms: a level's region, its script and its light, the scenery
@@ -534,13 +1012,27 @@ namespace Pantheon
         // ---- for the tiles page (Daedalus) ---------------------------------------------------------------------------
         // The file is read a tile at a time, so the page never holds the whole library: Page, every tile's facts; Pictures, one
         // place's drawings, "" for the tiles whose place is not known (PNG: white lines on see-through ground, two cells to a map pixel, as the library has them).
+        // A tile's general kind by its shape, an id of app/data/tile-tags.json (the owner, 2026-12-28: "general categories most tiles
+        // fall into ... big room tiles, small connector, hallway connector tiles, and 'little rooms'"): hallway, longer than wide
+        // and narrow; big-room; little-room, with one way in; small-connector, with more. Limits tried on some 270 real tiles.
+        // Its width is that of the widest place, in map px (the drawing has two cells to one); pillars and holes count as ground.
+        internal static string Shape(TileSheet t)
+        {
+            int w = t.W + 2, h = t.H + 2, n = 0, wide = 0; var off = new byte[w * h]; var todo = new Stack<int>(); todo.Push(0); off[0] = 1;
+            while (todo.Count > 0) { int i = todo.Pop(), x = i % w, y = i / w; for (int k = 0; k < 4; k++) { int u = x + (k == 0 ? 1 : k == 1 ? -1 : 0), v = y + (k == 2 ? 1 : k == 3 ? -1 : 0); if (u < 0 || v < 0 || u >= w || v >= h || off[v * w + u] != 0 || (u > 0 && v > 0 && u < w - 1 && v < h - 1 && t.C[(v - 1) * t.W + u - 1] != 0)) continue; off[v * w + u] = 1; todo.Push(v * w + u); } }
+            // How far each cell is from the edge, slantwise too (5 a step, 7 across a corner): there and back once.
+            var far = new int[w * h]; for (int i = 0; i < far.Length; i++) far[i] = off[i] != 0 ? 0 : 1000000;
+            for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) { int i = y * w + x; if (far[i] > 0) far[i] = Math.Min(Math.Min(far[i], Math.Min(far[i - 1], far[i - w]) + 5), Math.Min(far[i - w - 1], far[i - w + 1]) + 7); }
+            for (int y = h - 2; y > 0; y--) for (int x = w - 2; x > 0; x--) { int i = y * w + x; if (far[i] == 0) continue; far[i] = Math.Min(Math.Min(far[i], Math.Min(far[i + 1], far[i + w]) + 5), Math.Min(far[i + w + 1], far[i + w - 1]) + 7); n++; if (far[i] > wide) wide = far[i]; }
+            wide /= 5; double size = n / 4.0; return wide == 0 ? "" : wide <= 28 && size >= 2.3 * wide * wide ? "hallway" : size >= 1400 ? "big-room" : t.Doors.Count > 1 ? "small-connector" : "little-room";
+        }
         public static string Page(string path)
         {
             var o = new System.Text.StringBuilder(); var inv = System.Globalization.CultureInfo.InvariantCulture; int n = 0;
             var all = new TileLib(); if (!Read(path, delegate(TileSheet t)
             {
                 if (n++ > 0) o.Append(','); o.Append("{\"ref\":").Append(Str(t.Ref)).Append(",\"tileset\":").Append(Str(t.Shared())).Append(",\"places\":[").Append(string.Join(",", new List<string>(t.Places.Keys).ConvertAll(Str).ToArray())).Append("]").Append(",\"name\":").Append(t.Name == "" ? "null" : Str(t.Name)).Append(",\"maybe\":[");
-                for (int i = 0; i < t.Maybe.Length; i++) o.Append(i > 0 ? "," : "").Append(Str(t.Maybe[i])); o.Append("],\"sharp\":").Append(t.Q).Append(",\"full\":").Append(t.Full ? "true" : "false").Append(",\"missions\":").Append(t.Missions).Append(",\"w\":").Append(t.W).Append(",\"h\":").Append(t.H).Append(",\"doors\":[");
+                for (int i = 0; i < t.Maybe.Length; i++) o.Append(i > 0 ? "," : "").Append(Str(t.Maybe[i])); o.Append("],\"sharp\":").Append(t.Q).Append(",\"full\":").Append(t.Full ? "true" : "false").Append(",\"shape\":\"").Append(Shape(t)).Append("\",\"missions\":").Append(t.Missions).Append(",\"w\":").Append(t.W).Append(",\"h\":").Append(t.H).Append(",\"doors\":[");
                 // (a door: x, y, direction in degrees and length, in the drawing's cells)
                 for (int i = 0; i < t.Doors.Count; i++) { var d = t.Doors[i]; o.Append(i > 0 ? ",[" : "[").Append((2 * d.X + t.W / 2.0).ToString("0.#", inv)).Append(',').Append((2 * d.Y + t.H / 2.0).ToString("0.#", inv)).Append(',').Append(d.Turn.ToString("0.#", inv)).Append(',').Append((2 * d.Long).ToString("0.#", inv)).Append(']'); } o.Append("]}");
             }, all)) return null;
@@ -550,7 +1042,7 @@ namespace Pantheon
         {
             var o = new Dictionary<string, byte[]>(); Read(path, delegate(TileSheet t) { if (place == "" ? t.Places.Count == 0 : t.Places.ContainsKey(place)) o[t.Ref] = t.Png(); }, new TileLib()); return o;
         }
-        static string Str(string s) { var o = new System.Text.StringBuilder("\""); foreach (char c in s ?? "") if (c == '"' || c == '\\') o.Append('\\').Append(c); else if (c < ' ') o.Append(' '); else o.Append(c); return o.Append('"').ToString(); }
+        internal static string Str(string s) { var o = new System.Text.StringBuilder("\""); foreach (char c in s ?? "") if (c == '"' || c == '\\') o.Append('\\').Append(c); else if (c < ' ') o.Append(' '); else o.Append(c); return o.Append('"').ToString(); }
 
         // ---- the file ------------------------------------------------------------------------------------------------
         const int Magic = 0x314C5450, Format = 4;   // "PTL1"; format 1 had no lists and no Maybe, 2 no Lines and no Scales, 3 no Places
@@ -597,7 +1089,7 @@ namespace Pantheon
                 foreach (var g in Borrowed.Split(';')) { var q = g.Split(':'); if (t.Places.Count > 0 ? t.Places.ContainsKey(q[2]) : Array.IndexOf(q[0].Split(' '), size) >= 0) { set = q[1]; at = q[2]; } }
                 if (set == "") continue; n++; t.Set = set; t.Name = ""; t.Maybe = new string[0]; if (t.Places.Count == 0) t.Places[at] = Math.Max(1, t.Missions);
                 TileSheet k = null; TileFit f = null; foreach (var o in Tiles) { if (o == t || o.Set != set || !o.Places.ContainsKey(at)) continue; var x = TileMatch.Fit(t, o, null); if (x.Score >= Same && (f == null || x.Score > f.Score)) { f = x; k = o; } }
-                if (k == null) continue; if (t.Q > k.Q) Join(t, k, TileMatch.Fit(k, t, null)); else Join(k, t, f);
+                if (k == null || (Kept(t) && Kept(k))) continue; if (Kept(t) || (t.Q > k.Q && !Kept(k))) Join(t, k, TileMatch.Fit(k, t, null)); else Join(k, t, f);
             }
             return n;
         }

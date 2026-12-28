@@ -36,7 +36,8 @@ const FRAME_AUTO_POLARITIES = ['wiki', 'account', 'none'];
 let frameForgeWrap = null;
 let frameBuilds = null;   // the saved Warframe builds from the helper, newest first; null = not asked yet
 async function loadFrameBuilds() {
-  try { frameBuilds = (await api('/api/framebuilds')).builds || []; } catch (e) { frameBuilds = []; frameForge.message = 'Couldn\'t read your saved Warframe builds.'; }
+  try { frameBuilds = (await api('/api/framebuilds')).builds || []; readDone('frameBuilds', true); }
+  catch (e) { frameBuilds = frameBuilds || []; frameForge.message = 'Couldn\'t read your saved Warframe builds.'; readDone('frameBuilds', false, async () => { await loadFrameBuilds(); if (!readFailed('frameBuilds')) { frameForge.message = ''; readShow('hephaestus'); } }); }
 }
 
 function frameForgeFrame() { return frameForge.frameId ? framePlannerFrames().find(f => f.id === frameForge.frameId) || null : null; }
@@ -48,8 +49,11 @@ function frameForgeEmpty() {
 // The config of one thing the Warframe carries (made empty the first time it is asked for).
 function frameForgeExtra(id) {
   // (arcanes: another body's own two arcanes; helminth: a brother's own Helminth ability; an exalted weapon has `arcane`.)
-  return frameForge.extras[id] || (frameForge.extras[id] = { mods: new Array(8).fill(null), aura: null, exilus: null, arcane: null, arcanes: [null, null], helminth: null, stance: null,
-    polarities: { mods: new Array(8).fill(''), aura: '', exilus: '', stance: '' }, from: 'none', open: null, config: null });
+  return frameForge.extras[id] || (frameForge.extras[id] = frameExtraEmpty());
+}
+function frameExtraEmpty() {
+  return { mods: new Array(8).fill(null), aura: null, exilus: null, arcane: null, arcanes: [null, null], helminth: null, stance: null,
+    polarities: { mods: new Array(8).fill(''), aura: '', exilus: '', stance: '' }, from: 'none', open: null, config: null };
 }
 
 // ---- What a Warframe carries (exalted weapons, a companion of its own and that companion's weapon, another body) ----
@@ -86,13 +90,15 @@ function frameCarriedStanceClass(x) {
 function frameCarriedStanceFits(x, m) { return !!m && m.compatName === frameCarriedStanceClass(x) && (x.posture ? m.polarity === 'AP_PRECEPT' : m.polarity !== 'AP_PRECEPT'); }
 // One of your configs of a carried thing onto its page. bodies: the two brothers' names, for a Warframe of two bodies.
 // (x.stateId: with the brothers swapped, the body on the page is the first one, kept under the other's key.)
-function frameForgeCarriedConfig(idx, x, cfg, bodies) {
-  const st = frameForgeExtra(x.stateId || x.id), top = PantheonBlocks.maxRank;
+// into: read it into this instead of the page's own (frameExtraEmpty(), for the Loadout tab and a shared loadout).
+function frameForgeCarriedConfig(idx, x, cfg, bodies, into) {
+  const st = into || frameForgeExtra(x.stateId || x.id), top = PantheonBlocks.maxRank;
   const ref = (slot, byId, fits) => { const m = slot && byId.get(slot.type); return m && (!fits || fits(m)) ? { id: m.uniqueName, rank: Math.min(Number(slot.rank) || 0, top(m)) } : null; };
   if (x.kind === 'companion') {
     // A companion's ten slots, in the game's order: the account reads all ten in reverse of the file (account.js
     // `equipped`); anything past them is kept in `extra`.
-    const c = frameCarriedCompanion(x), all = (cfg.mods || []).slice(0, 10);
+    // (A build from a friend's loadout: its ninth and tenth mods are in `extra`, PantheonLoadout.configOf.)
+    const c = frameCarriedCompanion(x), all = (cfg.mods || []).concat(cfg.fromLink ? cfg.extra || [] : []).slice(0, 10);
     while (all.length < 10) all.push(null);
     st.mods = all.map(z => ref(z, idx.modById, m => PantheonCompanion.modFits(m, c)));
   } else if (x.kind === 'body') {
@@ -372,6 +378,7 @@ function frameSavedBuildsSection(onOpen) {
     });
     box.replaceChildren(...[el('h2', {}, 'Warframe builds (' + saved.length + ')'),
       rows.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Build'), el('th', {}, 'Notes'), el('th', {}, 'Warframe'), el('th', {}, 'Mods'), el('th', {}, 'Saved'), el('th', {}, '')), ...rows))
+        : readFailed('frameBuilds') ? el('p', { class: 'dim', role: 'status' }, 'Your saved Warframe builds ' + READ_FAILED_WORDS)
         : el('p', { class: 'dim' }, 'No saved Warframe builds yet. Save one with the "Save build" button on the Warframe tab, on the line with the Warframe\'s name.'),
       note ? el('p', { class: 'dim', role: 'status' }, note) : null].filter(Boolean));
   };
@@ -387,7 +394,8 @@ function frameSavedBuildsSection(onOpen) {
 const frameForgeBuffCache = { key: '', list: [] };
 function frameForgeAbilityBuffs(idx, f) {
   if (typeof PantheonLoadout === 'undefined' || typeof PantheonAbilityMeasures === 'undefined' || !wiki || !wiki.abilities || !f) return [];
-  const key = JSON.stringify([f.id, frameForge.mods, frameForge.aura, frameForge.exilus, frameForge.arcanes, frameForge.shards, frameForge.helminth, frameForge.invigorations]);
+  const key = JSON.stringify([f.id, frameForge.mods, frameForge.aura, frameForge.aurab, frameForge.exilus, frameForge.arcanes, frameForge.shards, frameForge.helminth, frameForge.invigorations,
+    typeof frameFocus === 'function' && frameFocus() ? frameFocusKept.key : '']);
   if (frameForgeBuffCache.key !== key) {
     let list = [], kitNames = [];
     try {
@@ -621,10 +629,12 @@ function frameForgeDraw() {
     if (back) frameForgeSwapBodies(back);
     snap.name = snap.name.trim().slice(0, 60);
     save.disabled = true;
+    const held = frameForge.buildId;
     try {
       const kept = (await postJson('/api/framebuilds/save', snap)).build;
       frameBuilds = [kept].concat((frameBuilds || []).filter(x => x.id !== kept.id));
-      frameForge.buildId = kept.id; frameForge.name = kept.name; frameForge.notes = kept.notes || '';
+      // (Another build opened while this one was being saved keeps its own id: saving it must not write over this one.)
+      if (frameForge.buildId === held && frameForge.frameId === snap.frame && frameForge.name) { frameForge.buildId = kept.id; frameForge.name = kept.name; frameForge.notes = kept.notes || ''; }
       frameForge.message = 'Saved.';
     } catch (e) { frameForge.message = 'Couldn\'t save the build. Try again.'; }
     redraw();
@@ -1159,10 +1169,11 @@ function frameForgeDraw() {
       } else stats = el('div', { class: 'bench-stats' }, el('p', { class: 'dim bench-note' }, 'The game data has no base stats for ' + x.name + ', so its numbers cannot be worked out.'));
     } else if (typeof weaponStatsBox === 'function') {
       const sl = (s, byId) => { const m = s && byId.get(s.id); return m ? { mod: m, rank: s.rank } : null; };
-      const auraDef = frameForge.aura && idx.auraById.get(frameForge.aura.id);
+      const auraDef = frameForge.aura && idx.auraById.get(frameForge.aura.id), auraDef2 = second && frameForge.aurab && idx.auraById.get(frameForge.aurab.id);
       const wb = { weapon: w, mods: st.mods.map(s => sl(s, idx.modById)), exilus: sl(st.exilus, idx.modById), arcane: sl(st.arcane, idx.arcaneById), modSets: idx.modSets,
         frameArcanes: frameForgeWeaponArcanes(idx, w),
         aura: auraDef && PantheonWeapon.auraFits(auraDef, w) ? { mod: auraDef, rank: frameForge.aura.rank } : null,
+        aura2: auraDef2 && PantheonWeapon.auraFits(auraDef2, w) ? { mod: auraDef2, rank: frameForge.aurab.rank } : null,   // Jade's second
         // (s52: with the Warframe's own ability buffs that are ticked under the numbers, as on a loadout's weapon.)
         extraSum: forgeExtraSum(PantheonWeapon.shardSum(frameForge.shards.filter(Boolean), w, { maxEnergy: mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.frameStats && mainStats.measured.detail.frameStats.stats ? mainStats.measured.detail.frameStats.stats.energy : null }).sum, frameForgeBuffsFor(idx, f, w.name), w),
         conditions: { galvanizedStacks: 0, statusTypes: 0, arcaneStacks: 0, comboMultiplier: 1, setPieces: {}, aiming: false, weakPoint: false, triggered: false } };
@@ -1294,7 +1305,7 @@ function frameForgeDraw() {
     const head = bests ? F.headline(r, { detail: d, bests: bests.game, scoring: framePlanner.scoring, build }) : null;
     const rings = bests ? el('div', { class: 'ring-row' }, ...F.SPOKES.filter(s => r.game[s] != null).map(s => PantheonCharts.scoreRing(Math.round(r.game[s] * 10) / 10, 10, { label: s === 'weaponPower' ? 'Weapon buffs' : PLANNER_PLAIN_SPOKE[s], size: 64 })),
       r.uptime != null ? PantheonCharts.scoreRing(Math.round(r.uptime * 10) / 10, 10, { label: 'Energy and uptime', size: 64 }) : null) : null;
-    const kitLines = Object.entries(cards.kit).filter(([k]) => k !== 'how').map(([spoke, c]) => el('p', {}, el('b', {}, spoke + ': '), c.lines.slice(0, 3).join(' · ')));
+    const kitLines = Object.entries(cards.kit).filter(([k]) => k !== 'how').map(([spoke, c]) => el('p', {}, el('b', {}, spoke + ': '), [...new Set(c.lines)].slice(0, 3).join(' · ')));
     does = el('section', { class: 'section' }, el('h2', {}, 'What it does'),
       head && head.text ? el('p', { class: 'forge-headline' }, el('b', {}, head.text)) : null,
       rings || el('p', { class: 'dim' }, 'Scores out of 10 against the best in the game show here after the Warframe planner (Omoikane) has run once.'),

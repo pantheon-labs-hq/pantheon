@@ -46,17 +46,25 @@
     }
     // The old names' values moved to this account, once for the browser. Returns the names moved.
     function moveOnce(k) {
-      if (read(MOVED)) return [];
+      if (movedNow) return [];
+      const did = read(MOVED);
+      if (did) { try { const d = JSON.parse(did); if (!d.left || d.key !== k) return []; } catch (e) { return []; } }   // left: this account's rest, below
       const moved = [];
+      let left = false;
       for (const b of BASES) {
         const old = read(b);
         if (old == null) continue;
         write(BACKUP + b, old);
-        if (read(b + ':' + k) == null) write(b + ':' + k, old);
+        // (2026-12-27, code review) With this browser's storage full nothing could be written, and the old value was removed
+        // all the same. It stays now, without the backup that took the room, and is moved to the same account at a later start.
+        if (read(b + ':' + k) == null && !write(b + ':' + k, old)) {
+          drop(BACKUP + b);
+          if (!write(b + ':' + k, old)) { left = true; continue; }
+        }
         drop(b);
         moved.push(b);
       }
-      write(MOVED, JSON.stringify({ at: Date.now(), key: k, moved }));
+      write(MOVED, JSON.stringify(Object.assign({ at: Date.now(), key: k, moved }, left ? { left } : {})));
       movedNow = true;
       return moved;
     }

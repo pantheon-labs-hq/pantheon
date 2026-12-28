@@ -7,13 +7,14 @@
 'use strict';
 
 let heimdallData = null, heimdallProblem = null, heimdallTimer = null, heimdallSig = '', heimdallMatch = null;
+let heimdallMatchFor = null;   // the drop index heimdallMatch was made from
 
 function heimdallStart() {
   if (heimdallTimer) return;
   // The wiki's enemy table, for the bosses' health (loaded once; main.js keeps it).
   if (typeof loadWiki === 'function' && (typeof wiki === 'undefined' || !wiki)) loadWiki().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
   // The drop tables, for what the mission's enemies can drop (main.js reads them when a page first needs them).
-  if (typeof loadDrops === 'function' && (typeof communityDrops === 'undefined' || !communityDrops)) loadDrops().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
+  if (typeof loadDrops === 'function' && (typeof dropIndex === 'undefined' || !dropIndex)) loadDrops().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
   heimdallTimer = PantheonActive.every(1000, heimdallTick, { whenAway: 'run', whenHidden: 'pause', page: 'heimdall' });
   heimdallTick();
 }
@@ -171,11 +172,12 @@ function heimdallEnemies(a) {
 
 // The drop tables and the wiki's enemies joined once (enemies.js); loads them when missing and calls back when ready.
 function enemyMatcher(onReady) {
-  const drops = typeof communityDrops !== 'undefined' ? communityDrops : null, w = typeof wiki !== 'undefined' ? wiki : null;
-  if (!heimdallMatch && drops && w && w.enemies && typeof PantheonEnemies !== 'undefined') heimdallMatch = PantheonEnemies.matcher(w.enemies, drops);
+  const drops = typeof dropIndex !== 'undefined' ? dropIndex : null, w = typeof wiki !== 'undefined' ? wiki : null;
+  if (heimdallMatchFor !== drops) heimdallMatch = null;   // (another build's tables, or read again)
+  if (!heimdallMatch && drops && w && w.enemies && typeof PantheonEnemies !== 'undefined') { heimdallMatch = PantheonEnemies.matcher(w.enemies, drops); heimdallMatchFor = drops; }
   if (!heimdallMatch && onReady && !enemyMatcher.loading) {
     enemyMatcher.loading = true;
-    Promise.all([typeof loadWiki === 'function' && !w ? loadWiki() : null, typeof loadCatalogue === 'function' && !drops ? loadCatalogue() : null])
+    Promise.all([typeof loadWiki === 'function' && !w ? loadWiki() : null, typeof loadDrops === 'function' && !drops ? loadDrops() : null])
       .then(() => { enemyMatcher.loading = false; if (enemyMatcher(null)) onReady(); }, () => { enemyMatcher.loading = false; });
   }
   return heimdallMatch;
@@ -185,8 +187,11 @@ function enemyMatcher(onReady) {
 // Lachesis counts from (PantheonEnemies.dropsFor over enemyMatcher's drop tables). Each item opens its own page.
 function enemyDropTable(drops) {
   return el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Item'), el('th', {}, 'Per kill'), el('th', {}, 'Kind')),
-    ...drops.map(d => el('tr', {}, el('td', {}, typeof itemPageName === 'function' ? itemPageName('', d.item, 's') : d.item), el('td', {}, heimdallPct(d.chance)),
-      el('td', { class: 'dim' }, ({ mod: 'Mod', item: 'Item', resource: 'Resource' })[d.table] || ''))));
+    ...drops.map(d => {
+      const row = typeof itemPageRow === 'function' ? itemPageRow('', d.item) : null;
+      return el('tr', {}, el('td', {}, typeof itemPageName === 'function' ? itemPageName(row ? row.id : '', d.item, 's') : d.item), el('td', {}, heimdallPct(d.chance)),
+        el('td', { class: 'dim' }, row ? (/^Customs$/.test(row.category) ? 'Cosmetic' : String(row.category)) : ''));
+    }));
 }
 
 // A mission's creatures ([{ kind, count }], or { kind: count } as a mission record keeps them) as two tables: the
@@ -231,7 +236,7 @@ function heimdallBarLine(b, r) {
   // "showed 0:02 before the log's spawn", "went with the log's kill" (within a second).
   const rel = (verb, ms, what) => ms == null ? null : verb + (Math.abs(ms) < 1000 ? ' with ' : ' ' + heimdallSpan(Math.abs(ms)) + (ms < 0 ? ' before ' : ' after ')) + 'the log\'s ' + what;
   const parts = [rel('showed', bar.shownAfterSpawnMs, 'spawn'), bar.goneAt ? rel('went', bar.goneAfterKillMs, 'kill') : null].filter(Boolean);
-  const on = bar.onScreenMs > 0 ? 'on screen ' + heimdallSpan(bar.onScreenMs) + (bar.goneAt ? '' : ' so far') + (b.killedAt ? ' of ' + heimdallSpan(b.killedAt - b.spawnedAt) : '') + (bar.spans > 1 ? ' (' + bar.spans + ' times)' : '') : null;
+  const on = bar.onScreenMs > 0 ? 'on screen ' + heimdallSpan(bar.onScreenMs) + (bar.goneAt ? '' : ' so far') + (b.killedAt ? ' of ' + heimdallSpan(b.killedAt - b.spawnedAt - (b.pausedMs || 0)) : '') + (bar.spans > 1 ? ' (' + bar.spans + ' times)' : '') : null;
   const fill = !b.killedAt && bar.fill != null ? (bar.greyNow ? 'can\'t be hurt now, ' : '') + Math.round(bar.fill * 100) + '% left' + (bar.shield > 0 ? ', shield ' + Math.round(bar.shield * 100) + '%' : '') : null;
   const grey = bar.greyMs >= 1000 ? 'could not be hurt for ' + heimdallSpan(bar.greyMs) : null;
   const rate = r && bar.onScreenMs > 1000 && b.killedAt ? heimdallBig(r.pool / (bar.onScreenMs / 1000)) + ' a second while on screen' : null;
@@ -281,6 +286,30 @@ function heimdallVote(v, n) {
   return 'Reward stop ' + (n || 1) + ' at ' + heimdallClock(v.at) + ': ' + each + end;
 }
 
+// (2026-12-28) What was said on the radio in a mission: a table of when, and who about what. from: the mission's start, for the
+// times; a line the player picked (Your alerts) is marked. The spoken words stand under a line where this PC has learned them.
+function radioTable(lines, from) {
+  const rows = [];
+  // (the same line several times running, as "A heavy enemy is near" often is, is one row with its count)
+  for (const l of (lines || []).slice().sort((a, b) => a.at - b.at)) { const was = rows[rows.length - 1]; if (was && was.text === l.text) { was.times++; was.told = was.told || l.told; } else rows.push(Object.assign({ times: 1 }, l)); }
+  return el('table', { class: 'data radio-lines' }, el('tr', {}, el('th', {}, 'Into the mission'), el('th', {}, 'What was said')),
+    ...rows.map((l, i) => heimdallKeyed(el('tr', { class: l.told ? 'live-notify' : '' }, el('td', { class: 'dim', title: heimdallClock(l.at) }, from && l.at >= from ? heimdallSpan(l.at - from) : heimdallClock(l.at)),
+      el('td', {}, l.text + (l.times > 1 ? ' (\u00d7' + l.times + ')' : ''), l.words ? el('div', { class: 'dim' }, '\u201c' + l.words + '\u201d') : null)), l.at + '|' + l.text + '|' + i)));
+}
+const RADIO_NOTE = 'From the codes in the game\'s log: who spoke and about what, not the words. Some lines the log names are never spoken, and what your companion, your Warframe or people in hubs say isn\'t in it.';
+function heimdallRadio(a) {
+  const lines = a && a.radio || [];
+  if (!lines.length) return [];
+  const newest = lines.slice().sort((x, y) => y.at - x.at)[0];
+  return [el('h2', {}, 'On the radio'), el('p', {}, el('strong', {}, newest.text), ' ', el('span', { class: 'dim' }, heimdallClock(newest.at))),
+    plainDetails('heimdall.radio', 'All ' + PantheonFormat.plural(lines.length, 'line') + ' of this mission' + (lines.length >= 80 ? ' (the newest 80)' : ''), radioTable(lines, a.startedAt), el('p', { class: 'dim' }, RADIO_NOTE))];
+}
+
+// A Netracell's next drone phase, by the power at which the game says it comes ("drones at 68"); null when both are past.
+function heimdallNextDrones(d) {
+  const next = (d.dronesAtPower || [])[d.dronePhases || 0];
+  return next && next > (d.power || 0) ? 'drones at ' + next : null;
+}
 function heimdallCard(title, value, ...notes) {
   // A value or note may run with the clock: { timed: now => text, now } (heimdallTimed).
   const timed = v => v && typeof v === 'object' && typeof v.timed === 'function';
@@ -343,24 +372,29 @@ function heimdallChallengeCard(a, now) {
   const c = heimdallChallengeLines(a, totals, now);
   // A timed bounty's line (the first) counts down with the clock.
   const running = a.job && a.job.limit && !a.job.doneAt && !a.job.failedAt && a.job.clockFrom;
-  return heimdallCard('Challenges', c.value, ...c.lines.map((l, i) => running && i === 0 ? { timed: t => heimdallChallengeLines(a, totals, t).lines[0], now } : l));
+  return heimdallCard('Challenges', c.value, ...c.lines.map((l, i) => running && i === 0 ? { timed: t => heimdallChallengeLines(a, totals, heimdallHeld(a, t)).lines[0], now } : l));
 }
+const heimdallHeld = (a, t) => (a.pausedAt && !a.endedAt ? Math.min(t, a.pausedAt) : t);
 function heimdallActivityCards(a, now, live) {
   const cards = [];
   // A closed game's activity ends at the log's last line, not now.
   // (2026-12-18) A part that runs with the clock is given as one of these: drawn for now, and written again each second.
-  const timed = fn => ({ timed: fn, now });
+  // (2026-12-27) While the pause menu holds a mission played alone, its clocks stand still (a.pausedAt); from what the
+  // helper sends the stays before are taken out already.
+  const held = t => heimdallHeld(a, t);
+  now = held(now);
+  const timed = fn => ({ timed: t => fn(held(t)), now });
   const until = a.endedAt || (live.writing === false && live.lastLineMs ? live.lastLineMs : now);
   const ran = a.startedAt ? until - a.startedAt : null;
   const ranText = t => {
     const end = a.endedAt || (live.writing === false && live.lastLineMs ? live.lastLineMs : t);
-    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpanWords(end - a.startedAt) : null;
+    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpanWords(end - a.startedAt - (a.pausedMs || 0)) : null;
   };
   const where = a.kind === 'hub' ? 'In a hub' : heimdallWhere(a);
   // A mission the log gave no name for is named by its node ("TauNode125"): its place in words stands for the name.
   const unnamed = a.kind !== 'hub' && a.node && a.name === a.node;
   cards.push(heimdallCard(a.kind === 'hub' ? 'Where you are' : 'Mission', unnamed ? where : PantheonLabels.mission(a.name), unnamed ? null : where,
-    a.kind === 'mission' ? [HEIMDALL_STATES[a.state] || a.state, a.outcome ? (a.state === 'ended' ? a.outcome : 'so far ' + a.outcome) : null, a.steelPath ? 'Steel Path' : null].filter(Boolean).join(' · ') : null,
+    a.kind === 'mission' ? [HEIMDALL_STATES[a.state] || a.state, a.outcome ? (a.state === 'ended' ? a.outcome : 'so far ' + a.outcome) : null, a.steelPath ? 'Steel Path' : null, a.pausedAt && !a.endedAt ? 'paused' : null].filter(Boolean).join(' · ') : null,
     ran == null ? null : until !== now ? ranText(now) : timed(ranText)));
   // C2: each player's downs (revived or not) beside their name; who left.
   const downs = a.downs || [], self = live.self;
@@ -568,8 +602,8 @@ function heimdallActivityCards(a, now, live) {
     else if (o.mode === 'interception') {
       const d = o.detail || {};
       value = d.rounds ? d.rounds + (d.rounds === 1 ? ' round won' : ' rounds won') : 'Interception';
-      note = (d.points || []).length ? 'Points: ' + d.points.join(', ') + '; the enemy took one ' + d.enemyTook + (d.enemyTook === 1 ? ' time' : ' times') : null;
-      extra = 'Your own captures are not in the log';
+      note = (d.points || []).length ? 'Your squad ' + (ended ? 'held ' : 'holds ') + d.points.join(', ') : null;
+      extra = d.enemyTook ? 'The enemy took one ' + d.enemyTook + (d.enemyTook === 1 ? ' time' : ' times') : null;
     }
     else if (o.mode === 'alchemy') {
       const d = o.detail || {};
@@ -583,7 +617,7 @@ function heimdallActivityCards(a, now, live) {
       const rate = d.power != null && d.powerAt > d.powerFirstAt ? (d.power - d.powerFirst) / (d.powerAt - d.powerFirstAt) : 0;
       value = d.power != null && d.state >= 3 && d.state <= 4 ? 'Power ' + d.power + ' / ' + (d.powerMax || 200) : steps[d.state || 1];
       note = [d.state >= 3 && d.state <= 4 ? steps[d.state] : null, rate > 0 && d.power < (d.powerMax || 200) && !ended ? 'about ' + heimdallSpan(((d.powerMax || 200) - d.power) / rate) + ' to go' : null,
-        d.state <= 2 && d.terminals ? d.terminals + ' of 3 search terminals' : null].filter(Boolean).join(' · ') || null;
+        d.state === 3 && !ended ? heimdallNextDrones(d) : null, d.state <= 2 && d.terminals ? d.terminals + ' of 3 search terminals' : null].filter(Boolean).join(' · ') || null;
       extra = ['Keyglyphs ' + (d.keyglyphs || 0) + ' of 4', (d.burdens || []).length ? 'burdens: ' + d.burdens.join(', ') : null, d.bleeding ? 'bleeding' : null].filter(Boolean).join(' · ');
     }
     else if (o.mode === 'excavation') {
@@ -639,6 +673,11 @@ function heimdallActivityCards(a, now, live) {
       a.larvlings ? 'Kuva Larvlings: ' + a.larvlings + ' (a mercy on one makes a Kuva Lich)' : null,
       a.fastUntil && !ended ? timed(now => a.fastUntil > now ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null) : null,
       a.bypassKeys || a.bypassUsed ? 'Security Bypasses dropped: ' + (a.bypassKeys || 0) + ', picked up: ' + (a.bypassUsed || 0) + (a.bypassMine ? ' (' + a.bypassMine + ' by you)' : '') + ', used: ' + (a.bypassSpent || 0) : null));
+    // A bounty of the open worlds: each stage with its time and bonus, and the ones still to come where the log named them.
+    const oj = a.openJob;
+    if (oj) cards.push(heimdallCard('Bounty', oj.name + (oj.doneAt ? ': complete' : ''),
+      ...oj.stages.map((s, i) => (i + 1) + '. ' + s.name + (s.failed ? ': failed' : s.doneAt ? ': done in ' + heimdallSpan(s.doneAt - (s.beganAt || s.at)) + (s.bonus ? ', with the bonus' : s.bonus === false ? ', no bonus' : '') : ended || oj.doneAt ? ': not finished' : ': now, since ' + heimdallClock(s.beganAt || s.at))),
+      ...(oj.doneAt ? [] : (oj.planned || []).slice(oj.stages.length).map((n, i) => (oj.stages.length + i + 1) + '. ' + n))));
     const jobStages = o.mode === 'railjob' && (o.detail || {}).rjStages || [];
     if (jobStages.length) cards.push(heimdallCard('Stages', jobStages.filter(s => s.doneAt).length + ' of ' + jobStages.length + ' done',
       ...jobStages.map((s, i) => (i + 1) + '. ' + s.name + (s.doneAt ? ': done in ' + heimdallSpan(s.doneAt - s.at) : s.at ? (ended ? ': not finished' : ': now, since ' + heimdallClock(s.at)) : ''))));
@@ -673,8 +712,8 @@ function heimdallActivityCards(a, now, live) {
       cards.push(heimdallCard('Bosses', alive.length ? alive.map(b => b.name).join(', ') + ' alive' : (bosses.length - gone) + ' killed' + (gone ? ', ' + gone + ' got away' : ''),
         ...bosses.map(b => {
           // A boss that got away (an Acolyte not killed in time) has no kill rate.
-          const r = !b.escaped && typeof PantheonLiveBosses !== 'undefined' && typeof wiki !== 'undefined' && wiki ? PantheonLiveBosses.bossRate(wiki.enemies, b, a.steelPath) : null;
-          return b.name + (b.level ? ' (level ' + b.level + ')' : '') + ': ' + (b.killedAt ? (b.escaped ? 'got away after ' : 'killed in ') + heimdallSpan(b.killedAt - b.spawnedAt) : 'spawned ' + heimdallClock(b.spawnedAt))
+          const r = !b.escaped && typeof PantheonLiveBosses !== 'undefined' && typeof wiki !== 'undefined' && wiki ? PantheonLiveBosses.bossRate(wiki.enemies, b.pausedMs ? { ...b, spawnedAt: b.spawnedAt + b.pausedMs } : b, a.steelPath) : null;
+          return b.name + (b.level ? ' (level ' + b.level + ')' : '') + ': ' + (b.killedAt ? (b.escaped ? 'got away after ' : 'killed in ') + heimdallSpan(b.killedAt - b.spawnedAt - (b.pausedMs || 0)) : 'spawned ' + heimdallClock(b.spawnedAt))
             + (b.phaseAt && !b.killedAt ? ' \u00b7 changing phase' : '')
             + (r ? ' · ' + heimdallBig(r.pool) + ' health and shields, ' + heimdallBig(r.perSecond) + ' a second' : '')
             + heimdallBarLine(b, r);
@@ -768,10 +807,10 @@ function renderHeimdall() {
   // (Plan 56) What is under way, for the assistant's card of this page (no player names: only counts).
   if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('heimdall', { open: a ? { kind: a.kind === 'hub' ? 'Place' : 'Mission', name: a.kind === 'hub' ? 'a hub' : (a.node && a.name === a.node ? heimdallWhere(a) : a.name) } : null,
     numbers: a && a.kind === 'mission' ? [{ what: 'State', value: HEIMDALL_STATES[a.state] || a.state }, { what: 'Outcome', value: a.outcome || '' }, { what: 'Steel Path', value: !!a.steelPath },
-      { what: 'Running for', value: a.startedAt ? heimdallSpan((a.endedAt || now) - a.startedAt) : '' }, { what: 'Downs in the squad', value: (a.downs || []).filter(x => x.what === 'player' && x.how === 'downed').length }] : [],
+      { what: 'Running for', value: a.startedAt ? heimdallSpan((a.endedAt || heimdallHeld(a, now)) - a.startedAt - (a.pausedMs || 0)) : '' }, { what: 'Downs in the squad', value: (a.downs || []).filter(x => x.what === 'player' && x.how === 'downed').length }] : [],
     notes: [live.writing ? 'The game is running.' : 'The game is not writing to its log (closed or idle).'] });
   if (a) parts.push(el('div', { class: 'cards' }, ...heimdallActivityCards(a, now, live)));
-  if (a && a.kind === 'mission') parts.push(...heimdallEnemies(a));
+  if (a && a.kind === 'mission') parts.push(...heimdallRadio(a), ...heimdallEnemies(a));
   else parts.push(el('p', {}, 'Nothing under way yet in this game session.'));
   // (s59) Portau: the game at a casino table (from the log) and the advice for the turn (worked out by the helper from
   // the cards on the screen, and shown over the game too).
@@ -815,33 +854,33 @@ function renderHeimdall() {
   if (live.previous && live.previous.kind === 'mission' && (!a || a.kind !== 'mission')) {
     const summary = typeof missionCardLive === 'function' ? missionCardLive(live.previous) : null;   // (2026-12-25) against your bests, once it is in the records
     parts.push(el('h2', {}, 'Last mission'), ...(summary ? [summary] : []), el('div', { class: 'cards' }, ...heimdallActivityCards(live.previous, now, { self: live.self })));
-    parts.push(...heimdallEnemies(live.previous));
+    parts.push(...heimdallRadio(live.previous), ...heimdallEnemies(live.previous));
   }
   // (s59) The two switches for what Heimdall does beside the log, both on unless turned off.
   const sw = (key, label, about) => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = userSettings[key] !== 'off';
-    box.addEventListener('change', async () => { await saveSettings({ [key]: box.checked ? 'on' : 'off' }); });
+    box.addEventListener('change', async () => { await saveSettings({ [key]: box.checked ? 'on' : 'off' }); box.checked = userSettings[key] !== 'off'; });   // (a change that wasn't saved goes back)
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, label)), el('p', { class: 'dim' }, about));
   };
   // (plan 55) The 10-second line's colour; (2026-12-18) the mission's faint white band, off unless turned on.
   const trailColour = () => {
     const pick = el('select', {}, ...[['cyan', 'Cyan'], ['green', 'Green'], ['yellow', 'Yellow'], ['magenta', 'Magenta']].map(([v, t]) => el('option', { value: v }, t)));
     pick.value = userSettings.liveTrailColour || 'cyan';
-    pick.addEventListener('change', async () => { await saveSettings({ liveTrailColour: pick.value }); });
+    pick.addEventListener('change', async () => { await saveSettings({ liveTrailColour: pick.value }); pick.value = userSettings.liveTrailColour || 'cyan'; });
     return el('div', { class: 'setting-row' }, el('label', {}, el('strong', {}, 'The trail\'s colour '), pick), el('p', { class: 'dim' }, 'The colour of the last 10 seconds\' line.'));
   };
   const trailBand = () => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = userSettings.liveTrailBand === 'on';
-    box.addEventListener('change', async () => { await saveSettings({ liveTrailBand: box.checked ? 'on' : 'off' }); });
+    box.addEventListener('change', async () => { await saveSettings({ liveTrailBand: box.checked ? 'on' : 'off' }); box.checked = userSettings.liveTrailBand === 'on'; });
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Show the ground covered this mission')), el('p', { class: 'dim' }, 'A faint white band under the line over all the ground you covered in the mission.'));
   };
   // (2026-12-22) Vendor prices read from the confirm panel: off unless turned on (on only when the setting says on).
   const vendorPrices = () => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = userSettings.liveVendorPrices === 'on';
-    box.addEventListener('change', async () => { await saveSettings({ liveVendorPrices: box.checked ? 'on' : 'off' }); });
+    box.addEventListener('change', async () => { await saveSettings({ liveVendorPrices: box.checked ? 'on' : 'off' }); box.checked = userSettings.liveVendorPrices === 'on'; });
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Read vendor prices from the screen')), el('p', { class: 'dim' }, 'At a vendor whose prices change (rotating wares, weekly prices), the price shows only on a ware\'s confirm panel. With this on, while a vendor screen is up, Pantheon looks at the middle of the game\'s window a few times a second (its own picture, also when the game is behind other windows) and reads each confirm panel that comes up once: the ware and its cost in each currency (never what you own). The confirm panel is part of buying: Pantheon never asks you to open one. The picture is read and thrown away at once. The prices show in Ebisu, Shops. Pantheon only reads the screen: it never clicks, and never asks you to open a panel.'));
   };
   parts.push(el('h2', {}, 'Beside the log'),
@@ -850,7 +889,7 @@ function renderHeimdall() {
     trailColour(),
     trailBand(),
     vendorPrices(),
-    sw('liveScreen', 'Read the game\'s screen', 'While Warframe runs, in front or behind other windows (its own window only, never the screen), Pantheon looks at a boss\'s health bar, the mission panel\'s numbers in a fissure the reactant counts and, at the ship\'s 1999 computer, which calendar day is open. Pictures are read and thrown away at once, never kept.'));
+    sw('liveScreen', 'Read the game\'s screen', 'While Warframe runs, in front or behind other windows (its own window only, never the screen), Pantheon looks at a boss\'s health bar, the mission panel\'s numbers in a fissure the reactant counts and, at the ship\'s 1999 computer, which calendar day is open. In a Fornax Spy mission it also listens to the game\'s own sound for the chime of a vault\'s Joker. Pictures and sound are used and thrown away at once, never kept.'));
   return parts;
 }
 

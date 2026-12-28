@@ -9,10 +9,9 @@
 # that is stored here.
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read- and Save-PantheonOwnFile: a list read and saved whole
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
-$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:MaxGoals = 200
 $script:LastGoalProblem = $null
 
@@ -72,16 +71,11 @@ function Get-PantheonGoals {
     # The saved goals in their order (first = served first). A damaged file falls back to its .prev copy, then to none.
     param($Settings)
     $path = Get-PantheonGoalsPath -Settings $Settings -Read
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
-            $list = @()
-            foreach ($g in @($data.goals)) { $clean = ConvertTo-PantheonGoal -Value $g; if ($clean) { $list += $clean } }
-            return @($list | Sort-Object -Property @{ Expression = { $_.order } }, @{ Expression = { $_.createdAt } })
-        } catch { continue }
-    }
-    return @()
+    $data = Read-PantheonOwnFile -Path $path -Needs 'goals'
+    if (-not $data) { return @() }
+    $list = @()
+    foreach ($g in @($data.goals)) { $clean = ConvertTo-PantheonGoal -Value $g; if ($clean) { $list += $clean } }
+    return @($list | Sort-Object -Property @{ Expression = { $_.order } }, @{ Expression = { $_.createdAt } })
 }
 
 function Save-PantheonGoalList {
@@ -90,9 +84,7 @@ function Save-PantheonGoalList {
     $folder = Split-Path $path
     if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; goals = @($Goals) }) -Depth 4
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
-    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json $json
 }
 
 function Save-PantheonGoal {

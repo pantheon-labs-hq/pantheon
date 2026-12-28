@@ -42,6 +42,10 @@ Object.assign(ctx, {
   api: async p => { if (/^\/api\/trails\/layers/.test(p)) { const a = ctx.layersAnswer; if (a instanceof Error) throw a; return a; } throw new Error('not made up here: ' + p); },
   friendsSaveBlob: async () => ctx.saveAnswer
 });
+// A missed answer is asked for again (main.js); the waits are kept here and run by the test.
+const waits = [], mainSource = source('app/js/main.js').replace(/\r\n/g, '\n'), from = mainSource.indexOf('const readsFailed');
+ctx.waitFor = f => { waits.push(f); return waits.length; };
+vm.runInContext(mainSource.slice(from, mainSource.indexOf('// Draws a page again after such a read', from)).replace(/setTimeout\(/g, 'waitFor('), ctx, { filename: 'main.js' });
 vm.runInContext(source('app/js/lachesis-trail.js'), ctx, { filename: 'lachesis-trail.js' });
 
 const results = [];
@@ -116,6 +120,34 @@ const button = (d, words) => all(d, n => n.tag === 'button' && text(n) === words
   check('a first sketch is said to be one, until the finished map is there', /first sketch\. The finished map is being drawn/.test(making) && !/sketch/.test(made), making + ' | ' + made);
   const kept = loop; ctx.lachesisTrailRow({ startedAt: T0 - 100 * minute, endedAt: T0 - 90 * minute });
   check('an old mission is not asked about again', kept.stopped && loop === kept);
+
+  // One missed answer (the helper busy) is no "no map kept": a mission long over is asked about again too, and the list's buttons.
+  const old = { startedAt: T0 - 500 * minute, endedAt: T0 - 490 * minute }; answer = new Error('HTTP 503'); waits.length = 0;
+  ctx.lachesisTrailRow(old); await settle(); const missed = ctx.lachesisTrailRow(old), asks = waits.length; await waits.pop()(); await settle(); const still = waits.length;
+  answer = { trail: { startedAt: old.startedAt, savedAt: 1, picture: 'x.png', movingS: 5 }, pictureAt: '1' }; await waits.pop()(); await settle();
+  check('an old mission whose answer was missed is asked about again until it comes', missed === null && asks === 1 && still === 1 && !!ctx.lachesisTrailRow(old) && !waits.length, [asks, still, waits.length].join());
+  ctx.api = async p => { if (p === '/api/trails') { if (answer instanceof Error) throw answer; return { trails: [{ startedAt: old.startedAt, mapLayer: 'a' }] }; } throw new Error(p === 'none' ? '' : 'HTTP 503'); };
+  answer = new Error('HTTP 503'); ctx.lachesisTrailMaps(old); await settle(); answer = null; await waits.pop()(); await settle();
+  check('the Map buttons too', ctx.lachesisTrailMaps(old).length === 1 && !waits.length);
+  // A small picture that couldn't be read is not called gone.
+  ctx.api = async p => { throw new Error(/layers/.test(p) ? 'HTTP 404' : 'HTTP 503'); };
+  await ctx.lachesisTrailButton(old, { [old.startedAt]: [old] }).fire('click'); await settle();
+  const said = all(dialogs[dialogs.length - 1], n => n.attrs && n.attrs.role === 'status').map(text).join(' ');
+  check('a small picture that could not be read is said to be so, with Try again', /couldn.t be read/.test(said) && !/any more/.test(said), said);
+
+  // The tab with the last week's replays: seven days, newest first, each with the mission it belongs to; the page says when there is none.
+  const week = [1, 8, 3].map(d => ({ startedAt: T0 - d * 1440 * minute, name: 'D' + d, mapLayer: 'a' })), mine = [{ startedAt: week[2].startedAt + 500, name: 'Mine' }], listed = ctx.lachesisReplays(mine, week, T0);
+  check('the replays of the last seven days, newest first, with their missions', listed.map(r => r.row.name).join() === 'D1,D3' && listed[0].mission === null && listed[1].mission === mine[0]);
+  Object.assign(ctx, { missionPlace: m => m.name, missionTypeLabel: () => 'Spy', formatLocal: () => 'then', spanLabel: () => 'long' }); ctx.show = () => { };
+  ctx.api = async p => { if (p === '/api/trails') return { trails: week }; throw new Error('HTTP 404'); }; vm.runInContext('lachesisTrailKeptMaps.key = null; lachesisTrailKeptMaps.done = false; lachesisTrailKeptMaps.rows = [];', ctx);
+  const reading = text(ctx.lachesisReplaySection(mine, { startedAt: T0 })); await settle(); const shownTab = ctx.lachesisReplaySection(mine, { startedAt: T0 });
+  check('while the maps are read it says so, then a card each with Play and Make a video; Post only where the feed takes one', /Reading the kept maps/.test(reading) && all(shownTab, x => x.tag === 'li').length === 2 && all(shownTab, x => x.tag === 'button').map(text).filter(Boolean).join() === 'Play,Make a video,Play,Make a video', text(shownTab));
+  vm.runInContext('lachesisTrailKeptMaps.rows = [];', ctx); const empty = text(ctx.lachesisReplaySection([], { startedAt: T0 }));
+  check('with none it says why', /No map was kept in the last seven days/.test(empty), empty);
+
+  // A trail cut at its start, as when Pantheon was restarted in the mission: by its row, or by its path's first time.
+  const at = s => ({ panels: [{}, { times: [[null, T0 + s * 1000, T0 + 900000]] }] }), late = [[{ startedAt: T0, lateS: 348 }, at(0)], [{ startedAt: T0 }, at(348)], [{ startedAt: T0 }, at(60)], [{ startedAt: T0 }, { panels: [{}] }]].map(q => ctx.lachesisTrailLate(q[0], q[1]));
+  check('a map that misses its mission\'s beginning says how much', /the first 5 min 48 s are missing/.test(late[0]) && late[1] === late[0] && late[2] === '' && late[3] === '', late.join('|'));
 
   const passed = results.filter(Boolean).length;
   console.log(passed + '/' + results.length);

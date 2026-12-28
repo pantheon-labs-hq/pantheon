@@ -9,7 +9,7 @@
   // Each stop: id, title, text (what the guide says), targets (selectors, the first one on screen is lit up; none =
   // a stop with nothing to light, always shown), page (opened first), menu (the Start menu is opened first), only
   // ('desktop' or 'pages': the layout it belongs to), pagesText (the words in the Pages layout, when they differ), ai
-  // (shown only while the local AI is on).
+  // (shown only while Metis can be asked: by its built-in answers, on at first, or the local AI).
   const STOPS = [
     { id: 'welcome', title: 'Welcome', text: 'Hi. I\'ll show you the main parts of Pantheon. It takes about two minutes. Use Next and Back, or the arrow keys, and Esc to stop. The button in the corner turns my voice off and on.' },
     { id: 'desktop', only: 'desktop', targets: ['#deskArea'], title: 'Your desktop', text: 'This is your desktop. Every page opens in a window of its own. Drag a window by its title bar, size it from its corner, and drop it on an edge of the screen to fill half of it.' },
@@ -27,13 +27,13 @@
     { id: 'hephaestus', page: 'hephaestus', targets: ['#main .subtabs-wrap', '#main'], title: 'Build', text: 'Build, called Hephaestus, is where you build a weapon, a Warframe, a companion and more. These tabs switch between them, and the numbers change as you place mods.' },
     { id: 'athena', page: 'athena', targets: ['#main .subtabs-wrap', '#main'], title: 'Enemies', text: 'Enemies, called Athena, puts your builds against each enemy, to show which of them kills fastest.' },
     { id: 'ganesha', page: 'ganesha', targets: ['#main .subtabs-wrap', '#main'], title: 'Goals', text: 'Goals, called Ganesha: pick something you want, and it shows every part it takes, what it costs and where to get it.' },
-    { id: 'ask', ai: true, page: 'ganesha', targets: ['#main .ask-about'], title: 'Ask about this', text: 'With the local AI on, cards like this one have an Ask about this button. It opens Cephalon Metis with the card\'s details, ready for your question.' },
+    { id: 'ask', ai: true, page: 'ganesha', targets: ['#main .ask-about'], title: 'Ask about this', text: 'Cards like this one have an Ask about this button. It opens Cephalon Metis with the card\'s details, ready for your question.' },
     { id: 'kairos', page: 'kairos', targets: ['#main .subtabs-wrap', '#main'], title: 'World', text: 'World, called Kairos, shows what is on in the game now: fissures, the sortie, invasions, Baro and the open worlds\' day and night, and the game\'s weekly screens: Nightwave, the Dark Refractory, Archimedea and the Helminth.' },
     { id: 'ebisu', page: 'ebisu', targets: ['#main .subtabs-wrap', '#main'], title: 'Shops', text: 'Shops, called Ebisu, lists what each vendor and syndicate sells, and your standing with each.' },
     { id: 'lachesis', page: 'lachesis', targets: ['#main .subtabs-wrap', '#main'], title: 'Missions', text: 'Missions, called Lachesis, keeps the missions you played and what each one gave you.' },
     { id: 'muninn', page: 'muninn', targets: ['#main .subtabs-wrap', '#main'], title: 'Inventory', text: 'Inventory, called Muninn, shows everything you own. If Pantheon has not found your account yet, this is where you bring it in.' },
     { id: 'mimir', page: 'mimir', targets: ['#main .subtabs-wrap', '#main'], title: 'Look up', text: 'Look up, called M\u00edmir, finds any item in the game, with where it drops and its numbers.' },
-    { id: 'settings', page: 'settings', targets: ['#main .subtabs-wrap', '#main'], title: 'Settings', text: 'Settings holds the themes, the text size, the desktop\'s options, updates and the local AI.' },
+    { id: 'settings', page: 'settings', targets: ['#main .subtabs-wrap', '#main'], title: 'Settings', text: 'Settings holds the themes, the text size, the desktop\'s options, updates and Cephalon Metis.' },
     { id: 'bye', title: 'That\'s the tour', text: 'That\'s the tour. I\'ll put things back as they were. You can take it again any time from the bottom of Go to, or of the Start menu on the desktop.' }
   ];
 

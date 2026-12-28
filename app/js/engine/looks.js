@@ -7,7 +7,7 @@
 //          place holds a game path ("/Lotus/Upgrades/Skins/...") or the 24-hex id of an owned copy of a skin, kept in
 //          the inventory's WeaponSkins list with its game path.
 //   pricol, attcol, syancol, sigcol, eyecol: colour blocks (the item, its attachments, the syandana, the sigil, the
-//          eyes). Each has slots t0..t3 (primary to quaternary), m0, m1 (the accents) and en, e1 (the energy colours),
+//          eyes). Each has slots t0..t3 (primary to tertiary, accents), m0, m1 (the emissive colours) and en, e1 (the energy colours),
 //          each a colour as a signed 32-bit ARGB number. An unset block is an empty list.
 // This file runs in chakra.dll too: no `??`, no `?.`, no `{ ...object }`, no bare `globalThis`.
 (function (global) {
@@ -20,9 +20,12 @@
     { key: 'sigcol', label: 'Sigil' },
     { key: 'eyecol', label: 'Eyes' }
   ];
+  // (2026-12-28) The game's menu has eight: Primary, Secondary, Tertiary, Accents, two Emissive and two Energy colours
+  // (https://wiki.warframe.com/Warframe_Cosmetics, read 2026-12-28 [S]). t3, m0 and m1 were called Quaternary, Accents and
+  // Second accents before; that t3 is Accents and m the Emissive ones follows from that list's order [?].
   const SLOTS = [
-    { key: 't0', label: 'Primary' }, { key: 't1', label: 'Secondary' }, { key: 't2', label: 'Tertiary' }, { key: 't3', label: 'Quaternary' },
-    { key: 'm0', label: 'Accents' }, { key: 'm1', label: 'Second accents' }, { key: 'en', label: 'Energy' }, { key: 'e1', label: 'Second energy' }
+    { key: 't0', label: 'Primary' }, { key: 't1', label: 'Secondary' }, { key: 't2', label: 'Tertiary' }, { key: 't3', label: 'Accents' },
+    { key: 'm0', label: 'Emissive' }, { key: 'm1', label: 'Emissive 2' }, { key: 'en', label: 'Energy' }, { key: 'e1', label: 'Energy 2' }
   ];
   const HEX24 = /^[0-9a-f]{24}$/i;
   const two = n => (n < 16 ? '0' : '') + n.toString(16).toUpperCase();
@@ -163,7 +166,7 @@
     const places = at.map(x => {
       const w = x.palette.width;
       return { id: x.palette.id, name: x.palette.name, owned: own.has(x.palette.id), position: x.pos + 1, row: w ? Math.floor(x.pos / w) + 1 : 0, column: w ? x.pos % w + 1 : 0 };
-    }).sort((a, b) => (b.owned - a.owned) || a.name.localeCompare(b.name) || a.position - b.position);
+    }).sort((a, b) => (b.owned - a.owned) || (/^Color Picker/.test(a.name) - /^Color Picker/.test(b.name)) || a.name.localeCompare(b.name) || a.position - b.position);
     return { custom: !places.length, total: places.length, places: places.slice(0, max || 3) };
   }
   function placeText(p) { return p.row ? p.name + ', row ' + p.row + ', column ' + p.column : p.name + ', position ' + p.position; }
@@ -191,8 +194,12 @@
   // .../SundialL, "Tannukai Chest Plate" .../TnShinaiArmorC), Scarves (syandanas), Sigils, Clan (emblems), Effects
   // (ephemeras), Crowns (signas), Sentinels/Masks, /Wings, /Tails, Kubrows/Collars, HolsterCustomizations, MeleeDangles.
   // [S] from the export's names. The place only says the side of a pair: a Warframe's arm armour at place 1 is the
-  // left (Banshee's own arm armour, .../BansheeArmLeftArmor, is kept there), at place 9 the right; legs at 2 and 10 are
-  // drawn on the same sides by that pairing [?] (no leg part names its side there), so they are not called left or right.
+  // left (Banshee's own arm armour, .../BansheeArmLeftArmor, is kept there), at place 9 the right; legs at 2 and 10 follow
+  // the same pairing (no leg part names its side there; the source below does).
+  // (2026-12-28) A Warframe's places are named in another open-source app, WFHelper (ProfileAppearance.svelte, SUIT_SLOT_KEYS,
+  // https://github.com/WFHelper/WFHelper, read 2026-12-28 [S]): 0 helmet, 1 and 9 left and right shoulder, 2 and 10 left and
+  // right leg, 5 animation, 6 syandana, 7 skin, 8 chest, 12 front sigil, 13 back sigil, 16 ephemera, 25 signa. It agrees with
+  // what was told from the paths, so legs and sigils have their side now.
   // A part none of this places goes under "Other parts" with its own name: nothing is guessed.
   // AREAS: the body's cells, in reading order (the narrow-window list keeps this order).
   const AREAS = ['head', 'back', 'larm', 'chest', 'rarm', 'marks', 'skin', 'lleg', 'rleg', 'feet', 'holster', 'attach', 'other'];
@@ -204,7 +211,12 @@
   function placeOf(path, place, kind, name) {
     const p = String(path || ''), last = p.split('/').pop() || '', k = String(kind || 'O');
     const side = (a, l, r) => (place === 9 || place === 10 ? r : place === 1 || place === 2 ? l : a);
+    // (2026-12-28, the owner: "sigils can be two separate front and back selections")
+    const sigil = k === 'F' && place === 12 ? 'Front sigil' : k === 'F' && place === 13 ? 'Back sigil' : 'Sigil';
     if (/\bSyandana$/.test(String(name || ''))) return { area: 'back', label: 'Syandana' };
+    const called = (/ (Signa|Ephemera|Sigil|Emblem)$/.exec(String(name || '')) || [])[1];   // (2026-12-28) a few lie in a holiday's folder
+    if (called) return { area: { Signa: 'head', Ephemera: 'feet' }[called] || 'marks', label: called === 'Sigil' ? sigil : called };
+    if (/ Animation Set$/.test(String(name || ''))) return { area: 'other', label: 'Animation set' };
     if (/\/Skins\/Armor\//.test(p)) {
       // The part's English name says it first ("... Chest Plate", "... Leg Plates", "Left ... Shoulder Guard"); else its path's
       // name without the trailing "Armor" ("Dex2020ArmorCArmor" -> "Dex2020ArmorC"). A "Left"/"Right" in either wins.
@@ -213,6 +225,7 @@
       const what = /Chest|Torso/i.test(t) ? 'c' : /\b(Legs?|Knee)\b/i.test(t) ? 'l' : /\b(Shoulders?|Arms?)\b/i.test(t) ? 'a'
         : /Chest/.test(n2) || /C$/.test(n2) ? 'c' : /Leg$/.test(n2) || /L$/.test(n2) ? 'l' : /Arm$/.test(n2) || /A$/.test(n2) ? 'a' : '';
       if (what === 'c') return { area: 'chest', label: 'Chest armour' };
+      if (what === 'l' && !named && k === 'F' && (place === 2 || place === 10)) return place === 2 ? { area: 'lleg', label: 'Left leg armour' } : { area: 'rleg', label: 'Right leg armour' };
       if (what === 'l') return { area: named === 'l' ? 'lleg' : named === 'r' ? 'rleg' : side('lleg', 'lleg', 'rleg'), label: named === 'l' ? 'Left leg armour' : named === 'r' ? 'Right leg armour' : 'Leg armour' };
       if (what === 'a') {
         const s = named || (place === 1 ? 'l' : place === 9 ? 'r' : '');
@@ -221,13 +234,13 @@
       return { area: k === 'F' && place === 11 ? 'back' : 'other', label: k === 'F' && place === 11 ? 'Back attachment' : 'Armour' };
     }
     if (/\/Scarves\//.test(p)) return { area: 'back', label: 'Syandana' };
-    if (/\/Sigils\//.test(p)) return { area: 'marks', label: 'Sigil' };
+    if (/\/Sigils\//.test(p)) return { area: 'marks', label: sigil };
     if (/\/Skins\/Clan\//.test(p)) return { area: 'marks', label: 'Emblem' };
     if (/\/Skins\/Effects\//.test(p)) return { area: 'feet', label: 'Ephemera' };
     if (/\/Crowns\//.test(p)) return { area: 'head', label: 'Signa' };
     if (/\/Masks\//.test(p)) return { area: 'head', label: 'Mask' };
     if (/\/Heads\//.test(p)) return { area: 'head', label: 'Head' };
-    if (/Helmet/i.test(last)) return { area: 'head', label: 'Helmet' };
+    if (/Helmet/i.test(last) || / Helmet$/.test(String(name || ''))) return { area: 'head', label: 'Helmet' };
     if (/\/Wings\//.test(p)) return { area: side('back', 'larm', 'rarm'), label: 'Wings' };
     if (/\/Tails\//.test(p)) return { area: 'back', label: 'Tail' };
     if (/\/Collars\//.test(p)) return { area: 'chest', label: 'Collar' };
@@ -237,7 +250,7 @@
     if (/Projectile/i.test(last)) return { area: 'attach', label: 'Projectile' };
     if (/\/BodyTypes\//.test(p)) return { area: 'skin', label: 'Body' };
     if (/\/Patterns\//.test(p)) return { area: 'skin', label: 'Pattern' };
-    if (/Skin$/i.test(last)) return { area: 'skin', label: 'Skin' };
+    if (/Skin$/i.test(last) || / Skin$/.test(String(name || ''))) return { area: 'skin', label: 'Skin' };
     if (k === 'F' && place === 11) return { area: 'back', label: 'Back attachment' };
     return { area: 'other', label: '' };
   }

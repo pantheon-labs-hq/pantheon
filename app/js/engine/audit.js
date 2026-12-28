@@ -10,7 +10,7 @@
   const SECTION_LABEL = {
     missionRewards: 'Mission', relicRewards: 'Relic', keyRewards: 'Key', transientRewards: 'Activity', sortieRewards: 'Sortie',
     cetusRewards: 'Cetus bounty', solarisRewards: 'Orb Vallis bounty', deimosRewards: 'Cambion Drift bounty', zarimanRewards: 'Zariman bounty',
-    entratiLabRewards: "Albrecht's Laboratories bounty", hexRewards: 'Hex bounty', modByAvatar: 'Enemy (mod)', blueprintByAvatar: 'Enemy (blueprint/item)',
+    entratiLabRewards: "Albrecht's Laboratories bounty", hexRewards: 'Hex bounty', tauRewards: 'Fornax bounty', modByAvatar: 'Enemy (mod)', blueprintByAvatar: 'Enemy (blueprint/item)',
     resourceByAvatar: 'Enemy (resource)', sigilByAvatar: 'Enemy (sigil)', additionalItemByAvatar: 'Enemy (item)', relicByAvatar: 'Enemy (relic)'
   };
   // The variant tables a mission's mode adds on top of its node (DE's "Dynamic Location Rewards" titles).
@@ -18,7 +18,7 @@
   // Sections that pay out for a kind of mission rather than a node: the relic opened in a fissure, the sortie or
   // Archon Hunt's reward, a bounty stage, an activity (Arbitrations, Kuva Siphon...). A gain found only in these
   // may be the mission's own reward, so it is never moved out of a mission's rewards (R146 fix).
-  const BOUNTY_SECTIONS = ['cetusRewards', 'solarisRewards', 'deimosRewards', 'zarimanRewards', 'entratiLabRewards', 'hexRewards'];
+  const BOUNTY_SECTIONS = ['cetusRewards', 'solarisRewards', 'deimosRewards', 'zarimanRewards', 'entratiLabRewards', 'hexRewards', 'tauRewards'];
   const CONTEXT_SECTIONS = ['relicRewards', 'sortieRewards', 'keyRewards', 'transientRewards'].concat(BOUNTY_SECTIONS);
   // When the mission's name, mode, rule set or reward deck says what it was, those sections count as its own
   // (a whole section is written 'section|*'). Words only: no EE.log line for these has been seen on real logs yet.
@@ -482,20 +482,19 @@
     return where + ': ' + parts.join(', ');
   }
 
-  // DE's tables vs the community copy (WFCD all.json): mission tables the copy lacks (it keeps one per node).
+  // DE's tables vs the community copy (WFCD all.json): mission tables the copy lacks. Both named as the drop index names a
+  // place (PantheonDrops.missionPlace). (2026-12-27) DE's "Venus/Flexa (Skirmish) Extra" and the copy's "Flexa (Extra)"
+  // were never paired, so over fifty tables the copy does have counted as lacking.
   function compareWithCommunity(index, all) {
-    // The copy keys a table by node ("Apollodorus", gameMode "Survival") or node + variant ("Terminus (Caches)");
-    // DE writes "Mercury/Apollodorus (Survival)", "Mercury/Terminus (Caches)", "Event: Mercury/Neruda (Caches)".
     const have = new Set();
     let communityTables = 0;
     for (const [planet, nodes] of Object.entries((all && all.missionRewards) || {})) {
       for (const [node, info] of Object.entries(nodes || {})) {
         communityTables++;
-        have.add(norm(planet + '/' + node));
-        have.add(norm(planet + '/' + node + ' (' + ((info && info.gameMode) || '') + ')'));
+        have.add(norm(node.replace(/ \(Hard\)$/, '') + ', ' + planet + ' (' + ((info && info.gameMode) || '') + ')'));
       }
     }
-    const missing = index.titles.missionRewards.filter(t => { const bare = t.replace(/^Event:\s*/i, ''); return !have.has(norm(t)) && !have.has(norm(bare)); });
+    const missing = index.titles.missionRewards.filter(t => !have.has(norm(PantheonDrops.missionPlace(t) || t)));
     return { deTables: index.titles.missionRewards.length, communityTables, missing };
   }
 

@@ -7,7 +7,7 @@
 # sum and every field, each time it opens one (PantheonAccountShare.readAccountFile). Nothing is fetched or sent.
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read- and Save-PantheonOwnFile: a list read and saved whole
 
 $script:FriendsUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:MaxFriendBytes = 16MB
@@ -21,11 +21,9 @@ function Get-PantheonFriendsRoot { param($Settings) return (Join-Path $Settings.
 function Read-PantheonFriendsList {
     param($Settings)
     $path = Join-Path (Get-PantheonFriendsRoot -Settings $Settings) 'friends.json'
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        try { return @((([System.IO.File]::ReadAllText($candidate, $script:FriendsUtf8)) | ConvertFrom-Json).friends | Where-Object { $_ -and ([string]$_.id) -match '^f[0-9a-f]{12}$' }) } catch { continue }
-    }
-    return @()
+    $data = Read-PantheonOwnFile -Path $path -Needs 'friends'
+    if (-not $data) { return @() }
+    return @($data.friends | Where-Object { $_ -and $_.PSObject.Properties['id'] -and ([string]$_.id) -match '^f[0-9a-f]{12}$' })
 }
 
 function Write-PantheonFriendsList {
@@ -33,9 +31,7 @@ function Write-PantheonFriendsList {
     $root = Get-PantheonFriendsRoot -Settings $Settings
     if (-not (Test-Path -LiteralPath $root)) { [void](New-Item -ItemType Directory -Path $root -Force) }
     $path = Join-Path $root 'friends.json'
-    $part = $path + '.part'
-    [System.IO.File]::WriteAllText($part, ((([ordered]@{ friends = @($List) }) | ConvertTo-Json -Depth 4)), $script:FriendsUtf8)
-    Move-PantheonFileOver -From $part -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json (([ordered]@{ friends = @($List) }) | ConvertTo-Json -Depth 4)
 }
 
 function Get-PantheonFriends {

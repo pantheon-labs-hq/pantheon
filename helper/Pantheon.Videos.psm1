@@ -93,7 +93,7 @@ function Write-PantheonVideosLog {
     $dir = Join-Path $Settings.DataRoot 'logs'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $line = ([ordered]@{ at = (Get-PantheonVideosNow); url = $Url; ok = $Ok; bytes = $Bytes; problem = $Problem } | ConvertTo-Json -Compress) + "`n"
-    [IO.File]::AppendAllText((Join-Path $dir 'requests.jsonl'), $line, $script:VidUtf8)
+    try { [IO.File]::AppendAllText((Join-Path $dir 'requests.jsonl'), $line, $script:VidUtf8) } catch { Write-Verbose 'the request was not noted' }   # a full disk: what was read still counts
 }
 
 function Get-PantheonVideosFixtureName {
@@ -140,9 +140,11 @@ function Invoke-PantheonVideosGet {
             $stream = $resp.GetResponseStream()
             $buffer = New-Object IO.MemoryStream
             $chunk = New-Object byte[] 65536
+            $whole = [System.Diagnostics.Stopwatch]::StartNew()
             while (($n = $stream.Read($chunk, 0, $chunk.Length)) -gt 0) {
                 $buffer.Write($chunk, 0, $n)
                 if ($buffer.Length -gt $script:VidMaxBytes) { throw 'The answer was unexpectedly large' }
+                if ($whole.ElapsedMilliseconds -gt 180000) { throw 'The answer took too long' }   # a server that sends a little now and then would hold this work for ever
             }
             $result.text = $script:VidUtf8.GetString($buffer.ToArray())
         } finally { $resp.Close() }

@@ -19,6 +19,8 @@
 # At most 40 panels a run and 20 MB in all. Gone again: on hold, never by age for now (it was
 # 3 days; 2026-12-25, the owner: no screen reading may get worse): the pictures stay until this reader gives the same results on them before and after, and is proven in play (the list of proven
 # readers in helper\Pantheon.PictureData.psm1). Then: 3 again.
+# (2026-12-27, two real visits read right) Meanwhile only examples stay (Limit-PantheonVendorKeep): of the panels read surely
+# the newest of each kind (its currencies), and the newest ten unsure ones and ten looks at a missed panel.
 # With 20 MB there nothing more is kept. Clear-PantheonVendorKeep (tools\Measure-VendorPanels.ps1 -Delete) removes the lot.
 # The reader's thread hands over copies of its pictures (Add-PantheonVendorKeepLook) and they are written only once the
 # panel is done with (Save-PantheonVendorKeep), so no price waits for the disk.
@@ -34,6 +36,7 @@ function New-PantheonVendorKeep {
     # The keeper's state for one folder; old pictures go at once.
     param([Parameter(Mandatory = $true)][string]$Root)
     [void](Clear-PantheonVendorKeep -Root $Root -OlderThanDays $script:KeepDays)
+    [void](Limit-PantheonVendorKeep -Root $Root)
     return @{ root = $Root; panels = 0; up = @{}; blank = (New-Object System.Collections.ArrayList); blanks = 0 }
 }
 
@@ -55,6 +58,30 @@ function Clear-PantheonVendorKeep {
     }
     if (-not [IO.Directory]::GetFileSystemEntries($Root).Length) { [IO.Directory]::Delete($Root) }
     return $gone
+}
+
+function Limit-PantheonVendorKeep {
+    # Only examples stay (see the top). A picture with no line in panels.jsonl is a look at a missed panel. The lines stay:
+    # they are the readings. Gives how many files went.
+    param([Parameter(Mandatory = $true)][string]$Root)
+    $list = Join-Path $Root 'panels.jsonl'
+    if (-not [IO.File]::Exists($list)) { return 0 }
+    $known = @{}
+    $items = @(foreach ($l in [IO.File]::ReadAllLines($list)) {
+        $o = $null; try { $o = ConvertFrom-Json -InputObject $l } catch { continue }
+        if (-not $o -or $null -eq $o.PSObject.Properties['at'] -or $known[[string]$o.at]) { continue }
+        $known[[string]$o.at] = $true
+        $kind = (@(if ($null -ne $o.PSObject.Properties['costs']) { foreach ($c in @($o.costs)) { if ($c) { [string]$c.currency } } }) | Sort-Object) -join '+'
+        @{ at = [long]$o.at; kind = $kind; group = 'unsure'; done = [bool]($null -ne $o.PSObject.Properties['sure'] -and $o.sure); mark = '{"at":' + [string]$o.at + ','
+            files = @((Join-Path $Root "$($o.at)-first.png"), (Join-Path $Root "$($o.at)-last.png")) }
+    })
+    $items += @(foreach ($f in [IO.Directory]::GetFiles($Root, '*-first.png')) {
+        $m = [regex]::Match([IO.Path]::GetFileName($f), '^(\d{13})-first\.png$')
+        if ($m.Success -and -not $known[$m.Groups[1].Value]) { @{ at = [long]$m.Groups[1].Value; kind = ''; group = 'missed'; done = $false; mark = '{"at":' + $m.Groups[1].Value + ','; files = @($f) } }
+    })
+    # (a line whose pictures are gone already takes no example's place)
+    $items = @($items | Where-Object { @($_.files | Where-Object { [IO.File]::Exists($_) }).Count })
+    return (Limit-PantheonExamples -Root $Root -Items $items -Data $list -PerKind 1 -Doubtful 10).files
 }
 
 function Add-PantheonVendorKeepMiss {
@@ -156,9 +183,10 @@ function Save-PantheonVendorKeep {
                 costs = @(if ($r) { foreach ($c in @($r.costs)) { [ordered]@{ amount = [long]$c.amount; currency = $c.currency; uncertain = [bool]$c.uncertain } } })
                 missing = $(if ($r) { @($r.missing).Count } else { 0 }); flags = @(if ($r) { @($r.flags) }) }
             [IO.File]::AppendAllText((Join-Path $Keep.root 'panels.jsonl'), (ConvertTo-Json -InputObject $line -Compress -Depth 4) + "`n", $script:KeepUtf8)
+            [void](Limit-PantheonVendorKeep -Root $Keep.root)
         } finally { if ($u.first) { $u.first.Dispose() }; if ($u.last) { $u.last.Dispose() } }
     }
     return $written
 }
 
-Export-ModuleMember -Function New-PantheonVendorKeep, Clear-PantheonVendorKeep, Add-PantheonVendorKeepMiss, Add-PantheonVendorKeepBlank, Save-PantheonVendorKeepBlank, Test-PantheonVendorKeepWanted, Add-PantheonVendorKeepLook, Save-PantheonVendorKeep
+Export-ModuleMember -Function New-PantheonVendorKeep, Clear-PantheonVendorKeep, Limit-PantheonVendorKeep, Add-PantheonVendorKeepMiss, Add-PantheonVendorKeepBlank, Save-PantheonVendorKeepBlank, Test-PantheonVendorKeepWanted, Add-PantheonVendorKeepLook, Save-PantheonVendorKeep

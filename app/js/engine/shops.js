@@ -398,13 +398,23 @@
     return out.sort((a, b) => (a.shop === b.shop ? String(a.tile.ware.name).localeCompare(String(b.tile.ware.name)) : a.shop.localeCompare(b.shop)));
   }
   // The wares that sell a thing (by its game id, or by the id of what a blueprint builds): [{ tag, shop, ware }].
+  // Each shop's wares by id are worked out once per list of wares: a page asks once for every goal, and going through
+  // the whole table each time took most of the Shopping list's opening. A shop whose stock changes gets a new list
+  // (Varzia, ebisu.js), so it is read afresh; an old list's index goes with it.
+  const wareIndexes = new WeakMap();
+  function wareIndex(wares) {
+    let byId = wareIndexes.get(wares);
+    if (!byId) {
+      byId = new Map();
+      for (const w of wares) for (const id of new Set((w.types || []).concat(w.product || '').map(x => O().plain(x)))) { const l = byId.get(id); if (l) l.push(w); else byId.set(id, [w]); }
+      wareIndexes.set(wares, byId);
+    }
+    return byId;
+  }
   function waresFor(id, ctx) {
     const want = O().plain(id), out = [];
     const shops = (ctx.table && ctx.table.shops) || {};
-    for (const tag of Object.keys(shops)) for (const w of shops[tag].wares || []) {
-      const ids = (w.types || []).map(O().plain);
-      if (ids.indexOf(want) >= 0 || O().plain(w.product || '') === want) out.push({ tag, shop: shops[tag].name, ware: w });
-    }
+    for (const tag of Object.keys(shops)) for (const w of (shops[tag].wares && wareIndex(shops[tag].wares).get(want)) || []) out.push({ tag, shop: shops[tag].name, ware: w });
     return out;
   }
 

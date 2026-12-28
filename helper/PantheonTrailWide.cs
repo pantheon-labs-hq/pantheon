@@ -826,7 +826,7 @@ namespace Pantheon
         void ByLog() { Twins = LogJoined = 0; ByLog(false); ByLog(true); }
         void ByLog(bool corner)
         {
-            List<Told3> log; lock (Gate) log = new List<Told3>(told); if (log.Count < 4) return; var legs = new List<Leg>();
+            var log = Stood(); if (log.Count < 4) return; var legs = new List<Leg>();
             foreach (var m in maps)
             {
                 if (m.Level >= CornerLevel != corner) continue; var by = new List<Half>(m.In); by.Sort(delegate(Half a, Half b) { return a.K.At.CompareTo(b.K.At); }); Leg leg = null; WideLook was = null;
@@ -889,7 +889,8 @@ namespace Pantheon
             float tx = (float)(x - ix), ty = (float)(y - iy); return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty - 1;
         }
         // Adds (or takes away) a look's cells; best: the newest-first keeping (null: not wanted).
-        static void Stack(Sharp o, ushort[] sum, byte[] cnt, byte[] f, WideLook k, int sign, byte[] best)
+        static void Stack(Sharp o, ushort[] sum, byte[] cnt, byte[] f, WideLook k, int sign, byte[] best) { Stack(o, sum, cnt, f, k, sign, best, 3); }
+        static void Stack(Sharp o, ushort[] sum, byte[] cnt, byte[] f, WideLook k, int sign, byte[] best, int least)
         {
             double a = k.Yaw * Math.PI / 180, cs = Math.Cos(a), sn = Math.Sin(a), cx = (k.X - o.X0) * 2, cy = (k.Y - o.Y0) * 2;
             int top = Math.Max(0, (int)cy - R), end = (int)Math.Ceiling(Math.Min(o.H, cy + R)), parts = Threads < 2 ? 1 : 4 * Threads;
@@ -903,7 +904,7 @@ namespace Pantheon
                         double dx = x - cx; float v = Read(f, cs * dx - sn * dy + R, sn * dx + cs * dy + R); if (v < 0) continue;
                         int i = y * o.W + x; if (sign > 0 && cnt[i] == 255) continue;
                         sum[i] = (ushort)(sum[i] + sign * (int)(v * 16 + 0.5f)); cnt[i] = (byte)(cnt[i] + sign);
-                        if (best == null || cnt[i] < 3) continue;
+                        if (best == null || cnt[i] < least) continue;
                         double b = (sum[i] / 16.0 / cnt[i] - Doubt / Math.Sqrt(cnt[i])) * 20; if (b > best[i]) best[i] = (byte)Math.Min(255, b);
                     }
                 }
@@ -913,9 +914,7 @@ namespace Pantheon
         public Sharp Sharpen(int map, int rounds, int most)
         {
             var ks = new List<WideLook>(); lock (Gate) foreach (var k in Looks) if (k.Map == map && ks.Count < most) ks.Add(k); if (ks.Count == 0) return null;
-            double x0 = double.MaxValue, y0 = x0, x1 = double.MinValue, y1 = x1; foreach (var k in ks) { x0 = Math.Min(x0, k.X); x1 = Math.Max(x1, k.X); y0 = Math.Min(y0, k.Y); y1 = Math.Max(y1, k.Y); }
-            var o = new Sharp { X0 = Math.Floor(x0) - H / 2 - 2, Y0 = Math.Floor(y0) - H / 2 - 2, Looks = ks.Count }; o.W = 2 * (int)(Math.Ceiling(x1) + H / 2 + 2 - o.X0); o.H = 2 * (int)(Math.Ceiling(y1) + H / 2 + 2 - o.Y0);
-            var sum = new ushort[o.W * o.H]; var cnt = new byte[o.W * o.H];
+            var o = Blank(ks); var sum = new ushort[o.W * o.H]; var cnt = new byte[o.W * o.H];
             if (rounds > 0 && ks.Count > 2)
             {
                 foreach (var k in ks) Stack(o, sum, cnt, k.Fine(), k, 1, null);
@@ -932,6 +931,59 @@ namespace Pantheon
             }
             o.V = new byte[o.W * o.H]; for (int i = ks.Count - 1; i >= 0; i--) Stack(o, sum, cnt, ks[i].Fine(), ks[i], 1, o.V);
             o.Seen = cnt; return o;
+        }
+        // An empty map that holds these looks. Its corner is a whole map px, so two of them lie cell on cell.
+        static Sharp Blank(List<WideLook> ks)
+        {
+            double x0 = double.MaxValue, y0 = x0, x1 = double.MinValue, y1 = x1; foreach (var k in ks) { x0 = Math.Min(x0, k.X); x1 = Math.Max(x1, k.X); y0 = Math.Min(y0, k.Y); y1 = Math.Max(y1, k.Y); }
+            var o = new Sharp { X0 = Math.Floor(x0) - H / 2 - 2, Y0 = Math.Floor(y0) - H / 2 - 2, Looks = ks.Count }; o.W = 2 * (int)(Math.Ceiling(x1) + H / 2 + 2 - o.X0); o.H = 2 * (int)(Math.Ceiling(y1) + H / 2 + 2 - o.Y0); return o;
+        }
+        // (2026-12-28, the owner: "figure out why the map readout is so bad": a Zariman Exterminate) The game can take a room off
+        // its map again seconds after the player ran through it. The later looks of the empty place then outvote the few that
+        // show it, and the path runs over nothing. So where the path lies in no room, the looks of that very time are laid
+        // together by themselves, a few at a time, and the rooms they close round the path are put into the whole map (s).
+        // Only where that has nothing: a wall both know stays the whole map's. Its answer: the stretches that gave a room.
+        const long GoneGap = 4000, GoneBefore = 10000, GoneAfter = 1500; const int GoneSpots = 4, GoneLooks = 10, GoneStep = 3, GonePut = 100;
+        int Back(int map, Sharp s, Plan p, List<List<Spot>> path, Func<bool> stop)
+        {
+            var bare = new List<List<Spot>>(); List<Spot> now = null;
+            foreach (var run in path) foreach (var e in run) { if (Roomed(p, e)) continue; if (now == null || e.At - Math.Max(now[now.Count - 1].At, now[now.Count - 1].To) > GoneGap) bare.Add(now = new List<Spot>()); now.Add(e); }
+            var ks = new List<WideLook>(); lock (Gate) foreach (var k in Looks) if (k.Map == map) ks.Add(k); ks.Sort(delegate(WideLook a, WideLook b) { return a.At.CompareTo(b.At); });
+            int got = 0; byte[] near = null;
+            foreach (var g in bare)
+            {
+                if (g.Count < GoneSpots) continue; if (stop != null && stop()) return got; long from = g[0].At, to = Math.Max(g[g.Count - 1].At, g[g.Count - 1].To);
+                var on = ks.FindAll(delegate(WideLook k) { return k.At >= from - GoneBefore && k.At <= to + GoneAfter; }); if (on.Count < 3) continue;
+                // Three looks that agree, as everywhere; only two where that closes more of the way (a room crossed in seconds).
+                Sharp o = null; Plan q = null; HashSet<int> rooms = null; int most = 0; Clean();
+                for (int least = 3; least >= 2; least--)
+                {
+                    var t = Few(on, least); var c = Cut(t); if (c == null) continue; var hit = new HashSet<int>(); int n = 0; foreach (var e in g) { int r = RoomAt(c, e); if (r != 0) { hit.Add(r); n++; } }
+                    if (n > most) { o = t; q = c; rooms = hit; most = n; } if (most == g.Count) break;
+                }
+                if (q == null) continue;
+                // The rooms and their own walls, put where the whole map has neither a room nor a line close by.
+                var lab = new int[q.W * q.H]; for (int i = 0; i < lab.Length; i++) lab[i] = rooms.Contains(q.Room[i]) ? 1 : 0; var walls = q.Wall; Spread(lab, q.W, q.H, 6, delegate(int j) { return walls[j] != 0; });
+                if (near == null) near = Away(p.Wall, p.W, p.H); int ox = (int)Math.Round((q.X0 - s.X0) * 2), oy = (int)Math.Round((q.Y0 - s.Y0) * 2), px = (int)Math.Round((q.X0 - p.X0) * 2), py = (int)Math.Round((q.Y0 - p.Y0) * 2), qx = (int)Math.Round((q.X0 - o.X0) * 2), qy = (int)Math.Round((q.Y0 - o.Y0) * 2), put = 0;
+                for (int y = 0; y < q.H; y++) for (int x = 0; x < q.W; x++)
+                {
+                    if (lab[y * q.W + x] == 0) continue; int u = x + px, v = y + py; if ((uint)u < (uint)p.W && (uint)v < (uint)p.H && (p.Room[v * p.W + u] != 0 || near[v * p.W + u] <= 3)) continue;
+                    int a = x + ox, b = y + oy; if ((uint)a >= (uint)s.W || (uint)b >= (uint)s.H) continue; int i = b * s.W + a, j = (y + qy) * o.W + x + qx; if (o.V[j] <= s.V[i]) continue; s.V[i] = o.V[j]; s.Seen[i] = o.Seen[j]; put++;
+                }
+                if (Log != null) Log("room gone: " + (from - ks[0].At) / 1000 + "-" + (to - ks[0].At) / 1000 + " s, " + on.Count + " looks, " + rooms.Count + " rooms, " + put + " cells"); if (put >= GonePut) got++;
+            }
+            return got;
+        }
+        // These looks laid together a few at a time, in order of time: a cell's best over all of the times.
+        static Sharp Few(List<WideLook> on, int least)
+        {
+            var o = Blank(on); o.V = new byte[o.W * o.H]; o.Seen = new byte[o.W * o.H]; var sum = new ushort[o.W * o.H]; var cnt = new byte[o.W * o.H];
+            for (int last = on.Count - 1; last >= least - 1; last -= on.Count > GoneLooks ? GoneStep : 1)
+            {
+                Array.Clear(sum, 0, sum.Length); Array.Clear(cnt, 0, cnt.Length); for (int i = last; i >= 0 && i > last - GoneLooks; i--) Stack(o, sum, cnt, on[i].Fine(), on[i], 1, o.V, least);
+                for (int i = 0; i < cnt.Length; i++) if (cnt[i] > o.Seen[i]) o.Seen[i] = cnt[i];
+            }
+            return o;
         }
         [ThreadStatic] static List<double> rqx, rqy;
         // A look's pose settled to a fraction of a cell on the map of the others. Its answer: how far it moved (cells and degrees).
@@ -974,19 +1026,24 @@ namespace Pantheon
         // Sure: two sources agree on it. The reader followed the way between two looks that found their own places on the map
         // (Check), and its way from the one to the other ends where the other is.
         public class Spot { public double X, Y; public long At, To; public bool Sure; }
+        const int PieceLeast = 3;             // looks a map must have to be shown
+        const int ScrapWay = 10;              // places on the path: a map with fewer (a few seconds) is not shown beside one with ten times as many: mostly the scene while the mission begins
+        const int ScrapMost = 12;             // a map of no more looks than this, none of them sure, is not shown beside a real one
+        const long AloneLeast = 1000, AloneMost = 12000; const double AloneOff = 25;   // ms; map px
         public static double Agree = 4; const long Near = 5000, Apart = 30000;   // map px; ms
         static bool Agrees(WideLook a, WideLook c)
         {
             if (!a.Sure || !c.Sure || c.At - a.At > Apart) return false;
             double[] p = Carry(a, c.Nx, c.Ny); return Math.Abs(p[0] - c.X) + Math.Abs(p[1] - c.Y) <= Agree;
         }
-        // A map's path: pieces of places seen one after another, in order of time.
+        // A map's path: pieces of places seen one after another, in order of time. (2026-12-27) Looks on a map too small to be
+        // shown don't count: the reader's own way over them is carried by the looks before and after.
         List<List<Spot>> PathOn(int map, List<WideLook> looks)
         {
             var o = new List<List<Spot>>();
             foreach (var b in bands)
             {
-                var by = new List<WideLook>(); foreach (var k in looks) if (k.Posed && k.Page == b.Page && k.Map >= 0) by.Add(k); if (by.Count == 0) continue;
+                var by = new List<WideLook>(); foreach (var k in looks) if (k.Posed && k.Page == b.Page && k.Map >= 0 && maps[k.Map].In.Count >= PieceLeast) by.Add(k); if (by.Count == 0) continue;
                 by.Sort(delegate(WideLook p, WideLook q) { return p.At.CompareTo(q.At); }); int n = 0; List<Spot> run = null;
                 for (int i = 0; i + 1 < b.P.Length; i += 2)
                 {
@@ -1004,6 +1061,16 @@ namespace Pantheon
             // A look placed while the reader itself was lost: a place of its own.
             foreach (var k in looks) if (!k.Posed && k.Map == map) o.Add(new List<Spot> { new Spot { X = k.X, Y = k.Y, At = k.At, To = k.At, Sure = k.Sure } });
             o.Sort(delegate(List<Spot> p, List<Spot> q) { return p[0].At.CompareTo(q[0].At); });
+            // (2026-12-28) One place far off by itself, a moment without any other before and after it, and the player back at the
+            // same spot: a look put wrong (the map hardly to be seen behind something dark), never a way walked.
+            for (int r = 0; r < o.Count; r++) for (int i = 0; i < o[r].Count; i++)
+            {
+                var a = i > 0 ? o[r][i - 1] : r > 0 ? o[r - 1][o[r - 1].Count - 1] : null; var c = i + 1 < o[r].Count ? o[r][i + 1] : r + 1 < o.Count ? o[r + 1][0] : null; var e = o[r][i]; if (a == null || c == null) continue;
+                long was = Math.Max(a.At, a.To), left = Math.Max(e.At, e.To); if (e.At - was < AloneLeast || c.At - left < AloneLeast || c.At - was > AloneMost) continue;
+                double back = Math.Sqrt((a.X - c.X) * (a.X - c.X) + (a.Y - c.Y) * (a.Y - c.Y)), off = Math.Min(Math.Sqrt((a.X - e.X) * (a.X - e.X) + (a.Y - e.Y) * (a.Y - e.Y)), Math.Sqrt((c.X - e.X) * (c.X - e.X) + (c.Y - e.Y) * (c.Y - e.Y)));
+                if (off > AloneOff && off > 2 * back) o[r].RemoveAt(i--);
+            }
+            o.RemoveAll(delegate(List<Spot> q) { return q.Count == 0; });
             return o;
         }
 
@@ -1055,14 +1122,22 @@ namespace Pantheon
             return o;
         }
         // ---- the third word: the game's log ---------------------------------------------------------------------------
-        // Now and then the log writes the player's own position (metres: x to the map's right, z down it) with its time. The
-        // path is laid on those by the best turn, size and place, for a few shifts of the clock (the owner: "accounting for
-        // proper delays in EE log reading"): Clock is what the log's times lack to be the map's, taken over only when it makes
-        // the two agree clearly better. LogUsed places, LogOff map px apart in the middle, PerMetre map px for a metre.
-        class Told3 { public long At; public double X, Z; }
-        List<Told3> told = new List<Told3>(); public int LogUsed, LogBad, Clock; public double LogOff, PerMetre;
-        public void ClearLog() { lock (Gate) { told = new List<Told3>(); LogJumps = new List<long>(); Blinks = new List<long>(); } }
-        public void AddLog(long at, double x, double z) { lock (Gate) told.Add(new Told3 { At = at, X = x, Z = z }); }
+        // Now and then the log writes the player's own position, and more often that of a thing the player was at (a scanner, a
+        // drop), with its time. Metres: x to the map's right, z UP it (2026-12-28: one real mission shows it by 23 places
+        // against 6 by chance, three more lean to it, none to z down). The map stands square to the game's axes, so the log lies on
+        // it at a quarter turn, about MetrePx map px a metre: only the place and one of four turns are to be found, by the
+        // most places that agree within NearM metres. Many places are of things the player was not at, so the most only counts
+        // when it beats what the same places reach by chance: with their times wrong by a minute or more, or seen in a mirror.
+        // For a few shifts of the clock (the owner: "accounting for proper delays in EE log reading"): Clock is what the
+        // log's times lack to be the map's, taken over only when it makes the two agree clearly better. LogUsed places,
+        // LogOff map px apart in the middle, PerMetre map px for a metre, LogOn which panel (-1: they did not agree).
+        class Told3 { public long At; public double X, Z; public bool Own; }   // Z: down the map, as Y is
+        List<Told3> told = new List<Told3>(), things = new List<Told3>(); public int LogUsed, LogBad, Clock, LogOn = -1; public double LogOff, PerMetre; double[] logFit;
+        public static double MetrePx = 1.17, NearM = 12; const int LogMost = 120, LogLeast = 4, LogOver = 2;
+        public void ClearLog() { lock (Gate) { told = new List<Told3>(); things = new List<Told3>(); LogJumps = new List<long>(); Blinks = new List<long>(); } }
+        public void AddLog(long at, double x, double z) { lock (Gate) told.Add(new Told3 { At = at, X = x, Z = -z, Own = true }); }
+        // A thing's own place, at the time the log told of it: the player may have been there, or not.
+        public void AddThing(long at, double x, double z) { lock (Gate) if (things.Count < 400) things.Add(new Told3 { At = at, X = x, Z = -z }); }
         static Spot PlaceAt(List<List<Spot>> path, long at)
         {
             foreach (var r in path) for (int i = 0; i < r.Count; i++)
@@ -1073,37 +1148,74 @@ namespace Pantheon
             }
             return null;
         }
-        // { middle distance, used, a, b, tx, ty }: a log place (x, z) shows at (a x - b z + tx, b x + a z + ty). Places far off are left out one by one.
-        static double[] FitLog(List<Told3> log, List<List<Spot>> path, long shift, List<Told3> off)
+        static readonly int[] Cos4 = { 1, 0, -1, 0 }, Sin4 = { 0, 1, 0, -1 };
+        // { places that agree, size, quarter turns, tx, ty }: a log place (x, z) shows at size * (c x - s z) + tx, size * (s x + c z) + ty.
+        static double[] FitLog(List<Told3> log, List<List<Spot>> path, long shift, bool mirror, double[] sizes)
         {
-            var p = new List<double[]>(); foreach (var q in log) { var s = PlaceAt(path, q.At + shift); if (s != null) p.Add(new[] { q.X, q.Z, s.X, s.Y, 0, q.At }); }
-            int all = p.Count; if (off != null) off.Clear();
-            while (p.Count >= 4 && p.Count * 3 >= all * 2)
+            var p = new List<double[]>(); foreach (var q in log) { var s = PlaceAt(path, q.At + shift); if (s != null) p.Add(new[] { q.X, mirror ? -q.Z : q.Z, s.X, s.Y }); }
+            double[] best = null; int n = p.Count; if (n < LogLeast) return null; var dx = new double[n]; var dy = new double[n];
+            foreach (double k in sizes) for (int t = 0; t < 4; t++)
             {
-                double mx = 0, mz = 0, ux = 0, uy = 0; foreach (var q in p) { mx += q[0]; mz += q[1]; ux += q[2]; uy += q[3]; } int n = p.Count; mx /= n; mz /= n; ux /= n; uy /= n;
-                double sa = 0, sb = 0, ss = 0; foreach (var q in p) { double x = q[0] - mx, z = q[1] - mz, u = q[2] - ux, v = q[3] - uy; sa += x * u + z * v; sb += x * v - z * u; ss += x * x + z * z; }
-                if (ss < n * 100) return null;   // all from one spot: says nothing about size and turn
-                double a = sa / ss, b = sb / ss, tx = ux - a * mx + b * mz, ty = uy - b * mx - a * mz; var d = new List<double>(); double[] worst = null;
-                foreach (var q in p) { double e = a * q[0] - b * q[1] + tx - q[2], f = b * q[0] + a * q[1] + ty - q[3]; q[4] = Math.Sqrt(e * e + f * f); d.Add(q[4]); if (worst == null || q[4] > worst[4]) worst = q; }
-                d.Sort(); double mid = d[n / 2]; if (worst[4] <= Math.Max(6, 4 * mid)) return new[] { mid, n, a, b, tx, ty };
-                if (off != null) off.Add(new Told3 { At = (long)worst[5] }); p.Remove(worst);
+                for (int i = 0; i < n; i++) { dx[i] = p[i][2] - k * (Cos4[t] * p[i][0] - Sin4[t] * p[i][1]); dy[i] = p[i][3] - k * (Sin4[t] * p[i][0] + Cos4[t] * p[i][1]); }
+                double r = NearM * k * NearM * k; for (int i = 0; i < n; i++) { int c = 0; for (int j = 0; j < n; j++) if ((dx[j] - dx[i]) * (dx[j] - dx[i]) + (dy[j] - dy[i]) * (dy[j] - dy[i]) <= r) c++; if (best == null || c > best[0]) best = new[] { c, k, t, dx[i], dy[i] }; }
             }
-            return null;
+            // The size and the place again from those that agree.
+            for (int round = 0; round < 3; round++)
+            {
+                double c = Cos4[(int)best[2]], s = Sin4[(int)best[2]], mu = 0, mv = 0, mx = 0, my = 0; var on = new List<double[]>();
+                foreach (var q in p) { double u = c * q[0] - s * q[1], v = s * q[0] + c * q[1], e = best[1] * u + best[3] - q[2], f = best[1] * v + best[4] - q[3]; if (e * e + f * f <= NearM * best[1] * NearM * best[1]) { on.Add(new[] { u, v, q[2], q[3] }); mu += u; mv += v; mx += q[2]; my += q[3]; } }
+                int m = on.Count; if (m < LogLeast) break; mu /= m; mv /= m; mx /= m; my /= m; double a = 0, b = 0; foreach (var q in on) { a += (q[0] - mu) * (q[2] - mx) + (q[1] - mv) * (q[3] - my); b += (q[0] - mu) * (q[0] - mu) + (q[1] - mv) * (q[1] - mv); }
+                double k = b < m * 400 ? best[1] : Math.Max(sizes[0], Math.Min(sizes[sizes.Length - 1], a / b)); if (round > 0 && m < best[0]) break; best = new[] { m, k, best[2], mx - k * mu, my - k * mv };
+            }
+            return best;
+        }
+        static double[] OnFit(double[] f, double x, double z) { double c = f[1] * Cos4[(int)f[2]], s = f[1] * Sin4[(int)f[2]]; return new[] { c * x - s * z + f[3], s * x + c * z + f[4] }; }
+        // Whether a fit says more than chance, by as many places over the best of the wrong ones as LogOver. It must also reach over some of the map.
+        static bool Holds(double[] f, List<Told3> log, List<List<Spot>> path, double[] sizes)
+        {
+            if (f == null || f[0] < LogLeast) return false; double l = double.MaxValue, t = double.MaxValue, r = double.MinValue, b = double.MinValue;
+            foreach (var q in log) { var s = PlaceAt(path, q.At); if (s == null) continue; var w = OnFit(f, q.X, q.Z); if ((w[0] - s.X) * (w[0] - s.X) + (w[1] - s.Y) * (w[1] - s.Y) > NearM * f[1] * NearM * f[1]) continue; l = Math.Min(l, s.X); r = Math.Max(r, s.X); t = Math.Min(t, s.Y); b = Math.Max(b, s.Y); }
+            if (r - l + b - t < 40 * f[1]) return false;   // all from one spot: says nothing
+            var m = FitLog(log, path, 0, true, sizes); if (m != null && f[0] < m[0] + LogOver) return false;
+            for (int i = 0; i < 12; i++) { var w = FitLog(log, path, (i % 2 == 0 ? 1 : -1) * (45000 + 30000 * (i / 2)), false, sizes); if (w != null && f[0] < w[0] + LogOver) return false; }
+            return true;
+        }
+        // The player's own places, without those of a teleport: that one is where the player lands, and the trail is still where they left.
+        List<Told3> Stood() { lock (Gate) return told.FindAll(delegate(Told3 q) { return !LogJumps.Exists(delegate(long t) { return Math.Abs(t - q.At) <= 1000; }); }); }
+        // The same place told over and over in one stay counts once; the player's own first.
+        List<Told3> LogOnce()
+        {
+            var o = new List<Told3>(); var all = new List<Told3>(); all.AddRange(Stood()); lock (Gate) all.AddRange(things);
+            foreach (var q in all) if (o.Count < LogMost && !o.Exists(delegate(Told3 u) { return Math.Abs(u.At - q.At) < 20000 && Math.Abs(u.X - q.X) + Math.Abs(u.Z - q.Z) < 10; })) o.Add(q);
+            return o;
+        }
+        // How far apart the places that agree are, in the middle (map px).
+        static double OffBy(double[] f, List<Told3> log, List<List<Spot>> path, long shift)
+        {
+            var d = new List<double>(); foreach (var q in log) { var s = PlaceAt(path, q.At + shift); if (s == null) continue; var w = OnFit(f, q.X, q.Z); double e = Math.Sqrt((w[0] - s.X) * (w[0] - s.X) + (w[1] - s.Y) * (w[1] - s.Y)); if (e <= NearM * f[1]) d.Add(e); }
+            d.Sort(); return d.Count == 0 ? NearM * f[1] : d[d.Count / 2];
         }
         void CheckLog()
         {
-            List<Told3> log; List<long> jl; lock (Gate) { log = new List<Told3>(told); jl = new List<long>(LogJumps); } LogUsed = LogBad = Clock = 0; LogOff = PerMetre = 0; Panel by = null; double[] best = null; double[] none = null;
-            foreach (var q in panels) for (int t = -3000; t <= 3000; t += 250)
+            var log = LogOnce(); List<long> jl; lock (Gate) jl = new List<long>(LogJumps); LogUsed = LogBad = Clock = 0; LogOff = PerMetre = 0; LogOn = -1; logFit = null;
+            // The size known first (this PC's own when it has one); any size only when that finds nothing.
+            double px = Lib != null && Lib.Scale > 0 ? Lib.Scale : MetrePx; var known = new[] { 0.96 * px, 0.98 * px, px, 1.02 * px, 1.04 * px }; var any = new double[36]; for (int i = 0; i < any.Length; i++) any[i] = 0.4 * Math.Pow(1.05, i);
+            foreach (var sizes in new[] { known, any })
             {
-                var f = FitLog(log, q.Path, t, null); if (f == null) continue; if (t == 0 && (none == null || f[1] > none[1])) none = f;
-                if (best == null || f[1] > best[1] + 1 || (f[1] >= best[1] - 1 && f[0] < best[0] - 0.01)) { best = f; Clock = t; by = q; }
+                double[] best = null; for (int i = 0; i < panels.Count; i++) { var f = FitLog(log, panels[i].Path, 0, false, sizes); if (f != null && (best == null || f[0] > best[0])) { best = f; LogOn = i; } }
+                if (LogOn >= 0 && Holds(best, log, panels[LogOn].Path, sizes)) { logFit = best; known = sizes; break; } LogOn = -1;
             }
-            if (best != null && none != null && best[0] > 0.7 * none[0] - 0.5) { Clock = 0; best = null; foreach (var q in panels) { var f = FitLog(log, q.Path, 0, null); if (f != null && (best == null || f[1] > best[1])) { best = f; by = q; } } }
-            if (best != null)
+            if (logFit != null)
             {
-                var off = new List<Told3>(); FitLog(log, by.Path, Clock, off); LogOff = best[0]; LogUsed = (int)best[1]; LogBad = off.Count; PerMetre = Math.Sqrt(best[2] * best[2] + best[3] * best[3]);
-                // Where the log says elsewhere, the way round that moment is not sure.
-                foreach (var o in off) foreach (var r in by.Path) foreach (var s in r) if (Math.Abs(s.At - o.At - Clock) < Near) s.Sure = false;
+                var path = panels[LogOn].Path; double off = OffBy(logFit, log, path, 0); double[] by = logFit; var one = new[] { logFit[1] };
+                for (int t = -3000; t <= 3000; t += 250) { var f = FitLog(log, path, t, false, one); if (f == null || f[0] < logFit[0]) continue; double fo = OffBy(f, log, path, t); if (fo < 0.7 * OffBy(logFit, log, path, 0) - 0.5 && (f[0] > by[0] || fo < off - 0.01)) { by = f; off = fo; Clock = t; } }
+                logFit = by; LogOff = off; LogUsed = (int)by[0]; PerMetre = by[1];
+                // Where the log puts the player themselves elsewhere, the way round that moment is not sure.
+                foreach (var q in log)
+                {
+                    if (!q.Own) continue; var s = PlaceAt(path, q.At + Clock); if (s == null) continue; var w = OnFit(by, q.X, q.Z); if (Math.Sqrt((w[0] - s.X) * (w[0] - s.X) + (w[1] - s.Y) * (w[1] - s.Y)) <= Math.Max(NearM * by[1], 4 * off)) continue;
+                    LogBad++; foreach (var r in path) foreach (var e in r) if (Math.Abs(e.At - q.At - Clock) < Near) e.Sure = false;
+                }
                 return;
             }
             // Too few positions: a jump's time in the log against the gap it left in the path.
@@ -1115,8 +1227,8 @@ namespace Pantheon
         // outline whole, so two tiles meet at a short line across the way, or at a sliver between two such lines. The map is
         // cut into the rooms its lines close (small gaps in a wall taken for wall); two rooms that meet along no more than a
         // door's width have a door there, and longer meetings (a ledge, stairs) make them one room.
-        public class Door { public double X, Y, Turn, Long; public int A, B, State; public double Line; public int Ground, Open; public bool End; }   // map px; Turn: the door line's direction (degrees); State 0 not passed, 1 came close, 2 passed
-        public class Plan { public Sharp S; public int W, H; public double X0, Y0; public byte[] Wall; public int[] Room; public List<Door> Doors = new List<Door>(), Maybe = new List<Door>(); public int Rooms; }
+        public class Door { public double X, Y, Turn, Long; public int A, B, State; public double Line; public int Ground, Open; public bool End, Hand; }   // map px; Turn: the door line's direction (degrees); State 0 not passed, 1 came close, 2 passed; Hand: a person put this border here
+        public class Plan { public Sharp S; public int W, H; public double X0, Y0; public byte[] Wall; public int[] Room; public List<Door> Doors = new List<Door>(), Maybe = new List<Door>(), Joined = new List<Door>(); public int Rooms; public List<float[]> Way = new List<float[]>(); public List<TileLaid> Laid = new List<TileLaid>(); }   // Joined: where two rooms met and were taken for one all the same (a wide way, a ledge); Open there: 1 too wide, 2 met in several places. Way: the player's path, for the page that corrects tiles: runs of x, y (map px)
         public static int Clear = 1, LineLow = 60, LineHigh = 120, DoorMost = 32, DoorLeast = 5, RoomLeast = 500;   // fine px
         // (2026-12-26, a mission whose map had a dozen torn scraps beside it) The scene behind a map that shows next to nothing
         // makes lines too. A piece that neither the path nor a look's own place is in, nor within a few px of, is that, not a
@@ -1124,14 +1236,55 @@ namespace Pantheon
         static bool Walked(Plan p, List<List<Spot>> path, List<Half> looks)
         {
             var at = new List<Spot>(); foreach (var h in looks) at.Add(new Spot { X = h.K.X, Y = h.K.Y }); foreach (var run in path) at.AddRange(run);
-            foreach (var q in at) for (int i = 0; i < 9; i++) if (RoomAt(p, new Spot { X = q.X + (i % 3 - 1) * Close, Y = q.Y + (i / 3 - 1) * Close }) > 0) return true;
-            return false;
+            return at.Exists(delegate(Spot q) { return Roomed(p, q); });
         }
+        // (2026-12-28, the owner: "The amount of broken tile fragments I'm seeing from map replays in areas I've been in needs to be
+        // fixed") What lies loose beside the map: scraps of the scene that looked like lines, and rooms seen from afar in tatters. A
+        // room stays when the player was in it, when it is a tile of the library, when it hangs on one that stays and is mostly closed,
+        // or when it is closed and has a door. A line stays when it touches such a room or runs along the path. Only what is shown:
+        // called when the tiles are learned. Returns how many rooms went. Nothing is taken off a map on which no room was entered.
+        const double TornMost = 0.2, TornAlone = 0.1; const int TidyReach = 6, TidyLine = 3, TidyWay = 60, TidyRoom = 3000;   // shares of a room's edge without a line; cells
+        internal static int Tidy(Plan p)
+        {
+            int w = p.W, h = p.H, v, last = 0; foreach (int r in p.Room) last = Math.Max(last, r); var area = new int[last + 1]; var edge = new int[last + 1]; var open = new int[last + 1]; var doors = new int[last + 1]; var stay = new bool[last + 1]; var way = new byte[w * h]; bool any = false;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                int i = y * w + x, r = p.Room[i]; if (r == 0) continue; area[r]++; bool e = false, o = false;
+                for (int d = 0; d < 4; d++) { int nx = x + Ox[d], ny = y + Oy[d]; if ((uint)nx >= (uint)w || (uint)ny >= (uint)h) { e = true; continue; } int j = ny * w + nx; if (p.Room[j] == r) continue; e = true; if (p.Room[j] == 0 && p.Wall[j] == 0) o = true; }
+                if (e) edge[r]++; if (o) open[r]++;
+            }
+            foreach (var run in p.Way) for (int i = 0; i + 3 < run.Length; i += 2)
+            {
+                double dx = run[i + 2] - run[i], dy = run[i + 3] - run[i + 1]; int n = 1 + (int)(2 * Math.Sqrt(dx * dx + dy * dy));
+                for (int t = 0; t <= n; t++) { int x = (int)((run[i] + dx * t / n - p.X0) * 2), y = (int)((run[i + 1] + dy * t / n - p.Y0) * 2); if ((uint)x >= (uint)w || (uint)y >= (uint)h) continue; way[y * w + x] = 1; int r = p.Room[y * w + x]; if (r > 0) { stay[r] = true; any = true; } }
+            }
+            if (!any) return 0; foreach (var l in p.Laid) if (l.Room > 0 && l.Room <= last) stay[l.Room] = true;
+            var meet = new List<int[]>(); foreach (var d in p.Doors) { if (d.A > 0 && d.A <= last) doors[d.A]++; if (d.B > 0 && d.B <= last) doors[d.B]++; if (d.A > 0 && d.B > 0 && d.A <= last && d.B <= last) meet.Add(new[] { d.A, d.B }); }
+            for (int r = 1; r <= last; r++) if (!stay[r] && doors[r] > 0 && area[r] >= TidyRoom && open[r] <= TornAlone * edge[r]) stay[r] = true;
+            var had = new HashSet<long>(); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                int a = p.Room[y * w + x]; if (a == 0) continue;
+                for (int d = 0; d < 2; d++) for (int s = 1; s <= TidyReach; s++) { int nx = x + (d == 0 ? s : 0), ny = y + (d == 0 ? 0 : s); if (nx >= w || ny >= h) break; int b = p.Room[ny * w + nx]; if (b == a) break; if (b == 0) continue; if (had.Add(Key(a, b))) meet.Add(new[] { a, b }); break; }
+            }
+            for (bool more = true; more; ) { more = false; foreach (var m in meet) for (int s = 0; s < 2; s++) { int a = m[s], b = m[1 - s]; if (stay[a] && !stay[b] && open[b] <= (doors[b] > 0 ? TornMost : TornAlone) * edge[b]) stay[b] = more = true; } }
+            int gone = 0; for (int r = 1; r <= last; r++) if (area[r] > 0 && !stay[r]) gone++;
+            var on = new byte[w * h]; for (int i = 0; i < on.Length; i++) { v = p.Room[i]; if (v == 0) continue; if (stay[v]) on[i] = 1; else p.Room[i] = 0; }
+            var far = Away(on, w, h); var off = Away(way, w, h); var seen = new bool[w * h]; var q = new List<int>();
+            for (int st = 0; st < seen.Length; st++)
+            {
+                if (seen[st] || p.Wall[st] == 0) continue; q.Clear(); q.Add(st); seen[st] = true; bool keep = false;
+                for (int n = 0; n < q.Count; n++) { int i = q[n], x = i % w, y = i / w; if (far[i] <= TidyLine || off[i] <= TidyWay) keep = true; for (int d = 0; d < 8; d++) { int nx = x + Ox[d], ny = y + Oy[d]; if ((uint)nx >= (uint)w || (uint)ny >= (uint)h) continue; int j = ny * w + nx; if (!seen[j] && p.Wall[j] != 0) { seen[j] = true; q.Add(j); } } }
+                if (!keep) foreach (int i in q) p.Wall[i] = 0;
+            }
+            Predicate<Door> lost = delegate(Door d) { return !(d.A > 0 && d.A <= last && stay[d.A]) && !(d.B > 0 && d.B <= last && stay[d.B]) && (d.A > 0 || d.B > 0); }; p.Doors.RemoveAll(lost); return gone;
+        }
+        // In a room, or within a few px of one.
+        static bool Roomed(Plan p, Spot q) { for (int i = 0; i < 9; i++) if (RoomAt(p, new Spot { X = q.X + (i % 3 - 1) * Close, Y = q.Y + (i / 3 - 1) * Close }) > 0) return true; return false; }
         public static double Close = 6;       // map px: "very close" to a door (about a door's own width)
 
         static readonly int[] Ox = { 1, -1, 0, 0, 1, 1, -1, -1 }, Oy = { 0, 0, 1, -1, 1, -1, 1, -1 };
         // Lines strong enough to be walls: cells over LineLow that touch, with enough of them over LineHigh.
-        static byte[] WallsOf(Sharp s, out int bx, out int by, out int bw, out int bh)
+        internal static byte[] WallsOf(Sharp s, out int bx, out int by, out int bw, out int bh)
         {
             int w = s.W, h = s.H; var keep = new byte[w * h]; var seen = new bool[w * h]; var q = new int[1 << 14]; int x0 = w, y0 = h, x1 = -1, y1 = -1;
             for (int st = 0; st < seen.Length; st++)
@@ -1171,7 +1324,7 @@ namespace Pantheon
                 var t = edge; edge = next; next = t;
             }
         }
-        static int Label(bool[] on, int[] lab, int w, int h)
+        internal static int Label(bool[] on, int[] lab, int w, int h)
         {
             int n = 0; var q = new Stack<int>(1 << 16);
             for (int s = 0; s < on.Length; s++)
@@ -1182,7 +1335,7 @@ namespace Pantheon
             return n;
         }
         // Where labels meet: for each two rooms the cells of their meeting.
-        static Dictionary<long, List<int>> Meet(int[] g, int w, int h)
+        internal static Dictionary<long, List<int>> Meet(int[] g, int w, int h)
         {
             var o = new Dictionary<long, List<int>>();
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
@@ -1194,7 +1347,7 @@ namespace Pantheon
         }
         static long Key(int a, int b) { return ((long)Math.Min(a, b) << 32) | (uint)Math.Max(a, b); }
         // A meeting's separate stretches (cells within 4 of each other), each with its length.
-        static List<List<int>> Parts(List<int> cells, int w)
+        internal static List<List<int>> Parts(List<int> cells, int w)
         {
             var o = new List<List<int>>(); var left = new HashSet<int>(cells);
             foreach (int s in cells)
@@ -1205,7 +1358,7 @@ namespace Pantheon
             }
             return o;
         }
-        static int LongOf(List<int> c, int w) { int x0 = int.MaxValue, y0 = x0, x1 = -1, y1 = -1; foreach (int i in c) { x0 = Math.Min(x0, i % w); x1 = Math.Max(x1, i % w); y0 = Math.Min(y0, i / w); y1 = Math.Max(y1, i / w); } return Math.Max(x1 - x0, y1 - y0); }
+        internal static int LongOf(List<int> c, int w) { int x0 = int.MaxValue, y0 = x0, x1 = -1, y1 = -1; foreach (int i in c) { x0 = Math.Min(x0, i % w); x1 = Math.Max(x1, i % w); y0 = Math.Min(y0, i / w); y1 = Math.Max(y1, i / w); } return Math.Max(x1 - x0, y1 - y0); }
 
         public static Plan Cut(Sharp s)
         {
@@ -1250,12 +1403,19 @@ namespace Pantheon
                     foreach (var m in meet)
                     {
                         int a = (int)(m.Key >> 32), b = (int)m.Key; var ps = Parts(m.Value, w); if (ps.Count != 1 || LongOf(ps[0], w) > 2 * EndMost) continue;
-                        var d = DoorOf(o, ps[0], a, b); EndOf(o, d, ground, now); if (d.End) end.Add(m.Key);
+                        var d = DoorOf(o, ps[0], a, b); EndOf(o, d, ground, now); if (d.End && Long(d, Math.Min(area[a], area[b]))) end.Add(m.Key);
                     }
                     continue;
                 }
                 if (best < 0) foreach (var e in nb) if (e.Value > 0 && !rim[e.Key]) { best = Key(e.Key, e.Value); break; }   // an island in a room: a table, a pit
                 if (best < 0) break;
+                {
+                    List<int> on2; int a = (int)(best >> 32), b = (int)best; if (meet.TryGetValue(best, out on2) && Math.Min(area[a], area[b]) >= RoomLeast && rim[a] && rim[b])   // (one with no outer edge is a table or a pit)
+                    {
+                        List<int> c = null; var ps = Parts(on2, w); foreach (var q in ps) if (c == null || q.Count > c.Count) c = q;
+                        var d = DoorOf(o, c, a, b); if (d.Long * 2 >= DoorLeast) { d.Open = LongOf(c, w) > DoorMost ? 1 : ps.Count > 1 ? 2 : 0; if (d.Open > 0) o.Joined.Add(d); }
+                    }
+                }
                 int to = (int)(best >> 32), from = (int)best; if (area[to] < area[from]) { int t = to; to = from; from = t; }
                 up[from] = to; area[to] += area[from]; rim[to] |= rim[from]; var next = new Dictionary<long, List<int>>(); var still = new HashSet<long>();
                 foreach (var m in meet) { int a = (int)(m.Key >> 32), b = (int)m.Key; if (a == from) a = to; if (b == from) b = to; if (a == b) continue; List<int> l; if (next.TryGetValue(Key(a, b), out l)) { l.AddRange(m.Value); still.Remove(Key(a, b)); } else { next[Key(a, b)] = m.Value; if (end.Contains(m.Key)) still.Add(Key(a, b)); } }
@@ -1272,7 +1432,8 @@ namespace Pantheon
                 List<int> c = null; foreach (var q in Parts(near, w)) if (c == null || q.Count > c.Count) c = q;
                 if (LongOf(c, w) <= DoorMost) o.Doors.Add(DoorOf(o, c, (int)(m.Key >> 32), (int)m.Key));
             }
-            foreach (var d in o.Doors) EndOf(o, d, ground, room);
+            var size = new Dictionary<int, int>(); foreach (int i in room) { int v; size.TryGetValue(i, out v); size[i] = v + 1; }
+            foreach (var d in o.Doors) { EndOf(o, d, ground, room); int sa, sb; size.TryGetValue(d.A, out sa); size.TryGetValue(d.B, out sb); if (!Long(d, Math.Min(sa, sb))) d.End = false; }
             o.Maybe = new List<Door>(o.Doors); o.Doors.RemoveAll(delegate(Door d) { return !d.End; });   // not sure: no mark
             o.Room = room; var ids = new HashSet<int>(); int was = 0; foreach (int i in room) if (i != was) { ids.Add(i); was = i; } ids.Remove(0); o.Rooms = ids.Count;
             // Scraps: lines that belong to no room and are short.
@@ -1281,7 +1442,11 @@ namespace Pantheon
         // (the owner: "only where a defined tile ends") The game closes every tile's outline, so where one tile joins the next
         // a line crosses the way, and at both of its ends the two outlines part and leave empty ground between them. A
         // narrow place inside one outline has no line across; a ledge or a platform has rooms at its ends, not ground.
-        public static double EndLine = 0.75, TileLeast = 150, EndMost = 13;
+        // (2026-12-27) Fornax and Tau have ways up to 18 map px wide, others 13. Until then the reader took two rooms for one there:
+        // on real tiles 20 instead of 13 cuts just those that hold two rooms. A piece at such a wide way that is no
+        // longer than the way is wide is a doorway or a table, not a tile.
+        public static double EndLine = 0.75, TileLeast = 150, EndMost = 20, EndUsual = 13;
+        static bool Long(Door d, int area) { return d.Long <= EndUsual || area >= 1.1 * 4 * d.Long * d.Long; }
         static bool[] GroundOf(Plan o, bool[] inside)
         {
             int w = o.W, h = o.H; var free = new bool[w * h]; for (int i = 0; i < free.Length; i++) free[i] = o.Wall[i] == 0 && !inside[i];
@@ -1381,11 +1546,11 @@ namespace Pantheon
             var at = Shown(p, looks); long[] a, b;
             foreach (var d in p.Maybe)
             {
-                if (d.End || d.Line < EndLine || d.Ground < 1 || d.Long > EndMost || !at.TryGetValue(d.A, out a) || !at.TryGetValue(d.B, out b)) continue;
+                if (d.End || d.Line < EndLine || d.Ground < 1 || d.Long > EndUsual || !at.TryGetValue(d.A, out a) || !at.TryGetValue(d.B, out b)) continue;
                 if (a[1] <= b[0] || b[1] <= a[0]) { d.End = true; p.Doors.Add(d); Timed++; }
             }
         }
-        static Door DoorOf(Plan o, List<int> c, int a, int b)
+        internal static Door DoorOf(Plan o, List<int> c, int a, int b)
         {
             double mx = 0, my = 0, xx = 0, yy = 0, xy = 0; foreach (int i in c) { mx += i % o.W; my += i / o.W; } mx /= c.Count; my /= c.Count;
             foreach (int i in c) { double dx = i % o.W - mx, dy = i / o.W - my; xx += dx * dx; yy += dy * dy; xy += dx * dy; }
@@ -1444,7 +1609,7 @@ namespace Pantheon
         // ---- the picture --------------------------------------------------------------------------------------------
         public static readonly Color Ground = Color.FromArgb(18, 20, 24), Floor = Color.FromArgb(33, 44, 58), Wall = Color.FromArgb(165, 205, 230), PathLine = Color.FromArgb(255, 190, 60);
         public static readonly Color[] DoorColour = { Color.FromArgb(250, 215, 70), Color.FromArgb(240, 80, 80), Color.FromArgb(80, 150, 255) };
-        class Panel { public List<Jump> Jumps = new List<Jump>(); public Plan P; public List<List<Spot>> Path; public long From; public double Fixed; }
+        class Panel { public List<TileLaid> On = new List<TileLaid>(); public List<Jump> Jumps = new List<Jump>(); public Plan P; public List<List<Spot>> Path; public long From; public double Fixed; }
         List<Panel> panels = new List<Panel>();
         public int Placed { get { int n = 0; lock (Gate) foreach (var k in Looks) if (k.Map >= 0) n++; return n; } }
         public double Checked { get { int n = 0, s = 0; foreach (var p in panels) foreach (var r in p.Path) foreach (var q in r) { n++; if (q.Sure) s++; } return n == 0 ? 0 : s / (double)n; } }   // the part of the way two sources agree on
@@ -1504,51 +1669,108 @@ namespace Pantheon
             for (int m = 0; m < maps.Count; m++) maps[m].T = null;   // (their memory: the sharpening makes its own)
             MapRoom.Drop(); Clean();
             int all = 0, got = 0; Panel odd = null; bool bigMap = true; foreach (var b in bands) for (int i = 0; i < b.P.Length; i += 2) if (!float.IsNaN(b.P[i])) all++;
+            // (2026-12-28, the ride out after a Zariman mission: a black screen and the scene, read as a piece of map) A handful of
+            // looks none of which found its own place on what the others show is no map, when the mission has a real one.
+            var real = new bool[maps.Count]; for (int m = 0; m < maps.Count; m++) real[m] = maps[m].In.Exists(delegate(Half h) { return h.K.Sure; }); bool any = Array.IndexOf(real, true) >= 0;
             for (int m = 0; m < maps.Count; m++)
             {
-                if (maps[m].In.Count < 3) continue; North(m, looks); var s = Sharpen(m, 2); if (stop != null && stop()) return false; var p = Cut(s); if (p == null || p.Rooms == 0) continue;
+                if (any && !real[m] && maps[m].Level < CornerLevel && maps[m].In.Count <= ScrapMost) continue;
+                // (2026-12-27, a mission followed on the small map alone: two minutes of its path were gone) The small map shows little
+                // round the player, so a piece of it often closes no room. Its lines and the path on it are shown all the same.
+                bool corner = maps[m].Level >= CornerLevel;
+                if (maps[m].In.Count < PieceLeast) continue; North(m, looks); var s = Sharpen(m, 2); if (stop != null && stop()) return false; var p = Cut(s); if (p == null || (p.Rooms == 0 && !corner)) continue;
                 // Squared: turned by the little that puts its tiles upright (the start's direction stays the nearest to up), drawn
                 // again from the looks, so nothing blurs, and the doors' bars laid along.
                 double sure, off = Off(Square(p, out sure), 0); if (sure >= SquareMin)
                 {
-                    if (Math.Abs(off) > 0.4) { Spin(m, -off); s = null; p = null; Clean(); s = Sharpen(m, 0); if (stop != null && stop()) return false; p = Cut(s); if (p == null || p.Rooms == 0) continue; Square(p, out sure); }
-                    foreach (var l in new[] { p.Doors, p.Maybe }) foreach (var d in l) { double t = Off(d.Turn, 0); if (Math.Abs(t) < 12) d.Turn -= t; }
+                    if (Math.Abs(off) > 0.4) { Spin(m, -off); s = null; p = null; Clean(); s = Sharpen(m, 0); if (stop != null && stop()) return false; p = Cut(s); if (p == null || (p.Rooms == 0 && !corner)) continue; Square(p, out sure); }
                 }
-                Squared = sure; Clean(); var path = PathOn(m, looks); long from = long.MaxValue; foreach (var h in maps[m].In) from = Math.Min(from, h.K.At);
-                if (!Walked(p, path, maps[m].In)) { if (odd == null || path.Count > odd.Path.Count) odd = new Panel { P = p, Path = path, From = from, Jumps = JumpsOn(m, path, looks) }; s.V = null; continue; }
+                Squared = sure; Clean(); var path = PathOn(m, looks);
+                if (!corner && Back(m, s, p, path, stop) > 0) { Clean(); var more = Cut(s); if (more != null && more.Rooms > 0) p = more; }
+                if (stop != null && stop()) return false; s = p.S;
+                if (sure >= SquareMin) foreach (var l in new[] { p.Doors, p.Maybe }) foreach (var d in l) { double t = Off(d.Turn, 0); if (Math.Abs(t) < 12) d.Turn -= t; }
+                long from = long.MaxValue; foreach (var h in maps[m].In) from = Math.Min(from, h.K.At);
+                if (!(corner && path.Exists(delegate(List<Spot> r) { return r.Count > 1; })) && !Walked(p, path, maps[m].In)) { if (odd == null || path.Count > odd.Path.Count) odd = new Panel { P = p, Path = path, From = from, Jumps = JumpsOn(m, path, looks) }; s.V = null; continue; }
                 { var on = new List<WideLook>(); foreach (var h in maps[m].In) on.Add(h.K); ByTime(p, on); } bool learn = maps[m].Level < CornerLevel; bigMap = bigMap && learn;   // (the library's tiles are the big map's size)
-                if (Lib != null && learn) try { Lib.Place = Place; Lib.Learn(p, Set, seen); } catch (Exception e) { LibError = e.Message; Lib = null; } s.V = null; double fix = Lib != null && learn ? Lib.Fixed : 0; if (Math.Abs(Off(fix, 0)) < 2) fix -= Off(fix, 0);
-                Mark(p, path); foreach (var r in path) if (r.Count > 1 || r[0].At != r[0].To) got += r.Count;
-                panels.Add(new Panel { P = p, Path = path, From = from, Fixed = fix, Jumps = JumpsOn(m, path, looks) });
+                foreach (var r in path) { var q = new List<float>(); foreach (var e in r) if (q.Count == 0 || Math.Abs(q[q.Count - 2] - e.X) + Math.Abs(q[q.Count - 1] - e.Y) >= 1) { q.Add((float)e.X); q.Add((float)e.Y); } if (q.Count >= 4) p.Way.Add(q.ToArray()); }
+                if (OnCut != null && learn) OnCut(p, from);
+                if (Lib != null && learn) try { Lib.Place = Place; Lib.At = from; Lib.Learn(p, Set, seen); } catch (Exception e) { LibError = e.Message; Lib = null; } s.V = null; double fix = Lib != null && learn ? Lib.Fixed : 0; if (Math.Abs(Off(fix, 0)) < 2) fix -= Off(fix, 0);
+                Mark(p, path); try { TileDraw.Put(p); } catch (Exception e) { LibError = e.Message; } if (!corner) Tidy(p); foreach (var r in path) if (r.Count > 1 || r[0].At != r[0].To) got += r.Count;
+                panels.Add(new Panel { P = p, Path = path, From = from, Fixed = fix, Jumps = JumpsOn(m, path, looks), On = Lib != null && learn ? Lib.On : new List<TileLaid>() });
             }
             if (panels.Count == 0 && odd != null) panels.Add(odd);
+            Func<Panel, int> way = delegate(Panel q) { int n = 0; foreach (var r in q.Path) n += r.Count; return n; }; if (panels.Exists(delegate(Panel q) { return way(q) >= 10 * ScrapWay; })) panels.RemoveAll(delegate(Panel q) { return way(q) < ScrapWay; });
             Refs.Clear(); foreach (var t in seen) Refs.Add(t.Ref); maps.Clear(); Clean(); panels.Sort(delegate(Panel a, Panel b) { return a.From.CompareTo(b.From); });
-            CheckLog(); if (Lib != null && bigMap && LogUsed >= 6 && LogOff < 2) Lib.AddScale(PerMetre); Covered = all == 0 ? 1 : got / (double)all; return panels.Count > 0;
+            CheckLog(); if (Lib != null && bigMap && LogUsed >= 8 && LogOff < 6) Lib.AddScale(PerMetre); try { TagRooms(); } catch (Exception e) { taught = null; LibError = e.Message; }   // (a mark not placed must never cost the map)
+             Covered = all == 0 ? 1 : got / (double)all; return panels.Count > 0;
         }
         // ---- after the mission, by itself ---------------------------------------------------------------------------
         // Builds the map on a thread of the lowest priority and puts it in the place of the pictures the reader's own maps
         // made (map, path, small: the files, which are there already). Those stay when too little came together (Covered
         // under CoverMin). Asked again while it works (the mission went on), it starts over once it is done.
         public static double CoverMin = 0.6;
+        public Action<Plan, long> OnCut;      // a map cut, before anything is learned from it (its start, ms)
         public string Mission = "", State = ""; public int BuildMs; public bool Building { get { return worker != null; } }
         // The tile library (PantheonTileLib.cs), a file: read once at this mission's first build and learned from afresh at
         // each later one, so a mission saved twice teaches once. One mission at a time (LibGate).
-        public TileLib Lib; public void OpenLib() { LibRead(); } public string Set = "", Place = "", LibPath = "", LibError = ""; byte[] libWas; static readonly object LibGate = new object();
+        public TileLib Lib; public void OpenLib() { LibRead(); } public string Set = "", Place = "", LibPath = "", LibError = ""; byte[] libWas; int libEdit; internal static int Edits; internal static readonly object LibGate = new object();
+        static ITileFixes FixesFor(string lib) { return TileLib.FixesOf == null ? null : TileLib.FixesOf(lib); }
         // The map is made without it when the file cannot be read or written (LibError).
         void LibRead() { try { LibLoad(); } catch (Exception e) { LibError = e.Message; Lib = null; } }
         void LibWrite() { try { LibSave(); } catch (Exception e) { LibError = e.Message; } }
         void LibLoad()
         {
-            Lib = null; if (LibPath == "") return;
+            Lib = null; if (LibPath == "") return; if (libEdit != Edits) libWas = null; libEdit = Edits;   // (a person corrected tiles since: that must not be written over)
             if (libWas == null) libWas = File.Exists(LibPath) ? File.ReadAllBytes(LibPath) : new byte[0];
-            Lib = TileLib.From(libWas); if (Lib != null) { Lib.Repair(); return; }
-            string aside = LibPath + ".bad"; if (File.Exists(aside)) File.Delete(aside); File.Move(LibPath, aside); libWas = new byte[0]; Lib = new TileLib();
+            Lib = TileLib.From(libWas); if (Lib != null) { Lib.Fixes = FixesFor(LibPath); Lib.Restore(); Lib.Repair(); return; }
+            string aside = LibPath + ".bad"; if (File.Exists(aside)) File.Delete(aside); File.Move(LibPath, aside); libWas = new byte[0]; Lib = new TileLib { Fixes = FixesFor(LibPath) }; Lib.Restore();
+        }
+        static string ReadyOf(string lib) { return Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(lib)), "share-ready.json"); }
+        // The list for other players written again, as when a person changed a tag (PantheonTileTags.cs). The library stays as it is.
+        public static void ShareAgain(string lib)
+        {
+            lock (LibGate) { if (!File.Exists(lib)) return; var l = TileLib.From(File.ReadAllBytes(lib)); if (l == null) return; l.Fixes = FixesFor(lib); l.Restore(); l.WriteReady(ReadyOf(lib)); }
         }
         void LibSave()
         {
-            if (Lib == null || Lib.New + Lib.Known == 0) return; string to = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(LibPath)), "share-ready.json"); try { Lib.WriteReady(to); } catch (Exception e) { LibError = e.Message; }   // (first: it makes the lines the library keeps)
+            if (Lib == null || Lib.New + Lib.Known == 0) return; try { Lib.WriteReady(ReadyOf(LibPath)); } catch (Exception e) { LibError = e.Message; }   // (first: it makes the lines the library keeps)
             Directory.CreateDirectory(Path.GetDirectoryName(LibPath)); File.WriteAllBytes(LibPath + ".new", Lib.Bytes());
             if (File.Exists(LibPath)) File.Replace(LibPath + ".new", LibPath, null); else File.Move(LibPath + ".new", LibPath);
+            if (Lib.Fixes != null) Lib.Fixes.Save();
+        }
+        // What happened in which tile (PantheonTileTags.cs). TagEvents: the events that mark a tile, TagMission: the mission's type,
+        // both told by Pantheon.Trail.psm1 before the map is made. An event marks the known tile the player was in at its time,
+        // by the nearest place on the path; none when that is too far off in time or the room is no known tile.
+        // (2026-12-28) And where in the tile: the thing's own place where the log gives one and its places hold on this map
+        // (CheckLog), else where the player stood. All the places of a mission are taught, not the first alone.
+        public List<TagEvent> TagEvents = new List<TagEvent>(); public string TagMission = ""; TileTaught taught, taughtWas;
+        // The known tile at a place of a map, looking a little round it (a console stands at a wall); null for none.
+        static TileLaid Under(Panel on, double x, double y)
+        {
+            int room = 0; for (int ring = 0; ring <= 2 * Close && room == 0; ring++) for (int i = 0; i < 8 && room == 0; i++) room = RoomAt(on.P, new Spot { X = x + Ox[i] * ring / 2.0, Y = y + Oy[i] * ring / 2.0 });
+            return room == 0 ? null : on.On.Find(delegate(TileLaid l) { return l.Room == room; }) ?? on.P.Laid.Find(delegate(TileLaid l) { return l.Room == room; });
+        }
+        void TagRooms()
+        {
+            taught = null; if (Lib == null) return; taught = new TileTaught { Mission = TagMission, Moves = Lib.Moves }; if (TagMission == "") return; foreach (string r in Refs) taught.Seen.Add(r);
+            foreach (var e in TagEvents)
+            {
+                TileLaid lies = null; TileSpot spot; string tile;
+                if (e.Has && logFit != null && LogOn >= 0)
+                {
+                    var w = OnFit(logFit, e.X, -e.Z); lies = Under(panels[LogOn], w[0], w[1]); if (lies != null) { spot = lies.Mark(w[0], w[1], true, Lib.Moves, out tile); taught.Add(tile, e.Kind, spot); continue; }
+                }
+                if (e.Far) continue; long when = e.At + Clock; Panel on = null; Spot at = null; long least = e.Within + 1;
+                foreach (var p in panels) foreach (var run in p.Path) foreach (var q in run) { long gap = when < q.At ? q.At - when : when > q.To ? when - q.To : 0; if (gap < least) { least = gap; at = q; on = p; } }
+                if (at == null) continue; at = PlaceAt(on.Path, when) ?? at; lies = Under(on, at.X, at.Y); if (lies == null) continue;
+                // (a thing with a place of its own that could not be laid on this map marks the tile alone)
+                spot = lies.Mark(at.X, at.Y, false, Lib.Moves, out tile); taught.Add(tile, e.Kind, e.Has || e.Area || least > SpotMs ? null : spot);
+            }
+        }
+        internal const long SpotMs = 1000;   // the path must know where the player was this close to the event for an exact place
+        void TeachTags()
+        {
+            if (TileLib.Teach == null || taught == null || LibError != "" || LibPath == "") return; try { TileLib.Teach(LibPath, taught, taughtWas); taughtWas = taught; if (Lib != null) Lib.WriteReady(ReadyOf(LibPath)); } catch (Exception e) { LibError = e.Message; }
         }
         // The rooms the log named when the player left the level (some seconds after the mission, so not with Finish): they go
         // into the library beside the tiles this mission showed, once its map is made.
@@ -1559,7 +1781,7 @@ namespace Pantheon
         }
         void AddNames(string[] named)
         {
-            if (Refs.Count == 0) return; lock (LibGate) { libWas = null; LibRead(); if (Lib != null) { Lib.AddList(Set, named, Refs); Lib.Known++; LibWrite(); } libWas = null; Lib = null; }
+            if (Refs.Count == 0) return; lock (LibGate) { libWas = null; LibRead(); if (Lib != null) { Lib.AddList(Set, named, Refs); Lib.Known++; LibWrite(); if (TileLib.Teach != null && Lib.Moves.Count > 0 && LibError == "") TileLib.Teach(LibPath, new TileTaught { Moves = Lib.Moves }, null); } libWas = null; Lib = null; }
         }
         // The level maps Pantheon kept before it had the library (tiles\maps), read into it once and never changed. pngs: grey
         // pictures, a cell to a map pixel, 0 unknown, else line strength + 1; sets: each one's tileset;
@@ -1587,7 +1809,7 @@ namespace Pantheon
         // Returns how many were moved; the file is written only then.
         public static int RepairLib(string lib)
         {
-            lock (LibGate) { if (!File.Exists(lib)) return 0; var l = TileLib.From(File.ReadAllBytes(lib)); int n = l == null ? 0 : l.Repair(); if (n == 0) return 0; var o = new TrailWide { LibPath = lib, Lib = l }; l.Known++; o.LibSave(); return n; }
+            lock (LibGate) { if (!File.Exists(lib)) return 0; var l = TileLib.From(File.ReadAllBytes(lib)); if (l != null) l.Fixes = FixesFor(lib); int n = l == null ? 0 : l.Repair(); if (n == 0) return 0; var o = new TrailWide { LibPath = lib, Lib = l }; l.Known++; o.LibSave(); return n; }
         }
         static byte[] GreyOf(string png, out int w, out int h)
         {
@@ -1647,7 +1869,7 @@ namespace Pantheon
                 if (j == null) { try { AddNames(named); } catch (Exception e) { LibError = e.Message; } continue; }
                 try
                 {
-                    own = true; calm = System.Threading.Thread.CurrentThread.Priority; Threads = Math.Max(1, Math.Min(4, Environment.ProcessorCount / 4)); State = "building"; BuildMs = 0; Note(State); Keep(); var t = System.Diagnostics.Stopwatch.StartNew(); bool ok; lock (LibGate) { LibRead(); ok = Build(delegate { return next != null; }); if (ok && next == null) LibWrite(); } BuildMs = (int)t.ElapsedMilliseconds;
+                    own = true; calm = System.Threading.Thread.CurrentThread.Priority; Threads = Math.Max(1, Math.Min(4, Environment.ProcessorCount / 4)); State = "building"; BuildMs = 0; Note(State); Keep(); var t = System.Diagnostics.Stopwatch.StartNew(); bool ok; lock (LibGate) { LibRead(); ok = Build(delegate { return next != null; }); if (ok && next == null) { LibWrite(); TeachTags(); } } BuildMs = (int)t.ElapsedMilliseconds;
                     if (!ok || Covered < CoverMin) { State = ok ? "too little of the path came onto it" : "nothing joined"; continue; }
                     string js, none; var big = Picture(j.Side, false, out js); var little = Picture(j.SmallSide, true, out none);
                     try
@@ -1682,7 +1904,7 @@ namespace Pantheon
                     w.Write(1); w.Write(Set ?? ""); w.Write(Place ?? ""); w.Write(Unit); w.Write(Taken); w.Write(TooLittle);
                     w.Write(Looks.Count); foreach (var k in Looks) { w.Write(k.At); w.Write(k.Page); w.Write(k.Posed); w.Write(k.Nx); w.Write(k.Ny); w.Write(k.Nyaw); w.Write(k.Level); w.Write(k.Seen); int g = k.Green == null ? 0 : k.Green.Length; w.Write(g); for (int i = 0; i < g; i++) w.Write(k.Green[i]); w.Write(k.Zip.Length); w.Write(k.Zip); }
                     w.Write(given.Count); foreach (var b in given) { w.Write(b.Page); w.Write(b.Level); w.Write(b.P.Length); foreach (var v in b.P) w.Write(v); w.Write(b.At.Length); foreach (var v in b.At) w.Write(v); foreach (var v in b.To) w.Write(v); }
-                    w.Write(told.Count); foreach (var t in told) { w.Write(t.At); w.Write(t.X); w.Write(t.Z); }
+                    w.Write(told.Count); foreach (var t in told) { w.Write(t.At); w.Write(t.X); w.Write(-t.Z); }
                     foreach (var l in new[] { LogJumps, Blinks }) { w.Write(l.Count); foreach (var v in l) w.Write(v); }
                 }
                 if (File.Exists(KeepTo)) File.Replace(KeepTo + ".new", KeepTo, null); else File.Move(KeepTo + ".new", KeepTo);
@@ -1729,9 +1951,11 @@ namespace Pantheon
         public bool Gone;
         public bool LetGo()
         {
-            lock (Gate) { if (Gone || worker != null) return false; Gone = true; Looks.Clear(); told.Clear(); maps.Clear(); foreach (var p in panels) { p.P.S = null; p.P.Wall = null; p.P.Room = null; p.Path = null; } libWas = null; Lib = null; return true; }
+            lock (Gate) { if (Gone || worker != null) return false; Gone = true; Looks.Clear(); told.Clear(); things.Clear(); maps.Clear(); foreach (var p in panels) { p.P.S = null; p.P.Wall = null; p.P.Room = null; p.Path = null; } libWas = null; Lib = null; return true; }
         }
         public int Doors(int state) { int n = 0; foreach (var p in panels) foreach (var d in p.P.Doors) if (d.State == state) n++; return n; }
+        // The rooms drawn with a finished tile of the library; part: those among them that the mission showed only in part.
+        public int Finished(bool part) { int n = 0; foreach (var p in panels) foreach (var q in p.P.Laid) if (!part || q.Part) n++; return n; }
         public int Jumps { get { int n = 0; foreach (var p in panels) n += p.Jumps.Count; return n; } }
         public int Rooms { get { int n = 0; foreach (var p in panels) n += p.P.Rooms; return n; } }
 
@@ -1800,11 +2024,13 @@ namespace Pantheon
                     }
                     PointF s0 = first == null ? new PointF() : at(first.X, first.Y), s1 = last == null ? s0 : at(last.X, last.Y);
                     if (withPath && first != null) { using (var br = new SolidBrush(Color.FromArgb(70, 210, 110))) g.FillEllipse(br, s0.X - dot, s0.Y - dot, 2 * dot, 2 * dot); using (var br = new SolidBrush(Color.FromArgb(235, 70, 70))) g.FillEllipse(br, s1.X - dot, s1.Y - dot, 2 * dot, 2 * dot); }
+                    // (2026-12-28) Where a place of the log (x, z in metres) shows in the picture: a x + b z + c, d x + e z + f.
+                    string log = ""; if (pn == LogOn && logFit != null) { var o0 = OnFit(logFit, 0, 0); var o1 = OnFit(logFit, 1000, 0); var o2 = OnFit(logFit, 0, -1000); var a0 = at(o0[0], o0[1]); double u = k / 1000; log = ",\"at\":[" + string.Join(",", Array.ConvertAll(new[] { (o1[0] - o0[0]) * u, (o2[0] - o0[0]) * u, a0.X, (o1[1] - o0[1]) * u, (o2[1] - o0[1]) * u, a0.Y }, delegate(double v6) { return Math.Round(v6, 4).ToString(System.Globalization.CultureInfo.InvariantCulture); })) + "]"; }
                     outs.Add("{\"x\":" + Num(l0) + ",\"y\":0,\"w\":" + Math.Min((int)(v.W * k), w - (int)l0) + ",\"h\":" + Math.Min((int)(v.H * k), h) + ",\"pageMs\":" + ms + ",\"fixed\":" + Num(((q.Fixed % 360) + 540) % 360 - 180) + ",\"pieces\":" + Lists(pieces) + ",\"joins\":" + Lists(joins) + ",\"times\":" + Lists(times) + ",\"left\":" + Lists(lefts) + ",\"checked\":" + Lists(sures) + ",\"jumps\":" + Lists(jumps) + ",\"doors\":" + Lists(doors)
-                        + (first == null ? "" : ",\"start\":" + List(new List<double> { s0.X, s0.Y }) + ",\"end\":" + List(new List<double> { s1.X, s1.Y })) + "}");
+                        + (first == null ? "" : ",\"start\":" + List(new List<double> { s0.X, s0.Y }) + ",\"end\":" + List(new List<double> { s1.X, s1.Y })) + log + "}");
                 }
             }
-            json = "{\"w\":" + w + ",\"h\":" + h + ",\"line\":" + Num(line) + ",\"dot\":" + Num(dot) + ",\"k\":" + Math.Round(k, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"whole\":true,\"north\":true,\"clock\":" + Clock + ",\"log\":" + List(new List<double> { LogUsed, LogBad, LogOff }) + ",\"panels\":" + Lists(outs) + "}";
+            json = "{\"w\":" + w + ",\"h\":" + h + ",\"line\":" + Num(line) + ",\"dot\":" + Num(dot) + ",\"k\":" + Math.Round(k, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"whole\":true,\"north\":true,\"clock\":" + Clock + ",\"log\":" + List(new List<double> { LogUsed, LogBad, LogOff }) + ",\"finished\":" + Finished(false) + ",\"parts\":" + Finished(true) + ",\"panels\":" + Lists(outs) + "}";
             return bmp;
         }
         static byte Mix(int g, int f, int w, double floor, double wall) { double v = g + (f - g) * floor; return (byte)(v + (w - v) * wall); }

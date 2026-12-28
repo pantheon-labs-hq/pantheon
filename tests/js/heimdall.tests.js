@@ -78,6 +78,14 @@
     throw new Error('left ' + JSON.stringify(left) + ', stayed ' + JSON.stringify(stayed));
   })();
   T('Heimdall (bug hunt BH-001): a look waits for the one before it; an answer after Heimdall was left draws nothing', () => bh001);
+  T('Heimdall (2026-12-27): the running time leaves out the pause menu, and stands still while it is open', () => {
+    const t0 = 1700000000000, words = (o, at) => {
+      const a = Object.assign({ kind: 'mission', state: 'playing', name: 'Made-up mission', node: 'TestNode', startedAt: t0, squad: 1, players: [], bosses: [], downs: [], challenges: [], objective: { mode: 'survival', clockAt: t0 + 10000 } }, o);
+      const box = el('div', {}, ...heimdallActivityCards(a, t0 + 100000, { writing: true })); heimdallClockTick(box, at); return box.textContent;
+    };
+    const open = words({ pausedAt: t0 + 60000, pausedMs: 0 }, t0 + 200000), after = words({ pausedMs: 40000 }, t0 + 100000);
+    return open.includes('Running for 1 min') && open.includes('0:50') && open.includes('paused') && after.includes('Running for 1 min') && !after.includes('paused');
+  });
   // (2026-12-18, the owner: "the Heimdall page keeps flashing every second") The page was drawn again every second
   // because the second was part of what told a change. Now the same answer draws nothing again: the running times
   // are written in place, and an answer that changed is drawn into the nodes already there.
@@ -215,6 +223,15 @@
       rjWith: 'Garuda', rjStep: 'Destroy the cargo', rjNodes: 3, rjNodesOf: 3, rjStages: [{ name: 'The satellites', at: t, doneAt: t + 185000 }, { name: 'The cargo', at: t + 185000 }, { name: 'The Comet Shredder' }, { name: "Ash's ship" }] } } };
     const text = [].concat(heimdallActivityCards(a, Date.now(), {})).flat().filter(Boolean).map(c => c.textContent).join(' | ');
     return ['Destroy the cargo', 'Stage 2 of 4: The cargo', 'Garuda fights beside you', 'security nodes 3 of 3', '1 of 4 done', '1. The satellites: done in 3:05', '2. The cargo: now, since ', '3. The Comet Shredder4.'].every(x => text.includes(x)) || text;
+  });
+  T('Heimdall (2026-12-28): the radio lines stand in the order they were said, by the mission\'s time, a picked one marked; a mission without any shows nothing', () => {
+    const own = typeof plainDetails === 'undefined'; if (own) window.plainDetails = (k, s, ...kids) => el('details', {}, el('summary', {}, s), ...kids);
+    try {
+      const t = 1700000000000, l = (s, text, more) => Object.assign({ at: t + s * 1000, text, topic: '', who: '', told: false }, more);
+      const box = el('div', {}, ...heimdallRadio({ startedAt: t, radio: [l(125, 'Ikki: second', { told: true }), l(131, 'Ikki: second'), l(61, 'Ikki: first', { words: 'Made up words' })] })), rows = [...box.querySelectorAll('tr')].slice(1);
+      return rows.length === 2 && /^1:01.*first.*Made up words/.test(rows[0].textContent) && /^2:05.*\u00d72/.test(rows[1].textContent) && rows[1].className === 'live-notify' && /Ikki: second/.test(box.querySelector('strong').textContent) &&
+        /All 3 lines/.test(box.textContent) && heimdallRadio({ startedAt: t }).length === 0 && heimdallRadio(null).length === 0;
+    } finally { if (own) delete window.plainDetails; }
   });
   // (2026-12-25) Whose companion went down: yours, a squad mate's, or not known.
   T('Heimdall (2026-12-25): the Companions card counts yours, each squad mate\'s and those of nobody known apart; a companion\'s down is never in a player\'s count', () => {

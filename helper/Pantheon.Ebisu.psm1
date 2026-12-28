@@ -5,7 +5,7 @@
 # { at, seen: { "<kind>|<game id>": count } }. Counts and game ids only; nothing else about the account.
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # a finished file put in place in one step; a list read and saved whole
 
 $script:EbisuUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:EbisuMaxEntries = 3000
@@ -82,15 +82,16 @@ function ConvertTo-PantheonEbisuList {
 }
 
 function Get-PantheonEbisuList {
-    # @{ items = @(...) } for an account; $null for an unknown account.
+    # @{ items = @(...) } for an account; $null for an unknown account. The page saves the list whole from this answer, so a
+    # file held open just now is said (PantheonFileHeld), never an empty list.
     param($Settings, [string]$Key)
     $path = Get-PantheonEbisuSeenPath -Settings $Settings -Key $Key
     if (-not $path) { return $null }
     $path = Join-Path (Split-Path -Parent $path) 'ebisu-list.json'
     $items = @()
-    if (Test-Path -LiteralPath $path) {
-        try { $clean = ConvertTo-PantheonEbisuList -Value ([System.IO.File]::ReadAllText($path, $script:EbisuUtf8) | ConvertFrom-Json).items; if ($null -ne $clean) { $items = @($clean) } } catch { $items = @() }
-    }
+    $doc = Read-PantheonOwnFile -Path $path -Needs 'items'
+    Assert-PantheonOwnFileRead -Path $path
+    if ($doc) { $clean = ConvertTo-PantheonEbisuList -Value $doc.items; if ($null -ne $clean) { $items = @($clean) } }
     return [ordered]@{ items = @($items) }
 }
 
@@ -101,8 +102,8 @@ function Save-PantheonEbisuList {
     if (-not $path -or $null -eq $clean) { return $false }
     $path = Join-Path (Split-Path -Parent $path) 'ebisu-list.json'
     $json = ConvertTo-Json -InputObject ([ordered]@{ at = $NowMs; items = @($clean) }) -Compress -Depth 4
-    [System.IO.File]::WriteAllText($path + '.part', $json, $script:EbisuUtf8)
-    Move-PantheonFileOver -From ($path + '.part') -To $path
+    [void](Read-PantheonOwnFile -Path $path -Needs 'items')   # as it is now: held (refused) or damaged (kept aside)
+    Save-PantheonOwnFile -Path $path -Json $json
     return $true
 }
 
@@ -143,12 +144,11 @@ function Get-PantheonEbisuHidden {
     $path = Get-PantheonEbisuSeenPath -Settings $Settings -Key $Key
     if (-not $path) { return $null }
     $path = Join-Path (Split-Path -Parent $path) 'ebisu-hidden.json'
-    if (Test-Path -LiteralPath $path) {
-        try {
-            $doc = [System.IO.File]::ReadAllText($path, $script:EbisuUtf8) | ConvertFrom-Json
-            $clean = ConvertTo-PantheonEbisuHidden -Items $doc.items -Cats $doc.cats
-            if ($null -ne $clean) { return $clean }
-        } catch { }
+    $doc = Read-PantheonOwnFile -Path $path -Needs 'items'
+    Assert-PantheonOwnFileRead -Path $path   # (as for the shopping list)
+    if ($doc) {
+        $clean = ConvertTo-PantheonEbisuHidden -Items $doc.items -Cats $(if ($doc.PSObject.Properties['cats']) { $doc.cats } else { $null })
+        if ($null -ne $clean) { return $clean }
     }
     return [ordered]@{ items = @(); cats = @() }
 }
@@ -160,8 +160,8 @@ function Save-PantheonEbisuHidden {
     if (-not $path -or $null -eq $clean) { return $false }
     $path = Join-Path (Split-Path -Parent $path) 'ebisu-hidden.json'
     $json = ConvertTo-Json -InputObject ([ordered]@{ at = $NowMs; items = @($clean.items); cats = @($clean.cats) }) -Compress -Depth 4
-    [System.IO.File]::WriteAllText($path + '.part', $json, $script:EbisuUtf8)
-    Move-PantheonFileOver -From ($path + '.part') -To $path
+    [void](Read-PantheonOwnFile -Path $path -Needs 'items')
+    Save-PantheonOwnFile -Path $path -Json $json
     return $true
 }
 

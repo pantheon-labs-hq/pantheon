@@ -66,21 +66,37 @@
     const panel = L.dropTablesMissingPanel('where it drops'); panel.retry();
     L.arrive(); await L.loadDrops();
     const after = L.get();
-    // In the item page, the missing tables are said before "Doesn't drop" can be; an enemy's What it drops too.
+    // In the item page, the missing tables are said before "The drop tables don't list it" can be; an enemy's What it drops too.
     const page = fnSrc(src, 'function renderItemDetailNow(');
     const iMissing = page.indexOf("dropsMissing) {\n    parts.push(el('h3', {}, 'Where to get it'), dropTablesMissingPanel('where it drops'))".replace(/\n/g, src.indexOf('\r\n') >= 0 ? '\r\n' : '\n'));
-    const iNone = page.indexOf("'Doesn\\'t drop.");
+    const iNone = page.indexOf("'The drop tables don\\'t list it.'");
     const problems = [];
     if (!missing.dropsMissing) problems.push('a build without drop tables did not set dropsMissing');
     if (s1 === s0) problems.push('Mimir is not drawn again when the tables turn out missing');
     if (!/aren\u2019t downloaded/.test(panel.text) || panel.retryLabel !== 'Update game data now' || after.asked !== 1) problems.push('the panel does not say the tables aren\u2019t downloaded with Update game data now');
     if (after.dropsMissing || !after.dropIndex || !after.dropIndex.has('Made-up Relic Item')) problems.push('once downloaded, the tables were not read');
-    if (iMissing < 0 || iNone < 0 || iMissing > iNone) problems.push('Where to get it does not say the tables are missing before "Doesn\'t drop"');
+    if (iMissing < 0 || iNone < 0 || iMissing > iNone) problems.push('Where to get it does not say the tables are missing before "The drop tables don\'t list it"');
     if (!/!match && dropsMissing \? dropTablesMissingPanel\('what it drops'\)/.test(page)) problems.push('an enemy\'s What it drops does not say the tables are missing');
     // Ganesha's goals: a part with no source says the tables are missing, not "no drop table lists it".
     const gsrc = read('/js/ganesha.js'), gNo = fnSrc(gsrc, 'function ganeshaNoSource(');
     const noSource = gNo ? (missingNow => new Function('dropsMissing', 'const GANESHA_NO_SOURCE = "none known";\n' + gNo + '\nreturn ganeshaNoSource;')(missingNow)) : null;
     if (!noSource || !/aren\u2019t downloaded/.test(noSource(true)(false)) || noSource(false)(false) !== 'none known' || !/^No drop listed/.test(noSource(false)(true))) problems.push('Ganesha still says no source when the tables are missing');
     return problems.length ? problems.join('; ') : true;
+  });
+  // (2026-12-27) loadDrops hands DE's own tables to the index with the community copy, and goes without them when they
+  // aren't there or can't be read.
+  T('drop tables: the index is made from DE\'s own tables and the community copy; DE\'s missing or unreadable leaves the copy alone; DE\'s alone is not "missing"', async () => {
+    const src = read('/js/main.js'), lazy = src.slice(src.indexOf('const lazyLoads = {};'), src.indexOf('\n}', src.indexOf('function lazyState(')) + 2);
+    const run = async (keys, failing) => {
+      const make = new Function('api', 'keys', 'let dataStatus = { files: keys.map(key => ({ key, ok: true })) }, dropIndex = null, communityDrops = null, dropsMissing = false, catalogueBuild = "b1";\n' +
+        'const lazyArrived = () => {}, loadCatalogue = async () => true, lazyTimed = p => p, LAZY_READ_MS = 1000, PantheonDrops = { buildDropIndex: (a, b) => [a, b], markOnSale() {} };\n' +
+        lazy + '\n' + fnSrc(src, 'async function lazyGameFile(') + '\n' + fnSrc(src, 'async function loadDrops(') + '\nreturn { loadDrops, get: () => ({ dropIndex, dropsMissing, communityDrops }) };');
+      const L = make(async url => { const k = /key=(\w+)/.exec(url)[1]; if (k === failing) throw new Error('no answer'); return k; }, keys);
+      await L.loadDrops();
+      const g = L.get();
+      return [g.dropIndex[0], g.dropIndex[1], g.dropsMissing, g.communityDrops].join('/');
+    };
+    return await run(['Drops', 'DeDrops']) === 'Drops/DeDrops/false/Drops' && await run(['Drops']) === 'Drops//false/Drops' && await run(['Drops', 'DeDrops'], 'DeDrops') === 'Drops//false/Drops' &&
+      await run(['DeDrops']) === '/DeDrops/false/' && await run([]) === '//true/';
   });
 })(window.PantheonTest);

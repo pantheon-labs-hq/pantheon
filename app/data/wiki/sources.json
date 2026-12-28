@@ -107,14 +107,6 @@
    "entries": 108
   },
   {
-   "table": "vendors",
-   "module": "Syndicate and vendor shop pages (via Syndicates & Vendors: Warframe wiki syndicate and vendor pages, fetched 2026-11-21)",
-   "url": "https://wiki.warframe.com/w/Syndicates",
-   "readAt": 1795444612797,
-   "sha256": "79eea3ed3315582ea52d43dfd132787dad4813be4c6df3528fbbd13dfb33f1a3",
-   "entries": 3557
-  },
-  {
    "table": "market",
    "module": "Module:Blueprints/data",
    "url": "https://wiki.warframe.com/index.php?title=Module:Blueprints/data&action=raw",
@@ -128,7 +120,7 @@
    "url": "https://wiki.warframe.com/index.php?title=Module:Research/data&action=raw",
    "readAt": 1795445852736,
    "sha256": "5e2b564feb4d39e0e7d144708d62843e75d0034bb3c62f90cf8f9b0775b46e4d",
-   "entries": 188
+   "entries": 197
   },
   {
    "table": "stances",
@@ -169,13 +161,6 @@
    "readAt": 1796529805935,
    "sha256": "9b3c1596b260bd3fb360731c72c20eb6127b703777347c236ee1bf6eeef4d2c2",
    "entries": 201
-  },
-  {
-   "table": "nightwave-acts-names",
-   "page": "WFCD warframe-worldstate-data, data/languages.json (MIT)",
-   "url": "https://raw.githubusercontent.com/WFCD/warframe-worldstate-data/master/data/languages.json",
-   "readAt": 1796532035116,
-   "entries": 245
   },
   {
    "table": "conclave",
@@ -955,6 +940,21 @@
    "url": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
    "readAt": 1797724800000,
    "entries": 61
+  },
+  {
+   "table": "nightwave-acts-names",
+   "page": "warframe-public-export-plus, ExportNightwave.json and dict.en.json (MIT); older acts: WFCD warframe-worldstate-data, data/languages.json (MIT)",
+   "url": "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-plus/senpai/ExportNightwave.json",
+   "readAt": 1798362421664,
+   "entries": 275
+  },
+  {
+   "table": "vendors",
+   "module": "Syndicate and vendor shop pages (via shops.json)",
+   "url": "https://wiki.warframe.com/w/Syndicates",
+   "readAt": 1797654537651,
+   "sha256": "33e5a92473250b7225122d441234fcb247b229b061425d3631c8a20e08a60f42",
+   "entries": 3617
   }
  ],
  "warnings": [

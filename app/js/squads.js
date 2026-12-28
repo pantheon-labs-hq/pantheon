@@ -102,22 +102,23 @@ function squadsPostWindow(prefill) {
     toAll ? el('label', { class: 'share-pick' }, toAll, el('span', {}, 'All my friends get my squad posts (change it on the Sharing tab)')) : null,
     what, slots, el('label', { class: 'dim' }, 'When (empty: now; each friend sees it in their own time) ', when), note, el('div', { class: 'row-actions' }, send, el('button', { class: 'btn btn-secondary', type: 'button', onclick: w.close }, 'Cancel')), w.status].filter(Boolean));
 }
-// One friend's post, with "I'm in" / "I'm out".
-function squadsFriendRow(x, status) {
+// One friend's post, with "I'm in" / "I'm out". bare: in the feed, whose card already has the face, the name and the report.
+function squadsFriendRow(x, status, bare) {
   const S = PantheonSquads, me = social.vault.dl.id, f = x.post.find && finderOn() ? finderMine() : null;
   const at = x.post.find ? (f && f.ask && f.ask.post === x.post.id ? f.ask.at : 0) : squadsAsked()[x.post.id], where = S.mine(x.post, me, at, Date.now());
   // (step 4) A search answers through the finder, which then shows the squad and its ready check.
   const act = x.post.find ? async out => { try { if (out) await finderStop(''); else await finderPick(x.id, x.post); } catch (e) { friendView.message = socialErr(e); } socialRedraw(); }
     : async (out) => { try { await squadsJoin(x.id, x.post, out); status.textContent = out ? 'Sent: you are out.' : 'Sent: ' + x.name + '\'s Pantheon adds you at their next check.'; } catch (e) { status.textContent = socialErr(e); } socialRedraw(); };
   const word = { in: 'You are in.', asked: 'You asked to join.', late: 'It filled or closed before your "I\'m in" reached them.' }[where] || '';
-  return el('li', { class: 'friend-row' }, playerFace(x.id, x.name), el('b', { class: 'no-names' }, x.name), el('span', {}, squadsPostText(x.post)),
+  return el('li', { class: 'friend-row' }, bare ? null : playerFace(x.id, x.name), bare ? null : el('b', { class: 'no-names' }, x.name), el('span', {}, squadsPostText(x.post)),
     // (apart from the text, which a report quotes: my own relics are nobody's business there)
     x.post.find && x.post.find.crack && typeof finderCrackLine === 'function' ? el('span', { class: 'dim' }, finderCrackLine(x.post.find.crack)) : null,
     word ? el('span', { class: 'dim' }, word) : null,
     !where && x.state === 'open' ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => act(false) }, 'I\'m in') : null,
     where === 'in' || where === 'asked' ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => act(true) }, 'I\'m out') : null,
-    typeof reportButton === 'function' ? reportButton({ id: x.id, name: x.name, what: 'squad', text: squadsPostText(x.post) }) : null);   // (2026-12-20) relay-account.js
+    bare ? null : squadsReport(x));   // (2026-12-20) relay-account.js
 }
+const squadsReport = x => (typeof reportButton === 'function' ? reportButton({ id: x.id, name: x.name, what: 'squad', text: squadsPostText(x.post) }) : null);
 // My post, with its state and the /invite lines.
 function squadsMineRow(status) {
   const S = PantheonSquads, p = squadsMine(), s = p ? S.stateOf(p, Date.now()) : 'expired';

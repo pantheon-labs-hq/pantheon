@@ -118,7 +118,7 @@ function thothOpen(idx, row) {
 }
 
 // ---- Warframes: every config on your own Warframes, looked over (PantheonThoth.frameAudit) ----
-const thothFrameState = { key: '', rows: null, filter: '', show: 'all', open: {} };
+const thothFrameState = { key: '', rows: null, running: null, filter: '', show: 'all', open: {} };
 
 // (s52) A config's strength number: the Warframe planner's own measures of it (PantheonFramePlanner.measure, with the
 // planner's settings as they stand): how much damage it can take in a minute under fire, that against the same
@@ -173,8 +173,9 @@ function thothStrengthText(s) {
     + ' \u00b7 Strength ' + p(s.strength) + ', Duration ' + p(s.duration) + ', Range ' + p(s.range) + ', Efficiency ' + p(s.efficiency);
 }
 // One row a config that has anything fitted: { key, label, own, cfg, verdict, findings, bad, warn, fitted, strength }.
-function thothFrameRows(idx) {
-  const rows = [], B = PantheonBlocks, letters = typeof CONFIG_LETTERS !== 'undefined' ? CONFIG_LETTERS : 'ABCDEFGH';
+// What there is to look over, and the function that looks one over (null: nothing fitted, not a build yet).
+function thothFrameWork(idx) {
+  const B = PantheonBlocks, letters = typeof CONFIG_LETTERS !== 'undefined' ? CONFIG_LETTERS : 'ABCDEFGH';
   const helminths = (() => { try { return PantheonAbilities.helminth(wiki.abilities); } catch (e) { return []; } })();
   // The Warframe builds saved in Hephaestus, in the shape of a config ({ frame, mods: [{ id, rank }], ... }).
   const frames = typeof framePlannerFrames === 'function' ? framePlannerFrames() : [];
@@ -184,7 +185,7 @@ function thothFrameRows(idx) {
       cfg: { config: 's' + b.id, name: b.name || '', mods: b.mods || [], aura: b.aura || null, exilus: b.exilus || null, arcanes: (b.arcanes || []).filter(Boolean), helminth: b.helminth || null } } : null;
   }).filter(Boolean);
   const mine = ((account && account.arsenal) || []).filter(a => a.source === 'Suits' && Array.isArray(a.builds) && a.builds.length);
-  for (const entry of savedList.concat(...mine.map(own => own.builds.map(cfg => ({ own, cfg }))))) {
+  const audit = entry => {
     const own = entry.own, cfg = entry.cfg;
     {
       const notes = [];
@@ -198,7 +199,7 @@ function thothFrameRows(idx) {
       const mods = Array.from({ length: 8 }, (_, i) => take((cfg.mods || [])[i], idx.modById, 'a mod'));
       const aura = take(cfg.aura, idx.auraById, 'an aura'), exilus = take(cfg.exilus, idx.modById, 'an Exilus mod');
       const arcs = (cfg.arcanes || []).map(a => take(a, idx.arcaneById, 'an arcane')).filter(Boolean);
-      if (!mods.some(Boolean) && !aura && !exilus && !arcs.length) continue;   // nothing fitted: not a build yet
+      if (!mods.some(Boolean) && !aura && !exilus && !arcs.length) return null;
       let warnings = [];
       try {
         const defs = [aura, exilus].concat(mods, arcs).filter(Boolean).map((x, i) => ({ key: 'k' + i, item: x.item }));
@@ -209,12 +210,37 @@ function thothFrameRows(idx) {
         warnings = Object.values(PantheonNeeds.audit(defs, ctx));
       } catch (e) { notes.push('what its mods need'); }
       const a = PantheonThoth.frameAudit({ mods, aura, exilus, arcanes: [arcs[0] || null, arcs[1] || null], warnings, missing: cfg.missing, notes });
-      rows.push(Object.assign({ key: (own.id || own.type) + '|' + cfg.config, own, cfg, saved: entry.saved || null, strength: thothFrameStrength(idx, frames.find(x => x.id === own.type), own, cfg, entry.saved || null),
-        label: entry.saved ? (cfg.name || own.name) + ' (saved, ' + own.name + ')' : own.name + (own.customName ? ' "' + own.customName + '"' : '') + ' (your config ' + (letters[cfg.config] || cfg.config) + (cfg.name ? ', ' + cfg.name : '') + ')' }, a));
+      return Object.assign({ key: (own.id || own.type) + '|' + cfg.config, own, cfg, saved: entry.saved || null, strength: thothFrameStrength(idx, frames.find(x => x.id === own.type), own, cfg, entry.saved || null),
+        label: entry.saved ? (cfg.name || own.name) + ' (saved, ' + own.name + ')' : own.name + (own.customName ? ' "' + own.customName + '"' : '') + ' (your config ' + (letters[cfg.config] || cfg.config) + (cfg.name ? ', ' + cfg.name : '') + ')' }, a);
     }
-  }
-  return rows;
+  };
+  return { entries: savedList.concat(...mine.map(own => own.builds.map(cfg => ({ own, cfg })))), audit };
 }
+// Looks the configs over in slices, as thothRun does for the weapons. The first slice runs at once, so a player with a
+// few configs sees no counter; with a hundred the page stood still for half a second before it opened.
+const THOTH_FIRST_SLICE_MS = 80;
+function thothFrameRun(idx, key) {
+  const S = thothFrameState, work = thothFrameWork(idx), rows = [];
+  S.key = key; S.rows = null;
+  let done = 0;
+  const slice = most => {
+    const t0 = Date.now();
+    while (done < work.entries.length && Date.now() - t0 < most) { const r = work.audit(work.entries[done++]); if (r) rows.push(r); }
+    S.running = done < work.entries.length ? { done, total: work.entries.length } : null;
+    if (!S.running) S.rows = rows;
+  };
+  const step = () => {
+    if (S.key !== key) return;   // the configs changed meanwhile: a newer run has taken over
+    slice(WORK_SLICE_MS);
+    if (!S.running) { thothRedraw(); return; }
+    const bar = document.getElementById('thoth-frames-progress');
+    if (bar) bar.textContent = thothFrameProgress();
+    setTimeout(step, 0);
+  };
+  slice(THOTH_FIRST_SLICE_MS);
+  if (S.running) setTimeout(step, 0);
+}
+const thothFrameProgress = () => 'Checking your Warframes: ' + thothFrameState.running.done + ' of ' + thothFrameState.running.total + '…';
 
 // Opens a config on Hephaestus's Warframe tab.
 function thothOpenFrame(idx, row) {
@@ -241,8 +267,9 @@ function thothFrames(idx) {
   if (typeof frameBuilds !== 'undefined' && frameBuilds === null && typeof loadFrameBuilds === 'function' && !S.asked) { S.asked = true; loadFrameBuilds().then(thothRedraw); }
   const savedN = typeof frameBuilds !== 'undefined' && Array.isArray(frameBuilds) ? frameBuilds : [];
   if (!account && !savedN.length) { parts.push(el('p', { role: 'status' }, 'Load your account in Inventory, or save a Warframe build in Hephaestus: the configs on your own Warframes and your saved Warframe builds are checked here.')); return parts; }
-  const key = [catalogueBuild, account ? account.mods.length + '/' + account.arsenal.length + '/' + (account.presets || []).length : 'none', savedN.map(b => b.id + ':' + (b.updated || b.savedAt || '')).join(',')].join('|');
-  if (S.key !== key) { S.key = key; S.rows = thothFrameRows(idx); }
+  const key = [catalogueBuild, omoikaneAccountMark(), account ? (account.presets || []).length : 0, savedN.map(b => b.id + ':' + (b.savedAt || '')).join(',')].join('|');
+  if (S.key !== key) thothFrameRun(idx, key);
+  if (S.running) { parts.push(el('p', { id: 'thoth-frames-progress', role: 'status' }, thothFrameProgress())); return parts; }
   const rows = (S.rows || []).slice().sort((a, b) => (b.bad - a.bad) || (b.warn - a.warn) || a.label.localeCompare(b.label));
   if (!rows.length) { parts.push(el('p', { role: 'status' }, 'None of your Warframes has a config with mods fitted yet, and no Warframe build is saved in Hephaestus.')); return parts; }
   const toFix = rows.filter(r => r.bad > 0).length, toLook = rows.filter(r => !r.bad && r.warn > 0).length, fine = rows.length - toFix - toLook;
@@ -298,6 +325,7 @@ function renderThoth() {
 function thothWeapons(idx) {
   const parts = [];
   const list = omoikaneBuildList(idx);
+  if (forgeBuilds === null && readFailed('forgeBuilds')) parts.push(el('p', { class: 'dim', role: 'status' }, 'The builds you saved in Hephaestus ' + READ_FAILED_WORDS));
   if (!list.length) {
     parts.push(el('p', { role: 'status' }, account ? 'No builds to check yet. Save one on the Build page, or fit mods on a weapon in the game: the configs on your own weapons are checked here.'
       : 'No builds to check yet. Save one on the Build page, or load your account in Inventory: the configs on your own weapons are checked here.'));
@@ -308,7 +336,7 @@ function thothWeapons(idx) {
   if (!targets.some(t => t.name === thothState.target)) thothState.target = 'Heavy Gunner';
   // (The grades use the crowd and fight settings of Omoikane's weapon planner: a change there grades again.)
   const plannerKey = typeof planner !== 'undefined' && typeof PantheonPlanner !== 'undefined' ? JSON.stringify([PantheonPlanner.crowdOf(planner.profile), planner.scoring && planner.scoring.fight]) : '';
-  const key = [catalogueBuild, thothState.target, account ? account.mods.length + '/' + account.arsenal.length : 'none', list.map(e => e.key).join(','), plannerKey].join('|');
+  const key = [catalogueBuild, thothState.target, omoikaneBuildsMark(list), plannerKey].join('|');
   if (thothState.key !== key) thothRun(idx, list, key);
   if (thothState.running) {
     parts.push(el('p', { id: 'thoth-progress', role: 'status' }, 'Checking your builds: ' + thothState.running.done + ' of ' + thothState.running.total + '…'));

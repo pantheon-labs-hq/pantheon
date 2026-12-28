@@ -34,6 +34,14 @@
     return true;
   });
 
+  T('Tiles: a room from the common set says who it is from, and the page counts them', () => {
+    const c = (common, reviewed) => ({ ref: 'c' + common, name: null, maybe: [], places: ['Lua'], w: 9, h: 9, common, reviewed });
+    eq([c(4), c(4, true), c(0, true), c(1)].map(P.commonFrom), ['from 4 players', 'from 4 players, checked by hand', 'checked by hand', 'from another player']);
+    eq([P.isCommon(c(0)), P.isCommon(tiles[0]), P.isCommon(null)], [true, false, false]);
+    eq(P.places([...tiles, c(4)]).map(s => s.common), [0, 1, 0]);
+    return true;
+  });
+
   T('Tiles: a door is a line through its middle along its direction; an odd one is left out', () => {
     eq(P.doorLine([50, 20, 90, 10]), { x1: 50, y1: 15, x2: 50, y2: 25 });
     eq([P.doorLine([1, 2, 3]), P.doorLine([1, 2, 'x', 4]), P.doorLine(null)], [null, null, null]);

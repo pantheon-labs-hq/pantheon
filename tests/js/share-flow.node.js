@@ -32,9 +32,9 @@ async function player(name) {
   for (const f of ENGINE) vm.runInContext(source('app/js/engine/' + f + '.js'), ctx, { filename: f + '.js' });
   for (const f of ['social', 'relay']) vm.runInContext(source('app/js/' + f + '.js'), ctx, { filename: f + '.js' });
   p.run = code => vm.runInContext(code, ctx);
-  p.run('relaySync = async () => null; relay.session = true;');
+  p.run('var relaySyncReal = relaySync; relaySync = async () => null; relay.session = true;');
   ctx.made = await ctx.PantheonSocialCrypto.makeIdentity({ name, now: Date.now(), label: name + ' PC' });
-  await p.run('(async () => { Object.assign(social, { state: "ready", supported: true, vault: made.vault, ring: await PantheonSocialCrypto.keyring(made.vault), me: { card: made.card, relay: { on: true } } }); })()');
+  await p.run('(async () => { Object.assign(social, { state: "ready", supported: true, vault: made.vault, ring: await PantheonSocialCrypto.keyring(made.vault), me: { card: made.card, relay: { on: true }, age18: { at: 1 } } }); })()');
   p.senderOf = {};
   p.id = p.run('social.vault.dl.id');
   return p;
@@ -102,6 +102,26 @@ async function befriend(a, b) {
   check('hidden, the live link stays only while a search asks for it', looks.join() === 'true,false,true' && ann.calls.length === n0, looks);
   ann.run('relayKeepLive(5 * 3600000)');
   check('and for an hour at most', ann.run('relay.liveUntil') <= Date.now() + 3600000);
+
+  // (2026-12-27) Mail that came while its reading failed (or while the page was drawn afresh) is read at the next check,
+  // also when that one brings nothing new. A stand-in for the two readers: only whether they are asked counts here.
+  const readers = [];
+  ann.ctx.readers = readers; ann.ctx.socialErr = e => String(e.message || e); ann.ctx.brought = 1; ann.ctx.failing = true;
+  ann.run('PantheonActive.every = () => ({ stop() {} }); relaySyncRun = async () => ({ ok: true, added: brought }); relayAccessSync = async () => 0; relayOpenSession = async () => null;'
+    + 'socialReadStore = async () => { readers.push("store"); if (failing) throw new Error("the helper did not answer"); return { read: 0, friends: [], refused: [] }; };'
+    + 'requestsRead = async () => { readers.push("requests"); return { asked: [], accepted: [] }; };');
+  await ann.run('relaySyncReal(true).catch(() => null)');
+  ann.ctx.brought = 0; ann.ctx.failing = false;
+  await ann.run('relaySyncReal(true)');
+  const second = readers.join();
+  await ann.run('relaySyncReal(true)');
+  check('mail left unread by a failed read is read at the next check, once', second === 'store,store,requests' && readers.length === 3, readers);
+
+  // "Connect again" keeps the player's choice to share by itself.
+  ann.run('social.me.relay.autoShare = true; relaySync = async () => null; relayHelper = async p => (p === "/api/social/relay" ? { url: "https://relay.example" } : { ok: true, info: {} });'
+    + 'PantheonRelay.readInfo = () => ({ ok: true, name: "made up" }); relayCall = async () => ({ ok: true, status: 200, body: {} });');
+  await ann.run('relayConnect()');
+  check('connecting again keeps sharing by itself on', ann.run('social.me.relay.on && social.me.relay.autoShare') === true, ann.run('JSON.stringify(social.me.relay)'));
 
   // A second PC: the choices cross, nothing else of me.json does.
   await ann.run('(async () => { await socialSetAudience("acct.arsenal", "nobody"); await socialSetAudience("acct.mods", "chosen", [' + JSON.stringify(bob.id) + ']); Object.assign(social.me, { nameList: false, askers: "nobody" }); })()');

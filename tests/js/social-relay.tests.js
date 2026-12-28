@@ -89,7 +89,7 @@
   // for its state only (no /info, no relay call); switched on, it reads the relay's info. The helper calls are recorded
   // here in place of being sent; `social` is a made-up identity's and is put back after.
   // The page tests share relay.js's globals (relayHelper, social, relay): the harness starts async tests together, so
-  // these run one after another through pageTurn; socialErr (social.js) gets a stand-in where the test page has none.
+  // these run one after another through pageTurn; socialErr and socialTicked18 (social.js) get a stand-in where the test page has none.
   // They also swap the page's `social`, which other files' tests use (kit-close-stubs.js sets one as it loads, right
   // after this file), so they start only once the page has loaded: each then finds that `social` and puts it back,
   // never deleting it. (Not after the other tests: page-memory.tests.js waits for every test, these included.)
@@ -98,7 +98,12 @@
     window.addEventListener('load', () => setTimeout(done, 0), { once: true });
   });
   let pageTurn = pageLoaded();
-  const onePage = run => { const p = pageTurn.then(async () => { const had = typeof window.socialErr === 'function'; if (!had) window.socialErr = e => String((e && e.message) || e); try { return await run(); } finally { if (!had) delete window.socialErr; } }); pageTurn = p.catch(() => null); return p; };
+  const onePage = run => { const p = pageTurn.then(async () => {
+    const had = typeof window.socialErr === 'function', hadTick = typeof window.socialTicked18 === 'function';
+    if (!had) window.socialErr = e => String((e && e.message) || e);
+    if (!hadTick) window.socialTicked18 = () => !!(window.social.me && window.social.me.age18);
+    try { return await run(); } finally { if (!had) delete window.socialErr; if (!hadTick) delete window.socialTicked18; }
+  }); pageTurn = p.catch(() => null); return p; };
   T('social relay page: nothing goes to the relay before Connect; once switched on, the You tab reads the relay\'s info', () => onePage(async () => {
     const realHelper = window.relayHelper, hadSocial = Object.prototype.hasOwnProperty.call(window, 'social'), realSocial = window.social;
     const asked = [], saved = Object.assign({}, relay);
@@ -114,7 +119,7 @@
       await relayLoad();
       const off = asked.slice(), offState = relay.state;
       asked.length = 0;
-      window.social = { me: { relay: { on: true, url: URL } } };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } } };
       await relayLoad();
       return off.length === 1 && off[0] === 'GET /api/social/relay' && offState === 'ready'
         && asked.join('|') === 'GET /api/social/relay|POST /api/social/relay/info' && relay.info && relay.info.name === 'Made-up relay';
@@ -154,7 +159,7 @@
       Object.assign(relay, { session: true, poll: 5, load: 0.1, timer: null, syncing: false });
       const offAnswer = await relaySync(true);
       const off = asked.length === 0 && offAnswer === null && relay.timer === null;
-      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
       const r = await relaySync(true);
       const loop = loops[0];
       const looped = loops.length === 1 && loop.ms === 10000 && loop.opts.whenAway === 60000 && loop.opts.whenHidden === 300000;
@@ -182,7 +187,7 @@
     const realLoad = window.socialLoad, realActive = window.PantheonActive, saved = Object.assign({}, relay);
     const asked = []; let loads = 0, on = false;
     window.PantheonActive = { every: () => ({ stop() {} }) };
-    window.socialLoad = async () => { loads++; window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} }; };
+    window.socialLoad = async () => { loads++; window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} }; };
     window.relayHelper = async (path, value) => {
       asked.push((value === undefined ? 'GET ' : 'POST ') + path);
       if (path === '/api/social/relay') return { url: URL, isDefault: true, on, session: true, sessionExp: NOW + 3600000, mail: { lastSync: 0, notices: [] } };
@@ -216,7 +221,7 @@
     try {
       const a1 = await relaySlot(b(new Uint8Array(16).fill(1))), a2 = await relaySlot(b(new Uint8Array(16).fill(1))), c = await relaySlot(b(new Uint8Array(16).fill(2)));
       const slots = a1 === a2 && a1 !== c && C.fromB64u(a1).length === 16;
-      window.social = { me: { relay: { on: true, autoShare: false, lastShare: 0 } }, vault: {}, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, autoShare: false, lastShare: 0 } }, vault: {}, ring: {} };
       const offDue = relayShareDue(NOW);
       window.social.me.relay.autoShare = true; window.social.me.relay.lastShare = NOW - 5 * 3600000;
       const early = relayShareDue(NOW);
@@ -259,7 +264,7 @@
     };
     window.relaySync = async () => { syncs++; return { ok: true }; };
     try {
-      window.social = { me: { relay: { on: true, url: URL, autoShare: false } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL, autoShare: false } }, vault: { dl: { id: 'x' } }, ring: {} };
       Object.assign(relay, { live: null, liveSeen: null, lastSync: Date.now(), poll: 1, load: 0.1, timer: null });   // poll: minutes
       const fp = 'ab'.repeat(32);
       await relayTick(); const afterHello = syncs;                  // a new link: its hello counts as mail
@@ -337,7 +342,7 @@
     };
     try {
       const made = await S.makeIdentity({ name: 'Made-up Tenno', now: Date.now(), label: 'Desk' });
-      window.social = { vault: made.vault, ring: await S.keyring(made.vault), me: { card: made.card, relay: { on: true, url: URL } }, contacts: { v: 1, list: [] } };
+      window.social = { vault: made.vault, ring: await S.keyring(made.vault), me: { age18: { at: 1 }, card: made.card, relay: { on: true, url: URL } }, contacts: { v: 1, list: [] } };
       Object.assign(relay, { session: true, url: URL });
       const offer = await R.linkOffer(Date.now());
       const pair = await relayPairOldStart('From the new PC: ' + offer.text);
@@ -377,7 +382,7 @@
       return {};
     };
     try {
-      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
       Object.assign(relay, { session: true, poll: 1, load: 0.1, lastSync: 0, retryAt: 0, retryWait: 0, live: null, liveSeen: null, timer: { stop() {} }, syncing: false });
       const t0 = Date.now();
       await relayTick();
@@ -418,7 +423,7 @@
       return {};
     };
     try {
-      window.social = { me: { relay: { on: true, url: URL, autoShare: true, lastShare: 0 } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL, autoShare: true, lastShare: 0 } }, vault: { dl: { id: 'x' } }, ring: {} };
       Object.assign(relay, { session: true, poll: 1, load: 0.1, lastSync: 0, retryAt: 0, retryWait: 0, shareRetryAt: 0, shareRetryWait: 0, live: null, liveSeen: null, timer: { stop() {} }, syncing: false });
       await relayTick();
       const first = shares === 1 && syncs === 1 && relay.shareRetryWait === 30000 && relay.shareRetryAt > Date.now() && /Sharing did not finish \(Over the limit/.test(relayMailText());
@@ -486,7 +491,7 @@
     };
     try {
       RELAY_SYNC_ASK.ms = 1;
-      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
       const r = await relaySyncRun({ feeds: [] });
       const done = r.ok && r.sent === 1 && asked.join('|') === 'POST /api/social/relay/sync|GET /api/social/relay/sync|GET /api/social/relay/sync';
       left = 1000; asked.length = 0; window.social.me.relay.on = false;
@@ -542,7 +547,7 @@
       return {};
     };
     try {
-      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
       Object.assign(relay, { session: true, retryAt: 0, retryWait: 0, live: null, timer: { stop() {} }, syncing: false });
       let syncs = 0; const counted = window.relayHelper;
       window.relayHelper = async (path, v) => { if (path === '/api/social/relay/sync') syncs++; return counted(path, v); };
@@ -576,7 +581,7 @@
       return { state: 'done', ok: true };
     };
     try {
-      window.social = { me: { relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
+      window.social = { me: { age18: { at: 1 }, relay: { on: true, url: URL } }, vault: { dl: { id: 'x' } }, ring: {} };
       Object.assign(relay, { session: true, poll: 1, load: 0.1, lastSync: 0, retryAt: 0, retryWait: 0, live: null, liveSeen: null, timer: { stop() {} }, syncing: false, info: { ok: true, load: 0.1, pollMinutes: 1 }, infoAt: Date.now() - 61 * 60000 });
       await relayTick();
       return asked.includes('/api/social/relay/info') && !asked.includes('/api/social/relay/sync') && /moved to https:\/\/relay-new\.example/.test(relayMailText());

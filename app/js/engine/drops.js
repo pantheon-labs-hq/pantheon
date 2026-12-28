@@ -1,5 +1,7 @@
 // Pantheon engine: drop sources and enemy factions (pure functions, no file or network access).
-// Input: WFCD's parse of DE's official drop tables (all.json), and the wiki snapshot tables.
+// Input: DE's official drop tables as the helper parses them (DeDrops.json, every table kept apart), WFCD's parse of the
+// same page (all.json: the only one with the syndicates' offerings, and the stand-in when DE's isn't downloaded), and the
+// wiki snapshot tables.
 // Chances are percentages as published; for enemy drops the two published chances are multiplied.
 'use strict';
 
@@ -60,67 +62,138 @@
     }
     lists.push(list);
     if (lists.length !== n || Math.abs(sum - 100) >= 1.5) return [rows];
+    return distinct(lists);
+  }
+  // Lists, each different one once.
+  function distinct(lists) {
     const seen = new Set();
-    return lists.filter(l => { const k = JSON.stringify(l.map(r => [r.itemName, r.chance]).sort()); return seen.has(k) ? false : !!seen.add(k); });
+    return lists.filter(l => { const k = JSON.stringify(l.map(r => [r.itemName, r.chance, r.stage || '']).sort()); return seen.has(k) ? false : !!seen.add(k); });
   }
   // One list's rows, with the same thing listed twice in it (some relics of Hepit, Void) as one row: either gives it, so
-  // the chances add up.
+  // the chances add up. A bounty's stages stay apart.
   function joined(rows) {
     const byName = new Map();
     for (const r of rows) {
-      const had = byName.get(r.itemName);
+      const k = r.itemName + '|' + (r.stage || ''), had = byName.get(k);
       if (had) had.chance = Math.round((Number(had.chance) + Number(r.chance)) * 1e4) / 1e4;
-      else byName.set(r.itemName, { itemName: r.itemName, chance: r.chance });
+      else byName.set(k, { itemName: r.itemName, chance: r.chance, stage: r.stage || null });
     }
     return [...byName.values()];
   }
 
-  // Builds item name -> where it drops. Each source: { kind, where, rotation, chance }.
-  function buildDropIndex(all) {
-    const index = new Map();
-    if (!all || typeof all !== 'object') return index;
+  // (2026-12-27) A bounty as the pages name it: "Level  55 - 60 WF1999 Bounty" -> "Hex bounty, level 55-60". It read
+  // "hex: Level  55 - 60 WF1999 Bounty": the key of the table in front, and DE's own short words for two of the places.
+  const BOUNTY_PLACE = { WF1999: 'Hex', 'Entrati Lab': "Albrecht's Laboratories" };
+  function bountyName(title) {
+    const t = String(title || '').replace(/\s+/g, ' ').trim(), m = /^Level (\d+) ?- ?(\d+) (.+?)( Bounty)?$/i.exec(t);
+    // Two tables name no place: the Profit-Taker heist's pay, the first time and after.
+    if (!m) return /^(First|Subsequent) Completions?$/i.test(t) ? 'Profit-Taker bounty, ' + t.toLowerCase() : t || 'Bounty';
+    const place = m[3].replace(/^Tau /, '').replace(/^PROFIT-TAKER - PHASE/, 'Profit-Taker, phase');
+    return (Object.prototype.hasOwnProperty.call(BOUNTY_PLACE, place) ? BOUNTY_PLACE[place] : place) + (m[4] ? ' bounty' : '') + ', level ' + m[1] + '-' + m[2];
+  }
 
+  // A mission table's title on DE's page as WFCD's copy words the place, which droptrack.js and farmtime.js take apart:
+  // "Mercury/Apollodorus (Survival)" -> "Apollodorus, Mercury (Survival)"; "Venus/Flexa (Skirmish) Extra" -> "Flexa
+  // (Extra), Venus (Skirmish)"; "Mercury/Terminus (Caches)" -> "Terminus (Caches), Mercury (Caches)". '' for a title
+  // without a place ("Recall: Ten-Zero Week 1").
+  function missionPlace(title) {
+    const m = /^(?:Event:\s*)?([^\/]+)\/(.+?)\s*\(([^()]+)\)(\s+Extra)?$/.exec(String(title || ''));
+    if (!m) return '';
+    const node = m[2].replace(/^\(Variant\)/, 'Variant').trim();
+    return node + (m[4] ? ' (Extra)' : m[3] === 'Caches' ? ' (Caches)' : '') + ', ' + m[1].trim() + ' (' + m[3] + ')';
+  }
+
+  // Both sources of the tables as one list of tables: [{ kind, where, relic, lists: Map(rotation -> [rows, one list per
+  // table]) }], a row { itemName, chance, stage }. addTable joins tables of the same place, so their lists stay apart.
+  function tableSet() {
+    const by = new Map();
+    return {
+      add: function (kind, where, rotation, rows, extra) {
+        if (!rows.length) return;
+        const k = kind + '|' + where;
+        if (!by.has(k)) by.set(k, Object.assign({ kind: kind, where: where, lists: new Map() }, extra));
+        const lists = by.get(k).lists, r = rotation || null;
+        if (lists.has(r)) lists.get(r).push(rows); else lists.set(r, [rows]);
+      },
+      list: function () { return [...by.values()]; }
+    };
+  }
+  // DE's page. Its rows are [rotation, stage, item, chance]. An enemy's rows are worth its table's own chance times theirs.
+  const DE_ENEMIES = ['modByAvatar', 'blueprintByAvatar', 'resourceByAvatar', 'sigilByAvatar', 'additionalItemByAvatar', 'relicByAvatar'];
+  function deTables(sections) {
+    const set = tableSet();
+    for (const [section, tables] of Object.entries(sections)) {
+      const enemy = DE_ENEMIES.includes(section);
+      for (const t of Array.isArray(tables) ? tables : []) {
+        const title = String((t && t.title) || '').trim(), byRotation = new Map();
+        let kind = enemy ? 'Enemy' : 'Bounty', where = title, extra = null;
+        if (section === 'missionRewards') { where = missionPlace(title); kind = where ? 'Mission' : 'Activity'; where = where || title; }
+        else if (section === 'relicRewards') { kind = 'Relic'; where = title.replace(/^Requiem I[iv]+\b/, w => w.replace(/[iv]+$/, n => n.toUpperCase())).replace(/ Relic(?= \()/, ''); extra = { relic: where.replace(/\s*\([^()]*\)$/, '') }; }
+        else if (section === 'keyRewards') kind = 'Key';
+        else if (section === 'transientRewards') kind = 'Activity';
+        else if (section === 'sortieRewards') { kind = 'Sortie'; where = 'Sortie'; }
+        else if (!enemy) where = bountyName(title);
+        const part = enemy && t.chance != null ? Number(t.chance) / 100 : 1;
+        for (const r of (t && t.rows) || []) {
+          const k = r[0] || null;
+          if (!byRotation.has(k)) byRotation.set(k, []);
+          byRotation.get(k).push({ itemName: r[2], chance: (Number(r[3]) || 0) * part, stage: r[1] || null });
+        }
+        for (const [rotation, rows] of byRotation) set.add(kind, where, rotation, rows, extra);
+      }
+    }
+    return set.list();
+  }
+  // WFCD's copy of the page.
+  function communityTables(all) {
+    const set = tableSet();
     for (const [planet, nodes] of Object.entries(all.missionRewards || {})) {
       for (const [node, info] of Object.entries(nodes || {})) {
-        for (const [rotation, list] of rewardsOf(info.rewards)) {
-          // lists: how many different lists the tables have for it, when more than one: which of them a run pays is not known.
-          const lists = listsIn(list), more = lists.length > 1 ? { lists: lists.length } : null;
-          for (const l of lists) for (const r of joined(l)) add(index, r.itemName, Object.assign({ kind: 'Mission', where: node + ', ' + planet + (info.gameMode ? ' (' + info.gameMode + ')' : ''), rotation, chance: r.chance }, more));
-        }
+        for (const [rotation, list] of rewardsOf(info.rewards)) set.add('Mission', node + ', ' + planet + (info.gameMode ? ' (' + info.gameMode + ')' : ''), rotation, list);
       }
     }
-    for (const relic of all.relics || []) {
-      for (const r of relic.rewards || []) add(index, r.itemName, { kind: 'Relic', where: relic.tier + ' ' + relic.relicName + ' (' + relic.state + ')', relic: relic.tier + ' ' + relic.relicName, rotation: null, chance: r.chance });
-    }
-    for (const t of all.transientRewards || []) {
-      for (const r of t.rewards || []) add(index, r.itemName, { kind: 'Activity', where: t.objectiveName, rotation: r.rotation || null, chance: r.chance });
-    }
-    for (const m of all.modLocations || []) {
-      for (const e of m.enemies || []) add(index, m.modName, { kind: 'Enemy', where: e.enemyName, rotation: null, chance: (Number(e.enemyModDropChance) || 0) * (Number(e.chance) || 0) / 100 });
-    }
-    for (const b of all.blueprintLocations || []) {
-      for (const e of b.enemies || []) add(index, b.itemName || b.blueprintName, { kind: 'Enemy', where: e.enemyName, rotation: null, chance: (Number(e.enemyItemDropChance || e.enemyBlueprintDropChance) || 100) * (Number(e.chance) || 0) / 100 });
-    }
-    for (const r of all.sortieRewards || []) add(index, r.itemName || r.rewardName, { kind: 'Sortie', where: 'Sortie', rotation: null, chance: r.chance });
-    for (const k of all.keyRewards || []) {
-      for (const [rotation, list] of rewardsOf(k.rewards)) for (const r of list) add(index, r.itemName, { kind: 'Key', where: k.keyName, rotation, chance: r.chance });
-    }
+    for (const relic of all.relics || []) set.add('Relic', relic.tier + ' ' + relic.relicName + ' (' + relic.state + ')', null, relic.rewards || [], { relic: relic.tier + ' ' + relic.relicName });
+    for (const t of all.transientRewards || []) for (const k of [null, 'A', 'B', 'C']) set.add('Activity', t.objectiveName, k, (t.rewards || []).filter(r => (r.rotation || null) === k));
+    for (const m of all.modLocations || []) for (const e of m.enemies || []) set.add('Enemy', e.enemyName, null, [{ itemName: m.modName, chance: (Number(e.enemyModDropChance) || 0) * (Number(e.chance) || 0) / 100 }]);
+    for (const b of all.blueprintLocations || []) for (const e of b.enemies || []) set.add('Enemy', e.enemyName, null, [{ itemName: b.itemName || b.blueprintName, chance: (Number(e.enemyItemDropChance || e.enemyBlueprintDropChance) || 100) * (Number(e.chance) || 0) / 100 }]);
+    for (const r of all.sortieRewards || []) set.add('Sortie', 'Sortie', null, [{ itemName: r.itemName || r.rewardName, chance: r.chance }]);
+    for (const k of all.keyRewards || []) for (const [rotation, list] of rewardsOf(k.rewards)) set.add('Key', k.keyName, rotation, list);
     for (const [tableName, table] of Object.entries(all)) {
       if (!/BountyRewards$|Rewards$/.test(tableName) || !Array.isArray(table) || /^(sortie|key|transient)/.test(tableName)) continue;
-      const area = tableName.replace(/BountyRewards$|Rewards$/, '');
-      for (const bounty of table) {
-        for (const [rotation, list] of rewardsOf(bounty.rewards)) {
-          for (const r of list) add(index, r.itemName, { kind: 'Bounty', where: area + ': ' + (bounty.bountyLevel || bounty.name || '') + (r.stage ? ', ' + r.stage : ''), rotation, chance: r.chance });
+      for (const bounty of table) for (const [rotation, list] of rewardsOf(bounty.rewards)) set.add('Bounty', bountyName(bounty.bountyLevel || bounty.name), rotation, list);
+    }
+    // (2026-12-27) sigilByAvatar was never read: what bosses give beside their parts (sigils, Nyth, Exploiter Orb's gems).
+    for (const table of [all.resourceByAvatar, all.additionalItemByAvatar, all.sigilByAvatar]) {
+      for (const m of table || []) for (const r of m.items || []) set.add('Enemy', m.source, null, [{ itemName: r.item || r.itemName, chance: Number(r.chance) || 0 }]);
+    }
+    return set.list();
+  }
+
+  // Builds item name -> where it drops. Each source: { kind, where, rotation, chance }.
+  // all: WFCD's copy. de (optional, 2026-12-27): DE's own tables (DeDrops.json); when given they are used for everything
+  // they hold, since the copy leaves some out (Fornax' bounties, relics from enemies) and folds two missions of one node
+  // into one (Cryotic Front's Excavation and its Conjunction Survival); the syndicates' offerings are only in the copy.
+  function buildDropIndex(all, de) {
+    const index = new Map();
+    const copy = all && typeof all === 'object' ? all : {};
+    const sections = de && typeof de === 'object' && de.sections && typeof de.sections === 'object' ? de.sections : null;
+    for (const t of sections ? deTables(sections) : communityTables(copy)) {
+      for (const [rotation, tables] of t.lists) {
+        const put = (r, more) => add(index, r.itemName, Object.assign({ kind: t.kind, where: t.where + (t.kind === 'Bounty' && r.stage ? ', ' + r.stage : ''), rotation, chance: r.chance }, t.relic ? { relic: t.relic } : null, more));
+        // (2026-12-27) A thing twice in one table (Fast Deflection in The Aftermath) was two lines, and so was one that two
+        // tables of the same name give at the same chance (two kinds of Exo Flak): one line each now.
+        if (t.kind !== 'Mission') {
+          const told = new Set();
+          for (const rows of tables) for (const r of joined(rows)) { const k = [r.itemName, r.stage || '', Number(r.chance).toFixed(4)].join('|'); if (!told.has(k)) { told.add(k); put(r); } }
+          continue;
         }
+        // lists: how many different lists the tables have for it, when more than one: which of them a run pays is not known.
+        const lists = distinct([].concat(...tables.map(listsIn))), more = lists.length > 1 ? { lists: lists.length } : null;
+        for (const l of lists) for (const r of joined(l)) put(r, more);
       }
     }
-    for (const table of [all.resourceByAvatar, all.additionalItemByAvatar]) {
-      for (const m of table || []) {
-        for (const r of m.items || []) add(index, r.item || r.itemName, { kind: 'Enemy', where: m.source, rotation: null, chance: Number(r.chance) || 0 });
-      }
-    }
-    for (const [syndicate, list] of Object.entries(all.syndicates || {})) {
-      for (const r of list || []) add(index, r.item, { kind: 'Syndicate', where: r.place || syndicate, rotation: null, chance: null, cost: r.standing ? r.standing + ' standing' : null });
+    for (const [syndicate, list] of Object.entries(copy.syndicates || {})) {
+      for (const r of list || []) add(index, r.item, { kind: 'Syndicate', where: r.place || syndicate, rotation: null, chance: null, cost: r.standing ? Number(r.standing).toLocaleString(PantheonFormat.locale()) + ' standing' : null });
     }
     // (s52) A vaulted relic: one that nothing in the drop tables gives any more (no mission, bounty or activity lists
     // "<its name> Relic"). Its lines say so and come after the relics that can still be had.
@@ -155,6 +228,21 @@
       if (changed) entry.sources.sort((a, b) => (a.vaulted ? 1 : 0) - (b.vaulted ? 1 : 0) || (b.chance || 0) - (a.chance || 0));
     }
     return marked;
+  }
+
+  // (2026-12-27) What a star chart place gives: the index's lines the other way round. [{ item, rotation, amount, chance,
+  // part }], by part, rotation and chance; part: the mission's type, or "Caches" or "Extra" for tables of their own.
+  // The tables file a Railjack mission under its planet ("Earth"), which the game data calls "Earth Proxima".
+  function givenAt(dropIndex, node, planet) {
+    const out = [], start = String(node || '') + ' (', plain = String(node || '') + ', ';
+    if (!dropIndex || !node) return out;
+    for (const e of dropIndex.values()) for (const s of e.sources) {
+      if (s.kind !== 'Mission' || !(s.where.startsWith(plain) || s.where.startsWith(start))) continue;
+      const m = /^(?: \((Extra|Caches)\))?, (.+?)(?: \(([^()]+)\))?$/.exec(s.where.slice(node.length));
+      if (m && (!planet || m[2] === String(planet).replace(/ Proxima$/, ''))) out.push({ item: e.name, rotation: s.rotation || '', amount: s.amount || 1, chance: Number(s.chance) || 0, part: m[1] || m[3] || '' });
+    }
+    const late = p => (p === 'Extra' || p === 'Caches' ? 1 : 0);
+    return out.sort((a, b) => late(a.part) - late(b.part) || a.part.localeCompare(b.part) || a.rotation.localeCompare(b.rotation) || b.chance - a.chance || a.item.localeCompare(b.item));
   }
 
   function sourcesFor(dropIndex, itemName) {
@@ -253,7 +341,7 @@
     return rows;
   }
 
-  const api = { buildDropIndex, markOnSale, sourcesFor, vaultState, vaultOf, isVaulted, vaultedOf, unmatchedNames, factionTable, enemyRows, enemyFaction, applyEnemyCorrections, norm, splitAmount };
+  const api = { buildDropIndex, bountyName, missionPlace, markOnSale, sourcesFor, givenAt, vaultState, vaultOf, isVaulted, vaultedOf, unmatchedNames, factionTable, enemyRows, enemyFaction, applyEnemyCorrections, norm, splitAmount };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDrops = api;
 })(typeof window !== 'undefined' ? window : globalThis);

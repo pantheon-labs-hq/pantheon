@@ -112,19 +112,189 @@ function ConvertTo-PantheonLiveMs {
 # (2026-12-25, the owner: "ups and downs need to be differentiated between companions and players") A down or revived event
 # also says who, in the field of that name: you, mate (a squad mate), companion, or unknown (the line can't tell). A
 # companion's has owner too, you or mate, when the log ties it to a player.
+# (2026-12-27) An event may also say what it is for the map's icons: mark, step and n ($script:LiveMapMarks below), who did it
+# (you or mate, where the log names the player), and boss: own (the mission's) or roaming.
 $script:LiveMapEventMax = 200
 $script:LiveMapKinds = @{ objective = 'objective'; boss = 'boss'; relic = 'reward'; fissure = 'reward'; extra = 'pickup'; pickup = 'pickup'; gear = 'pickup'; challenge = 'other'; alert = 'other'; rain = 'other'; squad = 'squad' }
+# (2026-12-27, the owner's list for the mission map: defense targets, kill zones, bosses, escorts, capsules, caches, beacons...)
+# What an event of the map is about, by its own words: the first that fits. mark = the id in the shared list of map events (the
+# map's icons), step = start, end, lost or once: a mark that starts stays on the map until its end. n = which of several.
+$script:LiveTownOf = @{ 'Cetus' = 'Plains of Eidolon'; 'Fortuna' = 'Orb Vallis'; 'Necralisk' = 'Cambion Drift' }
+$script:LiveMapMarks = @(
+    # --- Bosses
+    @{ rx = '^The twins: the fight begins|: the fight begins$|^Fight |^The Orowyrm fight began|^Alad V|^The Archon arrives'; mark = 'boss-fight'; step = 'start' }
+    @{ rx = '^The twins defeated|: beaten$| is beaten$| defeated$|^The Orowyrm is defeated|^Profit-Taker destroyed|the fight is won$'; mark = 'boss-fight'; step = 'end' }
+    @{ rx = '^The twins |^The Fragmented: phase|^The Archon fled|chase the Archon$|^Profit-Taker: |^The Archon''s arena'; mark = 'boss-fight'; step = 'once' }
+    @{ rx = '^All locks are cleared'; mark = 'medusalyst-lock'; step = 'end' }
+    @{ rx = '^All three control relays charged'; mark = 'thumper-relay'; step = 'end' }
+    @{ rx = '^Helmet placed: (?<n>\d+)|^Deacon killed: (?<n>\d+)|^A Deacon stands here'; mark = 'archon-gateway'; step = 'once' }
+    @{ rx = '^Barricade destroyed \((?<n>\d+)'; mark = 'blockade'; step = 'end' }
+    @{ rx = '^Void Angel spawned'; mark = 'void-angel'; step = 'start' }
+    @{ rx = '^Void Angel killed'; mark = 'void-angel'; step = 'end' }
+    @{ rx = '^Thrax spawned|^Round over: the Thrax are coming'; mark = 'thrax'; step = 'once' }
+    @{ rx = '^Doppelganger spawned'; mark = 'whisper'; step = 'start' }
+    @{ rx = '^Doppelganger killed'; mark = 'whisper'; step = 'end' }
+    @{ rx = '^Enemy Necramech'; mark = 'rogue-necramech'; step = 'once' }
+    @{ rx = '^An Aristocrat Treasurer'; mark = 'treasurer'; step = 'start' }
+    @{ rx = '^A Kuva Larvling'; mark = 'adversary'; step = 'once' }
+    @{ rx = '\b(Lich|Sister|Coda)\b.* is here'; mark = 'adversary'; step = 'start' }
+    @{ rx = '\b(Lich|Sister|Coda) (got away|was beaten)'; mark = 'adversary'; step = 'end' }
+    @{ rx = 'death squad is here'; mark = 'assassin'; step = 'once' }
+    @{ rx = '^The enemy took (?<n>\w)'; mark = 'tower'; step = 'lost' }
+    @{ rx = '^The squad took (?<n>\w)'; mark = 'tower'; step = 'start' }
+    # --- What is defended or escorted
+    @{ rx = '^Wave \d+ done|^The defense is done'; mark = 'defense-target'; step = 'end' }
+    @{ rx = '^Wave \d+'; mark = 'defense-target'; step = 'start' }
+    @{ rx = '^The defense target was lost'; mark = 'defense-target'; step = 'lost' }
+    @{ rx = '^The defense target is down'; mark = 'defense-target'; step = 'once' }
+    @{ rx = '^The defense targets moved'; mark = 'mirror-side'; step = 'once' }
+    @{ rx = '^Terminal (?<n>\d+) of \d+ started'; mark = 'md-terminal'; step = 'start' }
+    @{ rx = '^Terminal (?<n>\d+) of \d+ done'; mark = 'md-terminal'; step = 'end' }
+    @{ rx = '^The data terminal was destroyed'; mark = 'md-terminal'; step = 'lost' }
+    @{ rx = '^The engineer stopped: defend it \(point (?<n>\d+)'; mark = 'md-terminal'; step = 'start' }
+    @{ rx = '^Point (?<n>\d+) defended'; mark = 'md-terminal'; step = 'end' }
+    @{ rx = '^The engineer moves on'; mark = 'escort'; step = 'start' }
+    @{ rx = '^Engineer Defense complete|^Convoy \d+ delivered'; mark = 'escort'; step = 'end' }
+    @{ rx = '^The convoy is out of fuel'; mark = 'convoy-event'; step = 'start' }
+    @{ rx = '^The convoy moves again'; mark = 'convoy-event'; step = 'end' }
+    @{ rx = '^Excavator (?<n>\d+) set down'; mark = 'excavator'; step = 'start' }
+    @{ rx = '^Excavator out of power'; mark = 'excavator'; step = 'once' }
+    @{ rx = '^Dig done'; mark = 'excavator'; step = 'end' }
+    @{ rx = '^Excavator lost'; mark = 'excavator'; step = 'lost' }
+    @{ rx = '^Conduit started'; mark = 'conduit'; step = 'start' }
+    @{ rx = '^Conduit done'; mark = 'conduit'; step = 'end' }
+    @{ rx = '^Conduit lost'; mark = 'conduit'; step = 'lost' }
+    @{ rx = '^A Demolyst is out'; mark = 'demolisher'; step = 'start' }
+    @{ rx = '^Demolyst killed'; mark = 'demolisher'; step = 'end' }
+    @{ rx = '^A Demolyst reached conduit (?<n>\w)'; mark = 'demolisher'; step = 'once' }
+    @{ rx = '^Exodamper (?<n>\w) is under attack'; mark = 'exodamper'; step = 'start' }
+    @{ rx = '^Exodamper (?<n>\w) held'; mark = 'exodamper'; step = 'end' }
+    @{ rx = '^An exolizer turned corrupt'; mark = 'exolizer'; step = 'start' }
+    @{ rx = '^An exolizer cleansed'; mark = 'exolizer'; step = 'end' }
+    @{ rx = '^A void fracture opened'; mark = 'rupture'; step = 'start' }
+    @{ rx = '^Fracture closed \((?<n>\d+)'; mark = 'rupture'; step = 'end' }
+    # --- Netracells
+    @{ rx = '^Keyglyph (?<n>\d) of'; mark = 'keyglyph'; step = 'once' }
+    @{ rx = '^Search terminal (?<n>\d) of'; mark = 'search-terminal'; step = 'once' }
+    @{ rx = '^Netracell started'; mark = 'kill-zone'; step = 'start' }
+    # (2026-12-28, one Netracell) The place the log gives is the drones', in the pauses; the kill zone's own is never written.
+    @{ rx = '^Drone phase'; mark = 'netracell-drones'; step = 'start' }
+    @{ rx = '^Drones done'; mark = 'netracell-drones'; step = 'end' }
+    @{ rx = '^Vault open: search the Netracell'; mark = 'kill-zone'; step = 'end' }
+    # --- Spy
+    @{ rx = '^Vault (?<n>[A-Z]) alarm!'; mark = 'vault'; step = 'start' }
+    @{ rx = '^Vault (?<n>[A-Z]) cracked'; mark = 'vault'; step = 'end' }
+    @{ rx = '^Vault (?<n>[A-Z]) (failed|lost)'; mark = 'vault'; step = 'lost' }
+    @{ rx = '^The Joker told the vault code'; mark = 'vault-jester'; step = 'once' }
+    @{ rx = 'pressed a code console \((?<n>\d)'; mark = 'vault-code'; step = 'once' }
+    @{ rx = 'hacked a console$|^Alarm panel hacked'; mark = 'console'; step = 'once' }
+    # --- Survival and the rest (a capsule or a key nobody takes, and the rain, have no line for their end: once)
+    @{ rx = '^A life support capsule has landed'; mark = 'life-support'; step = 'once' }
+    @{ rx = '^Life support capsule used'; mark = 'life-support'; step = 'once' }
+    @{ rx = '^Bypass key dropped'; mark = 'bypass'; step = 'once' }
+    @{ rx = 'picked up a Security Bypass$|^Security Bypass picked up'; mark = 'bypass'; step = 'once' }
+    @{ rx = ' used a Security Bypass'; mark = 'bypass'; step = 'once' }
+    @{ rx = '^A Hell-Scrub is about to be overtaken'; mark = 'scrubber'; step = 'start' }
+    @{ rx = '^Hell-Scrub overtaken'; mark = 'scrubber'; step = 'lost' }
+    @{ rx = '^Stage (?<n>\d+) begins'; mark = 'bounty-stage'; step = 'start' }
+    @{ rx = '^Stage (?<n>\d+) done'; mark = 'bounty-stage'; step = 'end' }
+    @{ rx = '^Stage (?<n>\d+) failed'; mark = 'bounty-stage'; step = 'lost' }
+    @{ rx = '^Drone hacked'; mark = 'escort'; step = 'start' }
+    @{ rx = '^Drone delivered'; mark = 'escort'; step = 'end' }
+    @{ rx = '^Hidden cache opened'; mark = 'resource-cache'; step = 'once' }
+    @{ rx = '^A rocket launcher was dropped'; mark = 'rocket-launcher'; step = 'once' }
+    @{ rx = '^A Gruzzling is here'; mark = 'gruzzling'; step = 'start' }
+    @{ rx = '^Gruzzling killed'; mark = 'gruzzling'; step = 'end' }
+    @{ rx = '^Hostage freed'; mark = 'escort'; step = 'start' }
+    @{ rx = '^This cell is empty|^The hostage''s cell'; mark = 'prison-cell'; step = 'once' }
+    @{ rx = '^Wardens are coming'; mark = 'warden-alarm'; step = 'once' }
+    @{ rx = '^Syndicate medallion dropped'; mark = 'medallion'; step = 'start' }
+    @{ rx = '^Syndicate medallion picked up'; mark = 'medallion'; step = 'once' }
+    @{ rx = '^Jester (weapon|buff)'; mark = 'jester'; step = 'once' }
+    @{ rx = '^A Kuva siphon is up|^Siphon tendril'; mark = 'kuva-siphon'; step = 'start' }
+    @{ rx = '^Kuva siphon destroyed$'; mark = 'kuva-siphon'; step = 'end' }
+    @{ rx = '^Kuva siphon started'; mark = 'kuva-harvester'; step = 'start' }
+    @{ rx = '^Kuva siphon finished'; mark = 'kuva-harvester'; step = 'end' }
+    @{ rx = '^Kuva siphon destroyed \('; mark = 'kuva-harvester'; step = 'lost' }
+    @{ rx = '^Supply crate: 2 minutes'; mark = 'supply-cache'; step = 'start' }
+    @{ rx = '^Supply crate opened'; mark = 'supply-cache'; step = 'end' }
+    @{ rx = '^Supply crate lost'; mark = 'supply-cache'; step = 'lost' }
+    @{ rx = '^A Lancer is calling paratroopers'; mark = 'scaldra-terminal'; step = 'start' }
+    @{ rx = '^Paratrooper call stopped|^Paratroopers called in'; mark = 'scaldra-terminal'; step = 'end' }
+    @{ rx = '^Legacyte found'; mark = 'legacyte'; step = 'start' }
+    @{ rx = '^Legacyte captured'; mark = 'legacyte'; step = 'end' }
+    @{ rx = '^Kalymos is tracking'; mark = 'kalymos'; step = 'once' }
+    @{ rx = '^The target is running'; mark = 'capture-target'; step = 'start' }
+    @{ rx = '^Target captured'; mark = 'capture-target'; step = 'end' }
+    @{ rx = '^Mixing: '; mark = 'crucible'; step = 'start' }
+    @{ rx = '^Scanner chosen'; mark = 'scanner'; step = 'start' }
+    @{ rx = '^Scanner (charged|no longer needed)'; mark = 'scanner'; step = 'end' }
+    @{ rx = '^Crucible (?<n>\d+) completed'; mark = 'crucible'; step = 'end' }
+    @{ rx = '^Coolant cell removed|^Fuel cell in'; mark = 'sabotage-step'; step = 'once' }
+    @{ rx = '^Reactor console hacked'; mark = 'reactor'; step = 'once' }
+    @{ rx = '^A Sister beacon picked up'; mark = 'sister-beacon'; step = 'once' }
+    @{ rx = '^The beacons summoned your Sister'; mark = 'sister'; step = 'start' }
+    @{ rx = '^Sister of Parvos killed'; mark = 'sister'; step = 'end' }
+    @{ rx = '^Ascension: hold the cave'; mark = 'escort'; step = 'start' }
+    @{ rx = '^Cave cleared|^The elevator is at the top'; mark = 'escort'; step = 'end' }
+    @{ rx = '^The elevator is rising'; mark = 'escort'; step = 'start' }
+    @{ rx = '^District (?<n>\d+): deliver'; mark = 'racket-kin'; step = 'start' }
+    @{ rx = '^District (?<n>\d+) cleared'; mark = 'racket-kin'; step = 'end' }
+    @{ rx = '^Danger level \d+: a hit squad'; mark = 'hit-squad'; step = 'start' }
+    @{ rx = '^Hit squad killed'; mark = 'hit-squad'; step = 'end' }
+    @{ rx = '^Black Rain is falling'; mark = 'black-rain'; step = 'once' }
+    @{ rx = 'reached the way out$'; mark = 'extraction-open'; step = 'end' }
+    @{ rx = 'extract$|go to extraction$|^Extraction is open'; mark = 'extraction-open'; step = 'start' }
+    # --- Acolytes, Stalker, Hokra brothers: last, since only what the words above leave is one of them
+    @{ rx = '^(?!Elite squad|Bonus|Capture)\w[\w'' ]* spawned\b'; kind = 'boss'; mark = 'acolyte'; step = 'start' }
+    @{ rx = '^\w[\w'' ]* killed( after|$)'; kind = 'boss'; mark = 'acolyte'; step = 'end' }
+    @{ rx = ' got away$'; kind = 'boss'; mark = 'acolyte'; step = 'end' }
+)
+function Get-PantheonLiveMapMark {
+    # The mark, step and n of an event's words (table above), or nothing.
+    param([string]$Text, [string]$Kind, [string]$Who)
+    if ($Kind -in 'down', 'revived') { if ($Who -in 'you', 'mate') { return @{ mark = 'player-down'; step = $(if ($Kind -eq 'down') { 'start' } else { 'end' }); n = '' } }; return }
+    foreach ($r in $script:LiveMapMarks) {
+        if ($r.ContainsKey('kind') -and $r.kind -ne $Kind) { continue }
+        if ($r.rx -is [string]) { $r.rx = [regex]::new($r.rx) }   # (made once: the table is longer than .NET's own store of patterns)
+        $m = $r.rx.Match($Text)
+        if ($m.Success) { return @{ mark = $r.mark; step = $r.step; n = $m.Groups['n'].Value } }
+    }
+}
+function Get-PantheonLiveBossFrom {
+    # (2026-12-27, for the map's tiles) Whether a boss event is about the mission's own boss ('own': its tile is the arena) or
+    # about one that comes wherever the squad is ('roaming': Acolytes, Hokra brothers, Liches, death squads); '' where
+    # that isn't known. A Void Angel is the mission's own only in Void Armageddon.
+    param([string]$Text, [string]$Mode)
+    if ($Text -match '^(The )?Void Angel\b') { return $(if ($Mode -eq 'armageddon') { 'own' } else { '' }) }
+    # (A Demolyst dies wherever it is met on its way to a conduit: no arena of its own.)
+    if ($Text -match '^(Thrax|Elite squad|Ethereal Angel|Doppelganger|(A )?Demolyst)\b|came aboard') { return '' }
+    if ($Text -match '^The (twins|Orowyrm|Fragmented)|: the fight begins$|: beaten$| is beaten$| defeated$|^Fight |^The Archon |chase the Archon$|^Profit-Taker|Thumper|^A boss drops in') { return 'own' }
+    if ($Text -match "\b(Lich|Sister|Coda|Larvling)\b|death squad| spawned\b| killed\b| got away$|: core shattered$") { return 'roaming' }
+    return ''
+}
 function Add-PantheonLiveMapEvent {
-    # One event on the mission's list. The same words within 5 s are one event. A full list lets go of the oldest event
+    # One event on the mission's list. The same words within 5 s are one event, unless they have two places (not with -Each: two squad mates can do the same). A full list lets go of the oldest event
     # of the lesser kinds first (other, then pickup), then of the oldest.
-    param($Live, [long]$At, [string]$Kind, [string]$Text, $Pos, [string]$Who, [string]$Owner)
+    param($Live, [long]$At, [string]$Kind, [string]$Text, $Pos, [string]$Who, [string]$Owner, [switch]$Each)
     $a = $Live.activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -eq 'ended' -or -not $At -or $At -lt [long]$a.startedAt - 5000) { return }
+    $full = $Text
     if ($Text.Length -gt 60) { $Text = $Text.Substring(0, 57).TrimEnd(' ', ',', ';', ':') + '...' }
     if (-not $a.Contains('mapEvents')) { $a['mapEvents'] = New-Object System.Collections.ArrayList }
     $list = $a['mapEvents']
-    for ($i = $list.Count - 1; $i -ge 0 -and $i -ge $list.Count - 10; $i--) { if ($list[$i].text -ceq $Text -and [math]::Abs($At - [long]$list[$i].at) -le 5000) { return } }
+    for ($i = $list.Count - 1; -not $Each -and $i -ge 0 -and $i -ge $list.Count - 10; $i--) { if ($list[$i].text -ceq $Text -and [math]::Abs($At - [long]$list[$i].at) -le 5000 -and -not ($Pos -and $list[$i].Contains('pos') -and ($list[$i]['pos'] -join ',') -ne (@($Pos) -join ','))) { return } }
     $e = [ordered]@{ at = $At; kind = $Kind; text = $Text }
+    $is = Get-PantheonLiveMapMark -Text $full -Kind $Kind -Who $Who
+    # One guarded target: a wave is fought at its place.
+    if ($is -and $is.mark -eq 'defense-target' -and -not $e.Contains('pos') -and $a.Contains('guarded') -and @($a['guarded'] | ForEach-Object { $_.pos -join ',' } | Select-Object -Unique).Count -eq 1) { $e['pos'] = @($a['guarded'][0].pos) }
+    # A player who bleeds out was downed first: the death is told once, and the fall stays open until they are back.
+    if ($is -and $is.mark -eq 'player-down' -and $is.step -eq 'start' -and $full -match ' killed\b') {
+        $was = @($list | Where-Object { $_.Contains('mark') -and $_['mark'] -eq 'player-down' -and $_['who'] -eq $Who -and $_['step'] -ne 'once' })
+        if ($was.Count -and $was[-1]['step'] -eq 'start') { $is.step = 'once' }
+    }
+    if ($is) { $e['mark'] = $is.mark; $e['step'] = $is.step; if ($is.n) { $e['n'] = $is.n } }
+    if ($Kind -eq 'boss' -or ($is -and $is.mark -eq 'boss-fight')) { $from = Get-PantheonLiveBossFrom -Text $full -Mode $(if ($a.objective) { [string]$a.objective.mode } else { '' }); if ($from) { $e['boss'] = $from } }
     if ($Pos) { $e['pos'] = @($Pos) }
     if ($Who) { $e['who'] = $Who }
     if ($Owner) { $e['owner'] = $Owner }
@@ -137,6 +307,91 @@ function Add-PantheonLiveMapEvent {
         $list.RemoveAt($out)
     }
 }
+function Set-PantheonLiveMapField {
+    # (2026-12-27, for the map's tiles, which learn what they are from what happened there) More about an event just put on the
+    # mission's list, found by its first words: who did it (you, mate), pos (the thing's own place). What is there already stays.
+    param($Live, [long]$At, [string]$Starts, [hashtable]$Fields)
+    $a = $Live.activity
+    if (-not $a -or -not $a.Contains('mapEvents')) { return }
+    $list = $a['mapEvents']
+    for ($i = $list.Count - 1; $i -ge 0 -and $i -ge $list.Count - 10; $i--) {
+        $e = $list[$i]
+        if ([math]::Abs($At - [long]$e.at) -gt 5000 -or -not $e.text.StartsWith($Starts, [StringComparison]::Ordinal)) { continue }
+        foreach ($k in $Fields.Keys) { if ($Fields[$k] -and -not $e.Contains($k)) { $e[$k] = $Fields[$k] } }
+        return
+    }
+}
+function Set-PantheonLivePopupTier {
+    # "Gave reward tier 1" or "Popup reward tier 1", within a few ms of its popup, mostly just after: that popup was no pickup.
+    param($Live, [string]$Line)
+    $sm = [regex]::Match($Line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if (-not $sm.Success) { return }
+    $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture))
+    $Live['rewardTierAt'] = $at; $n = $Live['pickupLines'].Count
+    if ($n -and -not $Live['pickupLines'][$n - 1].what -and $at - [long]$Live['pickupLines'][$n - 1].at -le 200) { $Live['pickupLines'][$n - 1].what = 'other' }
+}
+function Add-PantheonLiveRewardPopup {
+    # One reward popup of a mission: a medallion's is told, by the picture loaded just before it.
+    param($Live, [long]$At)
+    $icon = $(if ($Live['rewardIcon'] -and $At - [long]$Live['rewardIcon'].at -le 200) { [string]$Live['rewardIcon'].name } else { '' }); $Live['rewardIcon'] = $null
+    if ($icon -match 'DogTag') {
+        Add-PantheonLiveEvent -Live $Live -At $At -Kind 'pickup' -Text 'Syndicate medallion picked up'
+        if ([int]$Live.activity.squad -eq 1) { Set-PantheonLiveMapField -Live $Live -At $At -Starts 'Syndicate medallion picked up' -Fields @{ who = 'you' } }
+    }
+    # Every popup for the sound to judge: the medallion's name, 'other' (something else is named beside it), or ''.
+    if ($null -ne $Live['pickupLines']) { [void]$Live['pickupLines'].Add(@{ at = [long]$At; what = $(if ($icon -match 'DogTag') { $icon } elseif ($icon -or ($Live['rewardTierAt'] -and $At - [long]$Live['rewardTierAt'] -le 200)) { 'other' } else { '' }) }) }
+}
+function Add-PantheonLiveConsolePlace {
+    # The line after "IntelHackAction": where the hands were, so where the vault's data console stands. The vault is the one
+    # whose data was taken 5 s before the hands left it; another vault may have been cracked since.
+    param($Live, [string]$Line)
+    $off = [long]$Live['consolePosAt']; $Live['consolePosAt'] = [long]0
+    $a = $Live.activity
+    $pm = [regex]::Match($Line, '^\s*pos: \((?<p>[^)]*)\)')
+    if (-not $pm.Success -or -not $a -or $a.kind -ne 'mission' -or -not $a.Contains('spy') -or -not $a['spy'].Contains('data')) { return }
+    $pos = @($pm.Groups['p'].Value -split ',' | Select-Object -First 3 | ForEach-Object { [math]::Round([double]::Parse($_.Trim(), [Globalization.CultureInfo]::InvariantCulture), 2) })
+    if ($pos.Count -ne 3) { return }
+    foreach ($v in @($a['spy']['data'].Keys)) {
+        $x = $a['spy']['data'][$v]
+        if ([math]::Abs($off - [long]$x.at - 5000) -gt 500) { continue }
+        Set-PantheonLiveMapField -Live $Live -At ([long]$x.at) -Starts "Vault $([char](64 + $v)) cracked" -Fields @{ pos = $pos }
+        if ($x.who -eq 'you') { Add-PantheonLivePlace -Activity $a -At ([long]$x.at) -Pos $pos }
+        return
+    }
+}
+function Add-PantheonLivePlace {
+    # A place of the log where the player stood (ownPositions, at most 200) or, with -Near, the player or a squad mate
+    # (nearPositions, at most 300): the map learns from them how the log's coordinates lie on it.
+    param($Activity, [long]$At, [double[]]$Pos, [switch]$Near)
+    $k = $(if ($Near) { 'nearPositions' } else { 'ownPositions' })
+    if (-not $Activity.Contains($k)) { $Activity[$k] = New-Object System.Collections.ArrayList }
+    if ($Activity[$k].Count -lt $(if ($Near) { 300 } else { 200 })) { [void]$Activity[$k].Add(@{ at = $At; pos = $Pos }) }
+}
+function Add-PantheonLiveWokeLine {
+    # (2026-12-28, for the fixed open-world maps) Out in the open the game wakes small groups of enemies and animals round the
+    # squad and writes where: "ENCMGR: Encounter <path> started at /DynamicRandomEncounterHint5 at pos [(x, y, z, 0)]". The
+    # middle of a few is about where the squad is (engine/world-map.js). The newest 600 of the mission (wokePositions).
+    param($Live, [string]$Line)
+    $a = $Live.activity
+    if (-not $a -or $a.kind -ne 'mission') { return }
+    $m = [regex]::Match($Line, '^[^\d\s]{0,3}\s*(?<t>\d+\.\d+)\s.*ENCMGR: Encounter \S+ started at \S*/DynamicRandomEncounterHint\d* at pos ?\[\((?<p>[^)]*)\)')
+    if (-not $m.Success) { return }
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($m.Groups['t'].Value, $inv))
+    $pos = @([regex]::Matches($m.Groups['p'].Value, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | Select-Object -First 3 | ForEach-Object { [math]::Round([double]::Parse($_.Value, $inv), 1) })
+    if (-not $at -or $pos.Count -ne 3) { return }
+    if (-not $a.Contains('wokePositions')) { $a['wokePositions'] = New-Object System.Collections.ArrayList }
+    [void]$a['wokePositions'].Add(@{ at = [long]$at; pos = $pos })
+    if ($a['wokePositions'].Count -gt 600) { $a['wokePositions'].RemoveAt(0) }
+}
+function Get-PantheonLiveBodyWho {
+    # Whether a body of the log ("TennoAvatar3080") is you or a squad mate: 'you', 'mate', or '' where the log can't tell.
+    param($Live, [string]$Body)
+    $a = $Live.activity
+    if ($a -and [int]$a.squad -eq 1) { return 'you' }
+    $who = (Get-PantheonLiveBodyPlayer -Live $Live -Body $Body); $self = ([string]$Live.self -replace '[\uE000-\uF8FF]', '').Trim()
+    if (-not $who -or -not $self) { return '' }
+    return $(if ($who -ceq $self) { 'you' } else { 'mate' })
+}
 function Add-PantheonLiveMapEventOf {
     # The feed's event as the map's: its kind put in the map's words, every squad member's name taken out. A line about the
     # squad is kept only when it says that the player, a squad mate or a companion went down or came back up.
@@ -144,7 +399,7 @@ function Add-PantheonLiveMapEventOf {
     $a = $Live.activity
     $to = $script:LiveMapKinds[$Kind]
     if (-not $to -or -not $a -or $a.kind -ne 'mission') { return }
-    $strip = '[' + [char]0xE000 + '-' + [char]0xF8FF + ']'; $self = ([string]$Live.self -replace $strip, '').Trim()
+    $strip = '[\uE000-\uF8FF]'; $self = ([string]$Live.self -replace $strip, '').Trim()
     foreach ($n in @(@($a.players) + @($a.avatars.Values) | Where-Object { $_ } | ForEach-Object { ([string]$_ -replace $strip, '').Trim() } | Where-Object { $_ -and $_ -cne $self } | Sort-Object Length -Descending -Unique)) {
         $Text = $Text -creplace ('(?<!\w)' + [regex]::Escape($n) + '(?!\w)'), 'a squad mate'
     }
@@ -153,13 +408,14 @@ function Add-PantheonLiveMapEventOf {
     if ($to -eq 'squad') {
         if ($Text -cnotmatch "^(?<w>You|A squad mate|(?:A|Your|A squad|A squad mate's) companion|Someone)(?<n> \([^)]*\))? (?:(?<up>(?:was|were) revived|came back|respawned)\b|(?:was|were) (?:downed|killed)|died)\b") { return }
         $w = $Matches['w']; $to = $(if ($Matches['up']) { 'revived' } else { 'down' })
-        # A name in brackets stays off the map where it could be another player's or the name they gave; a type's stays.
+        # A name in brackets stays off the map where it could be a player's or one a player gave (a mission's map can be posted for friends); a type's stays.
         $given = $(if ($Matches['n']) { $Matches['n'].Trim(' ', '(', ')') } else { '' })
-        if ($given -and $given -cnotmatch $script:LiveCompanionKind -and $w -in 'Someone', 'A squad companion', "A squad mate's companion") { $Text = $w + $Text.Substring($w.Length + $given.Length + 3) }
+        if ($given -and $given -cnotmatch $script:LiveCompanionKind) { $Text = $w + $Text.Substring($w.Length + $given.Length + 3) }
         Add-PantheonLiveMapEvent -Live $Live -At $At -Kind $to -Text $Text -Who $(switch ($w) { 'You' { 'you' } 'A squad mate' { 'mate' } 'Someone' { 'unknown' } default { 'companion' } }) -Owner $(switch ($w) { 'Your companion' { 'you' } "A squad mate's companion" { 'mate' } default { '' } })
         return
     }
-    elseif ($Text -match '^(Relic chosen|Relic refined)') { return }
+    elseif ($Text -match '^(Relic chosen|Relic refined)| bonus gear\b|^A life support capsule is on its way') { return }
+    elseif ($a.Contains('openJob') -and $Text -match '^Stage \d+( of \d+)?: ') { return }   # (told as it begins, with its place)   # (the hour's Arbitration is news, not this mission's)
     elseif ($to -eq 'objective') {
         if ($Text -match '^A Demolyst') { $to = 'boss' }
         elseif ($Text -match '^(Round|Wave|Rotation|Stage)\b') { $to = 'wave' }
@@ -293,6 +549,7 @@ function Add-PantheonLiveEvent {
 
 function New-PantheonLiveActivity {
     param([string]$Kind, [string]$Name, [long]$At)
+    if ($script:LiveKillSharesNext) { Set-PantheonLiveKillShares -Shares $script:LiveKillSharesNext }
     return @{
         kind = $Kind; name = $Name; node = $null; missionType = $null; steelPath = $false; fissure = $false
         startedAt = $At; endedAt = [long]0; state = 'loading'; outcome = $null; squad = 0; players = New-Object System.Collections.ArrayList
@@ -391,6 +648,8 @@ function Get-PantheonLiveForecast {
     $a = $Activity
     $out = @{ boss = $null; rain = $null }
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return $out }
+    # (2026-12-27) A time of day, moved on by the pauses since (the survival clock's start has them already).
+    $since = { param([long]$t) $t + $(if ($a.Contains('pauses')) { Get-PantheonLivePausedMs -Activity $a -From $t -To ([long]$a['pauses'][$a['pauses'].Count - 1].to) } else { [long]0 }) }
     # likelyFrom..likelyTo: the one minute most come in (after a kill, 230-290 s: 19 of the 44 bosses seen).
     $win = { param([long]$base, $s, [string]$after) @{ from = $base + 1000 * $s[0]; likely = $base + 1000 * $s[1]; to = $base + 1000 * $s[2]; likelyFrom = $base + 1000 * $s[1] - 30000; likelyTo = $base + 1000 * $s[1] + 30000; after = $after } }
     $alive = @($a.bosses | Where-Object { -not $_.killedAt }).Count -gt 0
@@ -401,15 +660,17 @@ function Get-PantheonLiveForecast {
     # (2026-12-25, the owner: "the boss meter needs to get removed. From the Railjack missions I just did. ... The boss
     # spawns anyway") The Kuva Wytch and Scoria's Angel end with their own boss: no chance to work out.
     if (Test-PantheonLiveRailJob -Activity $a) { $noBoss = $true }
+    # (2026-12-27) A Mobile Defense or an Exterminate is over before a second one comes (1 of 22 times in the logs kept).
+    if ($a.bosses.Count -and [string]$a['missionType'] -in @('MT_MOBILE_DEFENSE', 'MT_EXTERMINATION')) { $noBoss = $true }
     if (-not $alive -and $null -eq $a.pendingBossLevel -and -not $noBoss) {
         $last = $(if ($a.bosses.Count) { $a.bosses[$a.bosses.Count - 1] } else { $null })
-        if ($last) { $out.boss = & $win ([long]$last.killedAt) $script:LiveForecast.bossAfterKill 'kill'; $out.boss.base = [long]$last.killedAt; $out.boss.gaps = $script:LiveForecast.bossGapsAfterKill }
+        if ($last) { $base = & $since ([long]$last.killedAt); $out.boss = & $win $base $script:LiveForecast.bossAfterKill 'kill'; $out.boss.base = $base; $out.boss.gaps = $script:LiveForecast.bossGapsAfterKill }
         else {
             $tau = $a.node -match '^Tau' -or $a.name -match 'FORNAX|PERITA'
             # Only Tau's first boss keeps to the survival clock; elsewhere the mission's start tells as much.
             $first = $(if ($tau -and $a.objective.clockAt) { 'Clock' } elseif (-not $a.startedAt) { $null } elseif ($tau) { 'Tau' } elseif ($a.steelPath) { 'Start' } else { $null })
             if ($first) {
-                $base = [long]$(if ($first -eq 'Clock') { $a.objective.clockAt } else { $a.startedAt })
+                $base = [long]$(if ($first -eq 'Clock') { $a.objective.clockAt } else { & $since ([long]$a.startedAt) })
                 $out.boss = & $win $base $script:LiveForecast["bossFirst$first"] $(if ($first -eq 'Clock') { 'clock' } else { 'mission' })
                 $out.boss.base = $base; $out.boss.gaps = $script:LiveForecast["bossGapsFirst$first"]
             }
@@ -417,10 +678,10 @@ function Get-PantheonLiveForecast {
     }
     if ($a.blackRain.possible) {
         $rw = $null; $rb = [long]0; $rainAfter = $null
-        if ($a.blackRain.lastStart) { $rb = [long]$a.blackRain.lastStart; $rw = $script:LiveForecast.rainAfterStart; $rainAfter = 'start' }
+        if ($a.blackRain.lastStart) { $rb = & $since ([long]$a.blackRain.lastStart); $rw = $script:LiveForecast.rainAfterStart; $rainAfter = 'start' }
         elseif ($a.objective.clockAt) { $rb = [long]$a.objective.clockAt; $rw = $script:LiveForecast.rainFirstClock; $rainAfter = 'clock' }
         # (2026-12-26) A mission without a survival clock: from its start. The ring stood at 0% until the first rain.
-        elseif ($a.startedAt) { $rb = [long]$a.startedAt; $rw = $script:LiveForecast.rainFirstStart; $rainAfter = 'mission' }
+        elseif ($a.startedAt) { $rb = & $since ([long]$a.startedAt); $rw = $script:LiveForecast.rainFirstStart; $rainAfter = 'mission' }
         if ($rw) {
             $out.rain = & $win $rb $rw $rainAfter
             $out.rain.Remove('likelyFrom'); $out.rain.Remove('likelyTo')   # rains are too spread out for one likely minute
@@ -568,6 +829,66 @@ function Get-PantheonLiveAssassinRingCore {
     return @{ pct = $hp; title = [string]$bo.name; sub = "phase 1: its health"; colour = $hc; label = "$hp%"; inner = $inner; fromBar = $true }
 }
 
+# (2026-12-27, the owner: "Pantheon needs to know when the player has the pause menu up so that it doesn't skew life
+# support estimates and kills per minute calculations, as well as other life estimates") Alone, the Esc menu stops the
+# game, and the log's clock runs on: two stays of 58 and 94 s had not one enemy, capsule or timer in them. In a squad the
+# mission goes on. A stay runs from 'CmdShowPauseMenu' (once TopMenu.swf is made) to "HudRedux.lua: DBG: HudVis 0", by the log's own times (that
+# second line is read 2 to 5 s late); without it, to the controls going back to the player for good. Nothing says that
+# the game stopped: an enemy made more than 2 s after the menu opened means that it did not, and the stay is dropped.
+$script:LivePauseSlackMs = 2000
+# What is measured from a time the log gave, or runs up to one: moved on by the stay's length, so that every time since
+# or left worked out from them leaves the stay out. Times that are shown or kept as times of day are not among them.
+$script:LivePauseMoves = @{
+    objective = @('clockAt', 'stageAt', 'nextWaveAt')
+    detail = @('digAt', 'roundAt', 'stormAt', 'crateAt', 'crateUntil', 'twinPhaseAt', 'squadAt', 'stateAt', 'activeAt', 'attackedAt')
+    job = @('clockFrom'); mission = @('fastUntil', 'mechReadyAt')
+}
+
+function Open-PantheonLivePause {
+    param($Activity, [long]$At)
+    $a = $Activity
+    if (-not $a -or -not $At -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or [int]$a.squad -gt 1) { return }
+    if ($a.Contains('pausedAt') -and $a['pausedAt']) {
+        if (-not $a['pauseLeftAt']) { return }
+        Close-PantheonLivePause -Activity $a -At ([long]$a['pauseLeftAt'])
+    }
+    $a['pausedAt'] = $At; $a['pauseLeftAt'] = [long]0
+}
+
+function Close-PantheonLivePause {
+    # -At: when the stay ended; -Drop: the game was not stopped.
+    param($Activity, [long]$At = 0, [switch]$Drop)
+    $a = $Activity
+    if (-not $a -or -not $a.Contains('pausedAt') -or -not $a['pausedAt']) { return }
+    $from = [long]$a['pausedAt']; $a['pausedAt'] = [long]0; $a['pauseLeftAt'] = [long]0
+    if ($Drop -or $At -le $from) { return }
+    if (-not $a.Contains('pauses')) { $a['pauses'] = New-Object System.Collections.ArrayList }
+    [void]$a['pauses'].Add(@{ from = $from; to = $At })
+    foreach ($set in @(@{ of = $a.objective; keys = $script:LivePauseMoves.objective }, @{ of = $a.objective['detail']; keys = $script:LivePauseMoves.detail }, @{ of = $a.job; keys = $script:LivePauseMoves.job }, @{ of = $a; keys = $script:LivePauseMoves.mission })) {
+        if (-not $set.of) { continue }
+        foreach ($k in $set.keys) { if ($set.of.Contains($k) -and $set.of[$k]) { $set.of[$k] = [long]$set.of[$k] + $At - $from } }
+    }
+}
+
+function Get-PantheonLivePausedMs {
+    # How long the game stood still between two times, a stay still open included.
+    param($Activity, [long]$From, [long]$To)
+    $a = $Activity; $ms = [long]0
+    if (-not $a) { return $ms }
+    if ($a.Contains('pauses')) { foreach ($p in $a['pauses']) { $ms += [Math]::Max([long]0, [Math]::Min($To, [long]$p.to) - [Math]::Max($From, [long]$p.from)) } }
+    if ($a.Contains('pausedAt') -and $a['pausedAt']) {
+        $end = $(if ($a['pauseLeftAt']) { [Math]::Min($To, [long]$a['pauseLeftAt']) } else { $To })
+        $ms += [Math]::Max([long]0, $end - [Math]::Max($From, [long]$a['pausedAt']))
+    }
+    return $ms
+}
+
+function Get-PantheonLivePlayMs {
+    # The time played between two times: the clock's, less the pauses.
+    param($Activity, [long]$From, [long]$To)
+    return ($To - $From - (Get-PantheonLivePausedMs -Activity $Activity -From $From -To $To))
+}
+
 function Get-PantheonLiveBossRing {
     # (2026-12-12, the owner's ask: "stay on screen during eligible missions, and say how quickly the boss was killed")
     # What the boss ring over the game shows, for the whole of a mission bosses come in: @{ pct; title; sub; note } or
@@ -582,12 +903,13 @@ function Get-PantheonLiveBossRing {
     $up = $null; $done = $null
     for ($i = $a.bosses.Count - 1; $i -ge 0; $i--) { $b = $a.bosses[$i]; if (-not $b.killedAt) { if (-not $up) { $up = $b } } elseif (-not $done) { $done = $b } }
     $note = $null
-    if ($done) { $note = $(if ($done.escaped) { "Last got away after $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } elseif ($done.spawnedAt) { "Last killed in $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } else { $null }) }
+    if ($done) { $note = $(if ($done.escaped) { "Last got away after $(& $mmss ((Get-PantheonLivePlayMs -Activity $a -From $done.spawnedAt -To $done.killedAt) / 1000))" } elseif ($done.spawnedAt) { "Last killed in $(& $mmss ((Get-PantheonLivePlayMs -Activity $a -From $done.spawnedAt -To $done.killedAt) / 1000))" } else { $null }) }
     if ($up) {
         if ($script:LiveBossWarnings.ContainsKey([string]$up.name)) { $note = 'Beware: ' + $script:LiveBossWarnings[[string]$up.name] }
         # (2026-12-14, the owner: "more resilient to freezing") clocks: the overlay counts the time itself from these, so it
         # keeps going while the helper is busy.
-        return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - [long]$up.spawnedAt) / 1000))"; note = $note; clocks = @(@{ field = 'sub'; text = 'up for {t}'; from = [long]$up.spawnedAt }) }
+        $since = [long]$up.spawnedAt + (Get-PantheonLivePausedMs -Activity $a -From ([long]$up.spawnedAt) -To $NowMs)
+        return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - $since) / 1000))"; note = $note; clocks = @(@{ field = 'sub'; text = 'up for {t}'; from = $since }) }
     }
     if ($null -ne $a.pendingBossLevel) { return @{ pct = 100; title = 'Boss'; sub = 'on its way'; note = $note } }
     $f = Get-PantheonLiveForecast -Activity $a
@@ -798,7 +1120,7 @@ function Use-PantheonLiveClientInfo {
 
 # (2026-12-23, the owner's Elite Deep Archimedea) Archimedea chains as the log tells them. The chain's missions after
 # the first are named as the game names the first ("Mission name: Deep Archimedea (Deimos)").
-$script:LiveConquestNames = @{ CT_LAB = 'Deep Archimedea (Deimos)'; CT_HEX = ('Temporal Archimedea (H' + [char]0xF6 + 'llvania)') }
+$script:LiveConquestNames = @{ CT_LAB = 'Deep Archimedea (Deimos)'; CT_HEX = ('"Temporal Archimedea (H\u00F6llvania)"' | ConvertFrom-Json) }
 # A risk variable's class, as the log names it when the mission loads ("Game [Info]: /Lotus/Types/Gameplay/EntratiLab/
 # LabConquest/MissionConditions/BlackHoleEMPConditionAura"), to its code in conquestData. Only pairs seen in one log
 # (2026-12-22, an Elite Temporal and an Elite Deep chain, host): the class loaded at each later mission was the code its
@@ -962,7 +1284,7 @@ function Get-PantheonLiveNightwaveAct {
         $script:LiveNightwaveActs = @{}
         try {
             $j = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\app\data\wiki\nightwave-acts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach ($p in $j.byPath.PSObject.Properties) { $script:LiveNightwaveActs[$p.Name] = @{ name = [string]$p.Value.name; task = [string]$p.Value.task } }
+            foreach ($p in $j.byPath.PSObject.Properties) { $script:LiveNightwaveActs[$p.Name] = @{ name = [string]$p.Value.name; task = [string]$p.Value.task; required = $p.Value.required } }
         } catch { Add-PantheonFault -Step 'Live: the Nightwave acts'' table' -Err $_ }
     }
     $k = $Key.ToLowerInvariant()
@@ -1023,7 +1345,9 @@ function ConvertTo-PantheonLivePurchaseName {
 function Get-PantheonLiveChallengeTarget {
     param([string]$Key)
     if ($script:LiveAnteTasks.ContainsKey($Key)) { return [long]$script:LiveAnteTasks[$Key][1] }
-    if ($Key -cmatch '^Season') { $act = Get-PantheonLiveNightwaveAct -Key $Key; if ($act -and $act.task -match '(\d[\d,]*)') { return [long]($Matches[1] -replace ',', '') } }
+    # (2026-12-27) An act's own target where the table has it: the words' first number isn't always it ("Kill 20 enemies in
+    # 5 seconds" is done once).
+    if ($Key -cmatch '^Season') { $act = Get-PantheonLiveNightwaveAct -Key $Key; if ($act -and $act['required']) { return [long]$act['required'] }; if ($act -and $act.task -match '(\d[\d,]*)') { return [long]($Matches[1] -replace ',', '') } }
     if ($Key -cmatch '^Calendar') { $cc = Get-PantheonLiveCalendarChallenge -Key $Key; if ($cc -and $cc.task -match '(\d[\d,]*)') { return [long]($Matches[1] -replace ',', '') } }
     return $null
 }
@@ -1051,7 +1375,8 @@ function Get-PantheonLiveBountyClock {
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.job) { return $null }
     $j = $a.job
     if (-not $j['limit'] -or $j['doneAt'] -or $j['failedAt'] -or -not $j['clockFrom']) { return $null }
-    $left = [double]$j.limit - ($NowMs - [long]$j.clockFrom) / 1000.0
+    $still = Get-PantheonLivePausedMs -Activity $a -From $(if ($a.Contains('pausedAt') -and $a['pausedAt']) { [long]$a['pausedAt'] } else { $NowMs }) -To $NowMs   # (those before have moved clockFrom)
+    $left = [double]$j.limit - ($NowMs - $still - [long]$j.clockFrom) / 1000.0
     return @{ seconds = [int][math]::Max(0, [math]::Ceiling($left)); limit = [int]$j.limit; key = $j.key; until = [long]$j.clockFrom + [long](1000 * [double]$j.limit) }
 }
 
@@ -1069,7 +1394,13 @@ $script:LiveKillShares = @{ types = @{}; never = @{}; alias = @{} }
 # Companions and decoys (the log watcher's list, Pantheon.LogWatch.psm1): made in the mission, never kills.
 $script:LiveNoKills = '^(\w+Ally|Excavator|LichHair|ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPickupGuide|GenericDisarmed|AllyNemesis|\w*Sentinel\w*|\w*KubrowPet\w*|\w*Kavat\w*|\w*Predasite\w*|\w*Vulpaphyla\w*|\w*MoaPet\w*|\w*Helminth\w*)$'
 $script:LiveKillShareOf = @{}   # (2026-12-26) each type's share, worked out once: asked for every enemy made
-function Set-PantheonLiveKillShares { param([hashtable]$Shares) $script:LiveKillShares = $Shares; $script:LiveKillShareOf = @{} }
+$script:LiveKillSharesNext = $null
+function Set-PantheonLiveKillShares {
+    # -Next (2026-12-27): from the next mission on. What is learned while one is played must not change its count.
+    param([hashtable]$Shares, [switch]$Next)
+    if ($Next) { $script:LiveKillSharesNext = $Shares; return }
+    $script:LiveKillShares = $Shares; $script:LiveKillShareOf = @{}; $script:LiveKillSharesNext = $null
+}
 
 function Get-PantheonLiveKillShare {
     # One enemy type as the log writes it: @{ share: the part of those made that count as kills; n: how many it was
@@ -1171,6 +1502,8 @@ function Get-PantheonLiveKillCount {
         return @{ kills = [int]$s.value + $since; exact = $false; seen = [int]$s.value; since = $since; share = $(if ($est) { $since / [double]$est } else { 0.0 }) }
     }
     if ($Activity.Contains('pop') -and $Activity.pop.spawned -gt 0) { return @{ kills = (Get-PantheonLiveKillEstimate -Activity $Activity); exact = $false } }
+    # (2026-12-27) Someone else hosted: the squad's count that the host's game handed over at the end (see 'migrationKills').
+    if ($Activity.Contains('killsTold')) { return @{ kills = [int]$Activity['killsTold']; exact = $true } }
     return $null
 }
 
@@ -1203,7 +1536,7 @@ function Add-PantheonLiveKillSample {
     else { [void]$s.Add(@{ at = $At; kills = $c.kills; exact = $c.exact }) }
     # The count's first sample is kept apart (the samples go after 5 minutes), for the mission's average.
     if (-not $Activity.pop.Contains('killsFrom') -or -not $Activity.pop['killsFrom'] -or $Activity.pop['killsExact'] -ne $c.exact) { $Activity.pop['killsFrom'] = $At; $Activity.pop['killsExact'] = $c.exact; $Activity.pop['killsBase'] = $c.kills }
-    while ($s.Count -gt 2 -and ($At - [long]$s[0].at) -gt 300000) { $s.RemoveAt(0) }
+    while ($s.Count -gt 2 -and ($At - [long]$s[0].at) -gt 300000 -and (Get-PantheonLivePlayMs -Activity $Activity -From ([long]$s[0].at) -To $At) -gt 300000) { $s.RemoveAt(0) }
 }
 
 function Get-PantheonLiveKillRate {
@@ -1219,7 +1552,8 @@ function Get-PantheonLiveKillRate {
     # later count; in two missions compared nearly all were). Half of them are counted, and the margin holds the rest.
     $over = $Activity.Contains('endedAt') -and $Activity['endedAt']
     # (2026-12-27) Not in a Survival, where the player leaves with many still there: two compared were 28 and 46 too high.
-    if ($over -and -not $c.exact -and [string]$Activity.objective.mode -notin 'survival', 'voidcascade') { $c.kills += [int][Math]::Floor([int]$Activity.pop.alive / 2) }
+    # Nor in a Spy, Rescue or Capture, which the player can finish past most of them: in two real Spy missions it added far too many.
+    if ($over -and -not $c.exact -and [string]$Activity.objective.mode -notin 'survival', 'voidcascade' -and [string]$Activity['missionType'] -notin 'MT_INTEL', 'MT_RESCUE', 'MT_CAPTURE') { $c.kills += [int][Math]::Floor([int]$Activity.pop.alive / 2) }
     $s = @($Activity.pop.samples | Where-Object { [bool]$_.exact -eq $c.exact })
     $from = $(if ($Activity.pop['killsFrom']) { [long]$Activity.pop['killsFrom'] } else { [long]0 })
     $last = $(if ($s.Count) { $s[-1] } else { $null })
@@ -1229,21 +1563,21 @@ function Get-PantheonLiveKillRate {
     # one step at the next spawn. With no count for 20 s in a mission still under way the box says so, in place of a
     # last minute of 0, and the average runs to the last count.
     $waiting = $false
-    if ($last -and -not $c.exact -and -not ($Activity.Contains('endedAt') -and $Activity['endedAt']) -and ([long]$NowMs - [long]$last.at) -ge 20000) {
+    if ($last -and -not $c.exact -and -not ($Activity.Contains('endedAt') -and $Activity['endedAt']) -and (Get-PantheonLivePlayMs -Activity $Activity -From ([long]$last.at) -To $NowMs) -ge 20000) {
         $waiting = $true; $NowMs = [long]$last.at
     }
     if ($last) {
         # (2026-12-16, review) The mission's average from the count's first sample, kept apart: the samples themselves
         # go after 5 minutes, and an average from them was the last 5 minutes'.
         if ($from -and $Activity.pop.Contains('killsBase')) {
-            $mins = ([long]$NowMs - $from) / 60000.0
+            $mins = (Get-PantheonLivePlayMs -Activity $Activity -From $from -To $NowMs) / 60000.0
             if ($mins -ge 0.5) { $avg = [int][Math]::Round(($c.kills - [int]$Activity.pop['killsBase']) / $mins) }
         }
         # The last minute: from the latest sample a minute or more back (or the first) to now.
-        $back = @($s | Where-Object { [long]$_.at -le ($NowMs - 60000) } | Select-Object -Last 1)
-        if (-not $back.Count) { $back = @($s | Select-Object -First 1) }
-        $span = ([long]$NowMs - [long]$back[0].at) / 60000.0
-        if (-not $waiting -and $span -ge 0.33) { $recent = [int][Math]::Round(($c.kills - [int]$back[0].kills) / $span) }
+        $i = $s.Count - 1; while ($i -gt 0 -and ([long]$s[$i].at -gt $NowMs - 60000 -or (Get-PantheonLivePlayMs -Activity $Activity -From ([long]$s[$i].at) -To $NowMs) -lt 60000)) { $i-- }
+        $back = $s[$i]
+        $span = (Get-PantheonLivePlayMs -Activity $Activity -From ([long]$back.at) -To $NowMs) / 60000.0
+        if (-not $waiting -and $span -ge 0.33) { $recent = [int][Math]::Round(($c.kills - [int]$back.kills) / $span) }
     }
     $o = $Activity.objective
     # (2026-12-16, asked: "exterminate's target") Exterminate: the kills against the target.
@@ -1330,7 +1664,7 @@ function Get-PantheonLiveSquadFrames {
     $a = $Activity
     if (-not $a -or -not $a.Contains('frames') -or -not $a.Contains('avatars')) { return $out }
     foreach ($av in @($a.avatars.Keys)) {
-        $k = $a.frames[$av]; $who = ([string]$a.avatars[$av] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+        $k = $a.frames[$av]; $who = ([string]$a.avatars[$av] -replace '[\uE000-\uF8FF]', '').Trim()
         if (-not $k -or -not $who) { continue }
         $out[$who] = $(if ($script:LiveFrameNames.ContainsKey($k)) { $script:LiveFrameNames[$k] } else { ($k -creplace '([a-z])([A-Z])', '$1 $2') })
     }
@@ -1440,6 +1774,20 @@ $script:LiveRules = @(
     # mission's risk variables load as classes ('conquestCondition', for Elite: see $script:LiveConquestRiskClasses).
     @{ key = 'Conquest.lua: Host loading {'; rx = '(?<k>Lab|Hex)Conquest\.lua: Host loading \{(?<j>.*)\} with MissionInfo'; name = 'conquestInfo' }
     @{ key = 'Conquest.lua: Host - Setting Netvar CurrentMissionCount: '; rx = '(?<k>Lab|Hex)Conquest\.lua: Host - Setting Netvar CurrentMissionCount: (?<n>\d+)'; name = 'conquestCount' }
+    # (2026-12-28, two bounties of Cetus, hosted) A bounty of the open worlds: its stages in order as the level loads (not for one
+    # taken out there, which loads none), each stage as it is given, where and when its encounter begins, its end and bonus.
+    @{ key = 'EidolonMissions.lua - Starting job '; rx = 'EidolonMissions\.lua - Starting job (?<w>.+?)\s*$'; name = 'openJob'; what = 'start' }
+    @{ key = 'EidolonMissions.lua - Completed job '; rx = 'EidolonMissions\.lua - Completed job (?<w>.+?)\s*$'; name = 'openJob'; what = 'done' }
+    @{ key = ' Job primed @ '; rx = 'EidolonMissions\.lua -- \S*/Encounters/(?:\w+/)*(?<w>\w+) Job primed'; name = 'openJob'; what = 'stage' }
+    @{ key = ' started at /DynamicRandomEncounterHint'; rx = 'ENCMGR: Encounter \S*/Encounters/(?:\w+/)*(?<w>\w+) started at \S+ at pos ?\[\((?<p>[^)]*)\)'; name = 'openJob'; what = 'begin' }
+    @{ key = 'ENCMGR: PrimedMission status change on hint '; rx = 'to status ES_(?<w>SUCCEEDED|FAILED)\b'; name = 'openJob'; what = 'end' }
+    @{ key = 'QualifiedForBountyBonus = '; rx = 'QualifiedForBountyBonus = (?<w>true|false)'; name = 'openJob'; what = 'bonus' }
+    @{ key = 'DynamicHijack.lua: Creating Hacked Drone'; name = 'openJob'; what = 'step'; say = 'Drone hacked: bring it to its goal' }
+    @{ key = 'DynamicHijack.lua: Dynamic Hijack: Succeeded'; name = 'openJob'; what = 'step'; say = 'Drone delivered' }
+    @{ key = 'DynamicResourceTheft.lua::SetModeState - New State: 4'; name = 'openJob'; what = 'step'; say = 'Data taken: put it in the console' }
+    @{ key = 'DynamicResourceTheft.lua::SetModeState - New State: 5'; name = 'openJob'; what = 'step'; say = 'Console running: defend it' }
+    @{ key = 'DynamicDefend.lua::SetModeState - New State: 3'; name = 'openJob'; what = 'step'; say = 'The camp''s defense begins' }
+    @{ key = 'Encounter: Caches:Update hud and net var end with '; rx = 'end with (?<w>\d+) opened'; name = 'openJob'; what = 'cache' }
     # The squad's LOAD_LEVEL message for a chain's first mission carries the same conquestData (just after it starts).
     @{ key = 'received LOAD_LEVEL message mission={"hubMission":"'; rx = 'received LOAD_LEVEL message mission=\{(?<j>.*"conquestData".*)\} teamId='; name = 'conquestLoadLevel' }
     @{ key = '/MissionConditions/'; rx = 'Game \[Info\]: /Lotus/Types/Gameplay/\S+/MissionConditions/(?<c>\w+)\s*$'; name = 'conquestCondition' }
@@ -1495,10 +1843,41 @@ $script:LiveRules = @(
     # "TeleportAndFade: 16 TennoAvatar12 -> Vector(-40, -0.96876, -21.75)" is a player put there. The same script moves
     # pickups and squad mates: only the player's own avatar counts (jumps).
     @{ key = 'TeleportToElevatorScriptTrigger'; name = 'beaconUp' }
+    # (2026-12-28, for the map's scale and turn) More places where a player stood: a grapple's two ends on Fornax, a zone left, the
+    # Archon's teleport, a tear picked up (Deep Archimedea). Pickups the script moves, enemies' spawns and lifts are none.
+    @{ key = 'LaunchActionClone.lua: Starting grapple for: '; rx = 'Starting grapple for: (?<av>TennoAvatar\d+) .*?from Vector\((?<p>[^)]*)\) to '; name = 'stoodAt'; what = 'grapple' }
+    @{ key = 'LaunchActionClone.lua: [Grapple] finished'; rx = ', pos = Vector\((?<p>[^)]*)\)'; name = 'stoodAt'; what = 'grappleEnd' }
+    @{ key = 'EIDOLONMP: Avatar left the zone: '; rx = 'left the zone: (?<av>TennoAvatar\d+), player pos: Vector\((?<p>[^)]*)\)'; name = 'stoodAt'; what = 'own' }
+    @{ key = 'NarmerSortieArchonMission.lua: Teleported TennoAvatar'; rx = 'Teleported (?<av>TennoAvatar\d+) to Vector\((?<p>[^)]*)\)'; name = 'stoodAt'; what = 'own' }
+    # (2026-12-28, for the fixed open-world maps) The game's own list of the squad's bodies, and a rider getting off (it names nobody).
+    @{ key = ' PlayerAv TennoAvatar'; rx = ' PlayerAv (?<av>TennoAvatar\d+) human \S+ id \d+ pos \((?<p>[^)]*)\)'; name = 'stoodAt'; what = 'listed' }
+    @{ key = 'Rider avatar at start of detach is Pos:('; rx = 'start of detach is Pos:\((?<p>[^)]*)\)'; name = 'stoodAt'; what = 'rider' }
+    @{ key = 'EntratiSwarmMission.lua: Collected 1 tear at Vector('; rx = 'Collected 1 tear at Vector\((?<p>[^)]*)\)'; name = 'stoodAt'; what = 'near' }
     @{ key = 'TeleportAndFade: '; rx = 'TeleportAndFade: \d+ (?<av>TennoAvatar\d+) -> Vector\((?<p>[^)]*)\)'; name = 'jumped' }
     # On leaving a level the game lets go of its streamed tiles by name ("/Lotus/Levels/Zariman/<tile>/Scope"), the only
     # list of a level's tiles in the log; it gives no places (tileNames).
-    @{ key = 'Removing streamed layer: /Lotus/Levels/'; rx = 'Removing streamed layer: /Lotus/Levels/\w+/(?<t>\w+)/Scope\b'; name = 'tileGone' }
+    # (2026-12-28) They come in the level's own order: on Fornax the place in it, from 0, is the N of the paths "/Layer255/LayerN/..."
+    # (checked against the lines that name a layer and its tile together). Not so in the open worlds, whose landscape is 0 while its camps are under Layer1 (tileList).
+    @{ key = 'Removing streamed layer: /Lotus/Levels/'; rx = 'Removing streamed layer: /Lotus/Levels/(?<set>\w+)/(?<sub>(?:\w+/)+)?(?<t>\w+)/Scope\b'; name = 'tileGone' }
+    # Where the squad starts: "Trying to spawn at player-spawn /Layer255/Layer1/Layer12/Prefab10/...Spawn0" (startPath).
+    @{ key = 'Trying to spawn at player-spawn /Layer'; rx = 'at player-spawn (?<p>/Layer[\w/]+)'; name = 'startPath' }
+    # (2026-12-28, the owner on the map's tiles: "like spy consoles") A Spy vault's data console: 5.0 s after the hack (nearly always, on
+    # Fornax) the player's hands leave it, told over three lines, the last two without a time: "ActionEndPosRot was set for
+    # ...WarframeAnimTrees/... but never used:", "/Lotus/Types/Actions/IntelHackAction, ...", "pos: (x, y, z, 0) rot: ...".
+    # Enemies write the same about their own actions.
+    # (2026-12-28) It is night on the Plains and the Teralyst has come up. And a stay's end at a door with no trigger of its own in the
+    # log (a Nightwalk, an open world): the first player at it. Touched and left again is told by "TownTriggerEmptied".
+    @{ key = 'TeralystEncounter.lua: Teralyst spawned'; rx = 'Teralyst spawned'; name = 'teralyst' }
+    @{ key = 'EIDOLONMP: TownTriggerFirstTouched'; rx = 'TownTriggerFirstTouched'; name = 'townDoor' }
+    @{ key = 'ActionEndPosRot was set for /Lotus/Types/'; rx = 'was set for /Lotus/Types/\S*WarframeAnimTrees/'; name = 'handsOff' }
+    @{ key = '/Lotus/Types/Actions/IntelHackAction, '; rx = 'IntelHackAction, '; name = 'handsOffData' }
+    # (2026-12-28, the owner on the map: "where syndicate medallions are picked up") The game's reward popup, for anything given: a
+    # medallion's has its picture ("...DogTag...") loaded 19 to 49 ms before, but only the first of its kind in a mission; the
+    # next has nothing beside it, which only its sound tells (pickupLines, development builds). Nor is it said who took it.
+    @{ key = ': Resource load completed 0x'; rx = '\(/Lotus/Interface/Icons/StoreIcons/\S*?(?<p>\w+)\.png\)'; name = 'rewardIcon' }
+    # A Mobile Defense's terminal by its path, 15 to 19 ms after its stage starts: "/Layer1/Layer13/Prefab6/ReplicatedHitSwitch0"
+    # among the "Destroyed entities:".
+    @{ key = '/ReplicatedHitSwitch'; rx = '^[^/]*(?<p>/Layer[\w/]+/ReplicatedHitSwitch\d+)\s*$'; name = 'terminalPath' }
     @{ key = 'OperatorTransference.lua: Creating OperatorAvatar'; rx = 'Creating OperatorAvatar .*?at Vector\((?<p>[^)]*)\) for (?<who>.+?)\s*$'; name = 'operatorOut' }
     # The intro film's end on a host (1.5 to 15 s later: from then on the player can move), and the other way out: a road
     # on Fornax or the Zariman left on foot writes no "All players extracting" but the hub's layer 0 coming in, with
@@ -1545,13 +1924,17 @@ $script:LiveRules = @(
     @{ key = 'DropshipReinforcement.lua: Dropship Spanwed'; name = 'mode'; what = 'dropship' }
     @{ key = 'LockedSafe.lua: Key spawn: '; name = 'mode'; what = 'safeKey' }
     # (2026-12-25, the owner's Excavation) An excavator set down (written twice, by its body's number) and a dig paid out.
-    # Its health, shields, place and end by the enemy are in no line: the panel has them. Lotus says when its power is full
+    # Its health, shields and place are in no line: the panel has them. Lotus says when its power is full
     # (the panel then writes FULL, no number) and when it has run out. A dig takes 100 s from there, and the time without
     # power on top (4 digs: 100.1, 145.6, 123.5 and 100.0 s; the two long ones ran out of power twice each).
     @{ key = '/DExcavUnpower'; name = 'mode'; what = 'exUnpowered' }
     @{ key = '/DExcavFullPower'; name = 'mode'; what = 'exFull' }
     @{ key = 'ExcavationMission.lua: SetObjective ExcavatorAvatar'; rx = 'ExcavationMission\.lua: SetObjective ExcavatorAvatar(?<n>\d+)'; name = 'mode'; what = 'exDeployed' }
     @{ key = 'ExcavationMission.lua: Survival: Gave reward tier'; rx = 'ExcavationMission\.lua: Survival: Gave reward tier (?<n>\d+)'; name = 'mode'; what = 'exReward' }
+    # (2026-12-28, an Excavation with an end) No reward line there: the first of two excavators left its site 'killed' by the site
+    # itself, 102.5 s after it was set down; the last wrote nothing, the extraction opened as its 100 s were over. Killed by
+    # anyone else it is lost (four seen in the Duviri, in other words: not yet in a mission of its own).
+    @{ key = 'Game [Info]: Excavator was killed by '; rx = 'Excavator was killed by [\d,]+ / [\d,]+ damage(?: from (?:an? )?(?<src>.+?))?\s*$'; name = 'mode'; what = 'exEnded' }
     @{ key = 'Survival: Gave reward tier'; rx = 'SurvivalMission\.lua: Survival: Gave reward tier (?<tier>\d+) at (?<el>[\d.]+)'; name = 'survivalTier' }
     # (s59) Survival's clock starts at ENDLESS; a capsule used is written with the clock's second. Mobile Defense
     # writes each terminal's stage with its length and the target's health then. Void Cascade counts pillars.
@@ -1598,6 +1981,38 @@ $script:LiveRules = @(
     @{ key = 'Bonus Objective State Changed:'; rx = 'SurvivalMissionBonusObjective\.lua: Bonus Objective State Changed: (?<s>[A-Z_]+)'; name = 'mode'; what = 'ssBonus' }
     @{ key = 'Enemy Squad Commander Killed'; rx = 'SurvivalMissionBonusObjective\.lua: Enemy Squad Commander Killed'; name = 'mode'; what = 'ssCommander' }
     @{ key = 'Syndicate Medallion Spawned'; rx = 'SurvivalMissionBonusObjective\.lua: Syndicate Medallion Spawned'; name = 'mode'; what = 'ssMedallion' }
+    # (2026-12-27) It has landed and can be used, 31 s after 'incoming' (30.2 to 41.5 s, 114 pairs); those that stood there from the start have no 'incoming'.
+    @{ key = 'Spawned usable life support capsule'; rx = 'SurvivalMission\.lua: Survival: Spawned usable life support capsule'; name = 'mode'; what = 'ssCapsuleReady' }
+    # (2026-12-27) A client's log has neither line: there the voice tells it, on Tau and in Hollvania (5 of 5 the same moment as
+    # 'usable' in a solo mission; on Tau 31 s after its 'incoming'). The voice leaves some capsules out. Only "Received":
+    # the line after it names the same sound again.
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/TauSurvival/DTauSurvivalLifeSuppIncoming'; name = 'mode'; what = 'ssVoiceIncoming' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/TauSurvival/DTauSurvivalInterimCap'; name = 'mode'; what = 'ssVoiceReady' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/1999/ScaldraSurvival/DFirstLife'; name = 'mode'; what = 'ssVoiceReady' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/1999/ScaldraSurvival/DIntCapsule'; name = 'mode'; what = 'ssVoiceReady' }
+    # (2026-12-27) An endless mission may be left: the voice says so with the first reward (18 missions of 7 kept logs). Not
+    # the calls to leave now ("DExtractUrgent"), nor "DFirstRaidSuccess", which comes at other moments too.
+    @{ key = 'SurvivalExtractionReady'; name = 'mode'; what = 'mayLeave' }
+    @{ key = '/DExtraction'; rx = '/DExtraction\d'; name = 'mode'; what = 'mayLeave' }
+    @{ key = '/DTauSurvivalExtractionEndless'; name = 'mode'; what = 'mayLeave' }
+    @{ key = '/DTauCascadeExtractEndless'; name = 'mode'; what = 'mayLeave' }
+    @{ key = '/DExcavExtraction'; name = 'mode'; what = 'mayLeave' }
+    @{ key = '/DFloraDefenseExtraction'; name = 'mode'; what = 'mayLeave' }
+    # (2026-12-27) A Capture's target; the Moon's Sentient scouts, about 5 s before they come; a mission's hidden caches;
+    # an Excavation's dig sites; Icebind's next event, 3 to 55 s before it starts; the focus an Operator's kill gives.
+    @{ key = 'CaptureNew.lua: Capture: Target '; rx = 'CaptureNew\.lua: Capture: Target (?<k>fleeing|Captured)(?:\. Total: (?<t>\d+), Captured: (?<n>\d+), Escaped: (?<x>\d+))?'; name = 'mode'; what = 'capTarget' }
+    @{ key = 'THEY ARE INCOMING'; rx = 'SentientTrooperSpawnScript\.lua:\s+THEY ARE INCOMING'; name = 'mode'; what = 'sentientsComing' }
+    @{ key = 'SabotageCaches.lua: Sabotage: Spawned '; rx = 'SabotageCaches\.lua: Sabotage: Spawned (?<n>\d+) caches'; name = 'mode'; what = 'caches' }
+    @{ key = ' extractors found'; rx = 'ExcavationMission\.lua: (?<n>\d+) extractors found'; name = 'mode'; what = 'digSites' }
+    @{ key = 'Waiting for event to start: '; rx = 'Waiting for event to start: (?<k>\w+?)EventScriptTrigger'; name = 'mode'; what = 'icebindNext' }
+    @{ key = 'RewardFocus.lua: '; rx = 'RewardFocus\.lua: \S+ killed \S+, rewarding (?<n>\d+) focus XP'; name = 'mode'; what = 'focusKill' }
+    # (2026-12-28) Life support at zero. The
+    # power at which a Netracell's drones come, told as it starts ("Disruptions 1st at 68 2nd at 131"); an area scanned
+    # in The Fragmented's Assassination.
+    @{ key = 'Survival: Host - first reward'; rx = 'Host - first reward'; name = 'mode'; what = 'ssFirstReward' }
+    @{ key = 'Life support ran out at '; rx = 'SurvivalMission\.lua: Survival: Life support ran out at (?<s>[\d.]+)'; name = 'mode'; what = 'ssRanOut' }
+    @{ key = 'EntratiVoidVaults.lua: Disruptions 1st at '; rx = 'Disruptions 1st at (?<n>\d+) 2nd at (?<b>\d+)'; name = 'mode'; what = 'ncDrones' }
+    @{ key = 'Cleared area/round '; rx = 'EntratiSwarmMission\.lua: .*?Cleared area/round (?<n>\d+)'; name = 'mode'; what = 'swarmArea' }
     @{ key = 'Spawned incoming life support capsule'; rx = 'SurvivalMission\.lua: Survival: Spawned incoming life support capsule'; name = 'mode'; what = 'ssCapsule' }
     @{ key = 'Starting wave'; rx = 'WaveDefend\.lua: Starting wave (?<wave>\d+(?:\.\d+)?), spawning a total of (?<total>\d+)(?: tier-(?<tier>\d+) enemies)?(?:[^(]*\((?<cap>\d+) simultaneous(?:, (?<ex>[\d.]+)% chance of eximus)?)?'; name = 'wave' }
     # (2026-12-16, asked: "Defense wave details") The wave's last part, where eximus come more often ("Eximus Rush
@@ -1745,6 +2160,36 @@ $script:LiveRules = @(
     # (2026-12-15) Two keys, so a line that only says "damaged" ("Camper can now be damaged!") is not taken for one.
     @{ key = ' was downed by '; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from (?:an? )?(?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using an? (?<with>\S+))?\s*$'; name = 'down' }
     @{ key = ' was killed by '; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from (?:an? )?(?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using an? (?<with>\S+))?\s*$'; name = 'down' }
+    # (2026-12-27) Where a Fornax mission's way out is, from its start on (host or alone; 7 of 7 times the player stood 11 to 16 m
+    # from it at the end), who reached it, and who worked a console. A hub's own trigger is a TennoAvatarHubTown's.
+    @{ key = 'EIDOLONMP: Created dynamic town trigger at Vector('; rx = 'EIDOLONMP: Created dynamic town trigger at Vector\((?<p>[^)]*)\) /Lotus/Types/TauFornax/'; name = 'wayOut' }
+    @{ key = 'MultiAvatarTrigger: /Layer255/'; rx = 'MultiAvatarTrigger: /Layer255/\S*StreamingTrigger\d* avatar: (?<av>TennoAvatar\d+) entered'; name = 'wayOutIn' }
+    @{ key = 'CipherAction::DoPostAction for '; rx = 'CipherAction::DoPostAction for (?<av>TennoAvatar\d+)\b'; name = 'hackedBy' }
+    # Things named with their own place (2026-12-27): a Netracell's area (its place comes on the next lines), a Treasurer, a Deacon,
+    # a dropped rocket launcher, a Necramech, a Gruzzling.
+    @{ key = 'EntratiVoidVaults.lua: ----[Drone] - Area marker spawned'; name = 'areaMarked' }
+    @{ key = 'EntratiVoidVaults.lua: Vector('; rx = 'EntratiVoidVaults\.lua: Vector\((?<p>[^)]*)\)'; name = 'thingAt'; what = 'area' }
+    @{ key = 'Aristocrat Treasurer Spawned at Vector('; rx = 'Aristocrat Treasurer Spawned at Vector\((?<p>[^)]*)\)'; name = 'thingAt'; what = 'treasurer' }
+    @{ key = 'Spawning Deacon Marker at Vector('; rx = 'Spawning Deacon Marker at Vector\((?<p>[^)]*)\)'; name = 'thingAt'; what = 'deacon' }
+    @{ key = 'Rocket Launcher dropped at Vector('; rx = 'Rocket Launcher dropped at Vector\((?<p>[^)]*)\)'; name = 'thingAt'; what = 'launcher' }
+    # A Defense's last wave has no end of its own: won, this comes just before the result (3 of 3, and never in the middle of a
+    # mission, as "Mission Succeeded" does); lost, its target is killed.
+    @{ key = 'LotusGameRules::EndMissionRMI(0)'; name = 'defenseEnd'; say = 'The defense is done' }
+    @{ key = 'LoopDefend.lua: Loop Defense target avatar killed'; name = 'defenseEnd'; say = 'The defense target was lost' }
+    # Rescue (2026-12-27, one mission of an Archon Hunt): the timer, a wrong cell, the hostage's. Its cell's number is written at the
+    # start ("Hostage cell=4"), but not which door that is.
+    @{ key = 'Rescue.lua: Rescue: '; rx = 'Rescue\.lua: Rescue: (?<k>SaveHostageTimer|No hostage in this cell|Hostage found)'; name = 'rescue' }
+    # Deep Archimedea's Assassination (2026-12-27): scanners to charge, each named by its place. The last
+    # round's are no longer needed when the boss comes; no line has the boss's own place.
+    @{ key = 'EntratiSwarmMission.lua: Scanner at Vector('; rx = 'Scanner at Vector\((?<p>[^)]*)\) switching state from \w+ to (?<k>SELECTED|CHARGED|AVAILABLE)\b'; name = 'thingAt'; what = 'scanner' }
+    @{ key = 'Entrati Swarm - State Change: BOSS_PHASE'; name = 'swarmBoss'; say = 'The Fragmented: the fight begins' }
+    @{ key = 'Entering Octopede Boss State: OctopedePhase2'; name = 'swarmBoss'; say = 'The Fragmented: phase 2 of 2' }
+    @{ key = 'Entering Octopede Boss State: Complete'; name = 'swarmBoss'; say = 'The Fragmented defeated' }
+    @{ key = 'Teleporting all players to a point near Vector('; rx = 'NarmerSortieArchonMission\.lua: Teleporting all players to a point near Vector\((?<p>[^)]*)\)'; name = 'thingAt'; what = 'arena' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Twins/DTwinsMedusaLocksCleared'; name = 'mapVoice'; say = 'All locks are cleared' }
+    @{ key = 'NecramechControl.lua: Successfully spawned mech from spawner'; rx = 'NpcSpawnPoint\d+ \(Vector\((?<p>[^)]*)\)\)'; name = 'thingAt'; what = 'mech' }
+    @{ key = 'Gruzling Spawned at Vector('; rx = 'Gruzling Spawned at Vector\((?<p>[^)]*)\)'; name = 'thingAt'; what = 'gruzzling' }
+    @{ key = '1999Defense.lua: Moving defense avatar from start pos'; rx = 'Moving defense avatar from start pos = Vector\([^)]*\) to \S+ @ Vector\((?<p>[^)]*)\)'; name = 'guarded' }
     # (2026-12-25) Where a Defense's target stands ("LoopDefend.lua: Defense avatar was spawned at position (187.75, ...)").
     @{ key = 'Defense avatar was spawned at position ('; rx = 'Defense avatar was spawned at position \((?<p>[^)]*)\)'; name = 'guarded' }
     # (2026-12-25) Whose a companion is: written as its body is made, at every load and after every respawn, each time with
@@ -1924,8 +2369,10 @@ $script:LiveRules = @(
     @{ key = 'move to next finished'; rx = 'LoopDefend\.lua: move to next finished'; name = 'mode'; what = 'mdMoved' }
     @{ key = 'Waiting for stalkers'; rx = 'LoopDefend\.lua: Mission continue\. Waiting for stalkers'; name = 'mode'; what = 'mdRewards' }
     @{ key = 'SetupDefenseTargetsInformation - Done, there are '; rx = 'LoopDefend\.lua: SetupDefenseTargetsInformation - Done, there are (?<n>\d+) targets'; name = 'mode'; what = 'mdTargets' }
-    # Interception
-    @{ key = 'is now under Enemy control'; rx = 'TerritoryMission\.lua: (?<p>\w+) has is now under Enemy control'; name = 'mode'; what = 'icLost' }
+    # Interception. The log names the sides the other way round (2026-12-27, an Archon Hunt's Interception: Lotus says that a tower is
+    # captured at each "Enemy control", that all are at the fourth, and that one is lost at "Tenno control"; both rounds were won so).
+    @{ key = 'is now under Enemy control'; rx = 'TerritoryMission\.lua: (?<p>\w+)(?: has)? is now under Enemy control'; name = 'mode'; what = 'icTaken' }
+    @{ key = 'is now under Tenno control'; rx = 'TerritoryMission\.lua: (?<p>\w+)(?: has)? is now under Tenno control'; name = 'mode'; what = 'icLost' }
     @{ key = 'Players won - rewarding'; rx = 'TerritoryMission\.lua: Players won - rewarding items'; name = 'mode'; what = 'icRound' }
     # Alchemy (ModeState 3 collecting, 4 mixing; MeltdownMode is the pressure while it mixes, 9 when done)
     @{ key = 'Host signalling reward'; rx = 'EntratiLabAlchemy\.lua: Alchemy: Host signalling reward (?<n>\d+)'; name = 'mode'; what = 'alCrucible' }
@@ -1962,6 +2409,7 @@ $script:LiveRules = @(
     # (building, buying, selling, refining relics, ranking up mods) each write 'Created /Lotus/Interface/<file>.swf', read
     # by the 'screen' rule above (one rule per key: the first rule whose key a line has is the only one tried).
     @{ key = 'CmdShowPauseMenu'; rx = 'Commands/CmdShowPauseMenu'; name = 'escMenu' }
+    @{ key = 'HudRedux.lua: DBG: HudVis 0'; name = 'hudBack' }
     @{ key = 'ActivateActionSet: '; rx = 'ActivateActionSet: (?<set>\w+)'; name = 'inputSet' }
 )
 
@@ -2054,9 +2502,13 @@ namespace Pantheon {
     $script:LiveKeyFinder = [Pantheon.LiveKeys]
 } catch { $script:LiveKeyFinder = $null }
 # What takes a line beside the rules (Get-PantheonLiveLineRule): the words looked for, in order, and the name of what takes it.
-$script:LiveLineOther = [string[]]@(' trade', 'Purchase', 'Conversation option', 'Vendor.swf', 'GenericVendor.lua: DBG', 'ItemBrowsing.lua: DBG', 'DialogWithCards', 'TreasureBoxReveal', 'Manifest) starting', 'OnAgentCreated /Npc/',
-    'Queueing enemy resource load for: /Lotus/Types/Enemies/', ' has new player: ', ' - changing anim controller to ', ' from a level ', 'WaveDefend.lua: Next spawn')
-$script:LiveLineOtherIs = [string[]]@('trade', 'trade', 'trade', 'trade', 'trade', 'trade', 'trade', 'trade', 'trade', 'agent', 'simEnemy', 'newPlayer', 'frameKind', 'acolyteLevel', 'nextSpawn')
+# (2026-12-27: each word stands with its name; as two lists, words added to one alone gave every later line a wrong name.)
+$script:LiveLineOtherRows = @(@(' trade', 'trade'), @('Purchase', 'trade'), @('want to give', 'trade'), @('GiftSuccess', 'trade'), @('Conversation option', 'trade'), @('Vendor.swf', 'trade'),
+    @('GenericVendor.lua: DBG', 'trade'), @('ItemBrowsing.lua: DBG', 'trade'), @('DialogWithCards', 'trade'), @('TreasureBoxReveal', 'trade'), @('Manifest) starting', 'trade'),
+    @('OnAgentCreated /Npc/', 'agent'), @('Queueing enemy resource load for: /Lotus/Types/Enemies/', 'simEnemy'), @(' has new player: ', 'newPlayer'),
+    @(' - changing anim controller to ', 'frameKind'), @(' from a level ', 'acolyteLevel'), @('WaveDefend.lua: Next spawn', 'nextSpawn'))
+$script:LiveLineOther = [string[]]@(foreach ($r in $script:LiveLineOtherRows) { $r[0] })
+$script:LiveLineOtherIs = [string[]]@(foreach ($r in $script:LiveLineOtherRows) { $r[1] })
 # (2026-12-13) Each Acolyte by its body's type.
 # (2026-12-13, the owner's ask: "each acolyte/hokra should have a warning") What to watch for, told when one spawns and
 # shown on the ring while it is up. The Acolytes from the wiki's pages (2026-12-13); the Hokra brothers have no wiki page
@@ -2317,6 +2769,78 @@ $script:LiveRailCalls = @{
 }
 $script:LiveRailSteps = @{ 'JS2MGarudaShip 1' = 'Find Garuda'; 'JS2MGarudaShip 5' = '!Kill the mini-boss'; 'JS2MGarudaShip 7' = '!Fight Garuda'; 'JS2MGarudaShip 8' = '!Garuda is beaten'; 'JS2MAshShip 4' = 'Fight your way to Ash'; 'JS2MAshShip 6' = '!Fight Ash'; 'JS2MAshShip 11' = '!The last of Ash'; 'JS2MAshShip 15' = '!Ash is beaten' }
 
+# The kinds of a bounty's stage in the open worlds, by the name of its encounter; another kind is its code in words.
+$script:LiveOpenStageNames = @{
+    Exterminate = 'kill the enemies'; Assassinate = 'kill the target'; Hijack = 'hijack a drone'; DroneDefense = 'defend the drone'; ResourceTheft = 'steal the data'; Defend = 'free the camp'
+    Capture = 'capture the target'; Rescue = 'rescue the hostage'; Sabotage = 'sabotage'; HiddenResourceCaches = 'find the hidden caches'; HiddenResourceCachesCave = 'find the hidden caches in a cave'
+}
+function Get-PantheonLiveOpenStageName {
+    param([string]$Leaf)
+    $k = $Leaf -creplace '^(?:Narmer)?Dynamic', ''
+    if ($script:LiveOpenStageNames.ContainsKey($k)) { return $script:LiveOpenStageNames[$k] }
+    return (ConvertTo-PantheonLiveWords -Code $k).ToLowerInvariant()
+}
+function Add-PantheonLiveOpenJobPlan {
+    # A bounty's stages in order, for the line that starts it. Not one of the rules: a line has one rule, and "Client loaded {...}", which
+    # carries the stages too, gives a client the bounty's enemy levels and the Profit-Taker ('clientJob').
+    param($Live, [string]$Line)
+    # (Written again during a stay, it still holds the first bounty's stages, not those of one taken since.)
+    if ($Live.activity -and $Live.activity.Contains('openJob')) { return }
+    $m = [regex]::Match($Line, '^[^\d\s]{0,3}\s*(?<t>\d+\.\d+)\s.*"jobStages":\[(?<j>[^\]]*)\]'); if (-not $m.Success) { return }
+    $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($m.Groups['t'].Value, [Globalization.CultureInfo]::InvariantCulture))
+    $Live['openJobPlan'] = @{ at = $at; kinds = @([regex]::Matches($m.Groups['j'].Value, '(?<w>\w+)"') | ForEach-Object { $_.Groups['w'].Value }) }
+}
+function Add-PantheonLiveOpenJobLine {
+    # (2026-12-28) One line of a bounty in the open worlds: activity.openJob = @{ name; at; doneAt; planned (kinds, in order, when
+    # the log gave them); stages = @{ kind; name; at; beganAt; doneAt; failed; bonus; pos } }. The Profit-Taker's heists
+    # have events of their own: their stages are left alone. No number of stages is told where the log gave none.
+    param($Live, $Rule, $M, [long]$At)
+    $w = $M.Groups['w'].Value
+    $a = $Live.activity
+    if (-not $a -or $a.kind -ne 'mission') { return }
+    if ($Rule.what -eq 'start') {
+        $name = (Format-PantheonLiveTitle -Text "Bounty started: $w") -replace '^Bounty started: ', ''
+        $name = [regex]::Replace($name, '(?<= )(?:The|Of|And|In|On|For|To|From|A)(?= )', { param($x) $x.Value.ToLowerInvariant() })
+        $plan = $Live['openJobPlan']; $Live['openJobPlan'] = $null
+        $a['openJob'] = @{ name = $name; at = $At; doneAt = [long]0; planned = @(if ($plan -and $At - [long]$plan.at -le 300000) { $plan.kinds }); stages = (New-Object System.Collections.ArrayList) }
+        Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text "Bounty started: $name"
+        return
+    }
+    $job = $a['openJob']
+    if (-not $job -or $job.doneAt) { return }
+    $n = $job.stages.Count; $st = $(if ($n) { $job.stages[$n - 1] } else { $null }); $open = $st -and -not $st.doneAt
+    switch ($Rule.what) {
+        'done' { $job.doneAt = $At; Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text "Bounty complete: $($job.name)" -Notify }
+        'stage' {
+            if ($M.Value -match '/Heists/') { return }
+            $of = $(if ($job.planned.Count -gt $n) { " of $($job.planned.Count)" } else { '' })
+            $st = @{ kind = $w; name = (Get-PantheonLiveOpenStageName -Leaf $w); at = $At; beganAt = [long]0; doneAt = [long]0; failed = $false; bonus = $null; pos = $null }
+            [void]$job.stages.Add($st)
+            Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text "Stage $($n + 1)${of}: $($st.name)"
+        }
+        'begin' {
+            # Animals, reinforcements and the like begin at such places too: only the stage's own encounter counts.
+            if (-not $open -or $st.beganAt -or $st.kind -cne $w) { return }
+            $pos = @($M.Groups['p'].Value -split ',' | Select-Object -First 3 | ForEach-Object { [math]::Round([double]::Parse($_.Trim(), [Globalization.CultureInfo]::InvariantCulture), 2) })
+            $st.beganAt = $At; $st.pos = $pos
+            Add-PantheonLiveMapEvent -Live $Live -At $At -Kind 'wave' -Text "Stage $n begins: $($st.name)" -Pos $pos
+        }
+        'end' {
+            if (-not $open) { return }
+            $st.doneAt = $At; $st.failed = $w -eq 'FAILED'
+            if ($st.failed) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text "Stage $n failed: $($st.name)" -Notify } else { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text "Stage $n done: $($st.name)" }
+            if ($st.pos) { Set-PantheonLiveMapField -Live $Live -At $At -Starts "Stage $n " -Fields @{ pos = $st.pos } }
+        }
+        'bonus' {
+            if (-not $st -or $open -or $null -ne $st.bonus) { return }
+            $st.bonus = $w -eq 'true'
+            if (-not $st.bonus -and -not $st.failed) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'challenge' -Text "No bonus for stage $n" }
+        }
+        'step' { if ($open) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text $Rule.say } }
+        'cache' { if ($open -and [int]$w -gt 0) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text "Hidden cache opened ($w)" } }
+    }
+}
+
 function Add-PantheonLiveModeLine {
     # (s59, plan 46 section 8) One line of a mode's progress: updates objective.detail (plain values) and the timeline.
     param($Live, $A, $M, [string]$What, [long]$At)
@@ -2324,6 +2848,8 @@ function Add-PantheonLiveModeLine {
     $ev = { param([string]$Kind, [string]$Text, [switch]$Notify) if ($Notify) { Add-PantheonLiveEvent -Live $Live -At $At -Kind $Kind -Text $Text -Notify } else { Add-PantheonLiveEvent -Live $Live -At $At -Kind $Kind -Text $Text } }
     $n = $(if ($M.Groups['n'].Success) { [int]$M.Groups['n'].Value } else { 0 })
     $set = { param([string]$Mode) $o.mode = $Mode }
+    # (the thing's own place, when its line came first)
+    $placed = { param([string]$Starts, [string]$Key) if ($A.Contains($Key) -and [math]::Abs($At - [long]$A[$Key].at) -le 5000) { Set-PantheonLiveMapField -Live $Live -At $At -Starts $Starts -Fields @{ pos = $A[$Key].pos } } }
     # A dig begun or paid out: the numbers read before it are the last excavator's. (The line comes late: newer ones stay.)
     $exClear = { if ($o.panel) { foreach ($k in @($o.panel.Keys)) { if ($k -like 'excavator*' -and [long]$o.panel[$k].at -le $At) { foreach ($h in 'panel', 'panelSeen', 'panelAlerted') { $o[$h].Remove($k) } } } } }
     switch ($What) {
@@ -2501,14 +3027,25 @@ function Add-PantheonLiveModeLine {
         'exDeployed' {
             & $set 'excavation'
             if (-not $d.excavators) { $d.excavators = @{} }
-            if (-not $d.excavators[[string]$n]) { $d.excavators[[string]$n] = $true; & $exClear; $d.digAt = $At; $d.exPower = $null; $d.exOut = $false; $d.deployed = [int]$d.deployed + 1; & $ev 'objective' ("Excavator $($d.deployed) set down") }
+            if (-not $d.excavators[[string]$n]) { $d.excavators[[string]$n] = $true; & $exClear; $d.digAt = $At; $d.exPower = $null; $d.exOut = $false; $d.exRunning = @(@($d.exRunning | Where-Object { $_ }) + $At); $d.deployed = [int]$d.deployed + 1; & $ev 'objective' ("Excavator $($d.deployed) set down") }
         }
         'exUnpowered' {
             & $set 'excavation'
             if ($d.exPower -ne 'out' -or $At - [long]$d.exPowerAt -gt 5000) { $d.exPower = 'out'; $d.exPowerAt = $At; $d.exOut = $true; & $ev 'objective' 'Excavator out of power: bring a power cell' -Notify }
         }
         'exFull' { & $set 'excavation'; $d.exPower = 'full'; $d.exPowerAt = $At }
-        'exReward' { & $set 'excavation'; if ($n -gt [int]$d.digs) { $d.digs = $n; & $exClear; $d.digAt = $null; $d.exPower = $null; & $ev 'objective' ("Dig done ($n so far)") } }
+        'exReward' { & $set 'excavation'; $d.exTier = $true; if ($n -gt [int]$d.digs) { $d.digs = $n; $d.exRunning = @($d.exRunning | Where-Object { $_ } | Select-Object -Skip 1); $d.digDoneAt = $At; & $exClear; $d.digAt = $null; $d.exPower = $null; & $ev 'objective' ("Dig done ($n so far)") } }
+        'exEnded' {
+            if ([string]$o.mode -ne 'excavation') { return }
+            $sitePath = $(if ($M.Groups['src'].Value -match '(?<p>/Layer[\w/]+)/LotusExcavationState\d') { $Matches['p'] } else { '' })
+            if ($M.Groups['src'].Value -match 'LotusExcavationState') {
+                if ($d.digDoneAt -and $At - [long]$d.digDoneAt -le 3000) { Set-PantheonLiveMapField -Live $Live -At $At -Starts 'Dig done' -Fields @{ path = $sitePath }; return }   # (its reward line came first)
+                $d.digs = [int]$d.digs + 1; $d.digDoneAt = $At; $say = "Dig done ($($d.digs) so far)"
+            } else { $say = 'Excavator lost' }
+            $d.exRunning = @($d.exRunning | Where-Object { $_ } | Select-Object -Skip 1); & $exClear; $d.exPower = $null
+            if (-not $d.exRunning.Count) { $d.digAt = $null }
+            if ($say -eq 'Excavator lost') { & $ev 'objective' $say -Notify } else { & $ev 'objective' $say; Set-PantheonLiveMapField -Live $Live -At $At -Starts 'Dig done' -Fields @{ path = $sitePath } }
+        }
         'dsEffect' {
             & $set 'disruption'
             if ($M.Groups['w'].Value -eq 'buff') { $d.good = $n; $d.goodOpened = $false }
@@ -2521,14 +3058,14 @@ function Add-PantheonLiveModeLine {
         'dsDone' { & $set 'disruption'; $d.roundDone = [int]$d.roundDone + 1; $d.done = [int]$d.done + 1; $d.active = $null; & $ev 'objective' ("Conduit done ($($d.roundDone) this round)") }
         'dsLost' { & $set 'disruption'; $d.roundLost = [int]$d.roundLost + 1; $d.lost = [int]$d.lost + 1; $d.active = $null; & $ev 'objective' 'Conduit lost' -Notify }
         'dsReached' { & $set 'disruption'; & $ev 'objective' ("A Demolyst reached conduit $($M.Groups['c'].Value)") -Notify }
-        'dsDemolyst' { & $set 'disruption'; $d.demolysts = [int]$d.demolysts + 1 }
+        'dsDemolyst' { & $set 'disruption'; $d.demolysts = [int]$d.demolysts + 1; Add-PantheonLiveMapEvent -Live $Live -At $At -Kind 'boss' -Text 'Demolyst killed' }
         'dsScore' { & $set 'disruption'; $d.score = $n }
         'dsTotal' { & $set 'disruption'; $d.done = $n }
         # --- Void Flood: fractures closed, the corruption meter, the Thrax at a round's end, conditions
         'vfRound' { & $set 'voidflood'; $d.round = [int]$d.round + 1; if ($d.round -gt 1) { & $ev 'objective' ("Round $($d.round) started") } }
         'vfMeter' { & $set 'voidflood'; $d.meter = [double]::Parse($M.Groups['p'].Value, [Globalization.CultureInfo]::InvariantCulture); $d.meterMax = [double]::Parse($M.Groups['max'].Value, [Globalization.CultureInfo]::InvariantCulture); $d.meterAt = $At }
         'vfClosed' { & $set 'voidflood'; $d.closed = $n; $d.open = [math]::Max(0, [int]$d.open - 1); & $ev 'objective' ("Fracture closed ($n so far)") }
-        'vfOpened' { & $set 'voidflood'; $d.open = [int]$d.open + 1 }
+        'vfOpened' { & $set 'voidflood'; $d.open = [int]$d.open + 1; Add-PantheonLiveMapEvent -Live $Live -At $At -Kind 'objective' -Text 'A void fracture opened' }
         'vfRoundEnd' { & $set 'voidflood'; & $ev 'objective' 'Round over: the Thrax are coming' }
         'vfThrax' { & $set 'voidflood'; $d.thrax = [int]$d.thrax + 1; & $ev 'boss' 'Thrax spawned' -Notify }
         'vfCondition' {
@@ -2649,6 +3186,7 @@ function Add-PantheonLiveModeLine {
             if ($A.Contains('assassinBoss')) { $A['assassinBoss']['done'] = $true }
             foreach ($b in $A.bosses) { if (-not $b.killedAt -and $b.name -in $nm, 'The Archon') { $b.killedAt = $At } }
             & $ev 'boss' "$nm defeated" -Notify
+            Add-PantheonLiveMapEvent -Live $Live -At $At -Kind 'objective' -Text 'Extraction is open'
         }
         # --- (2026-12-15) The pollen Defense of Perita: deposits, rounds done, the count of waves
         'floraDeposit' { & $set 'defense'; $d.pollen = $n; $d.pollenOf = [int]$M.Groups['of'].Value; & $ev 'objective' ("Pollen deposited: $n of $($d.pollenOf)") }
@@ -2659,16 +3197,21 @@ function Add-PantheonLiveModeLine {
         'mdWave' { & $set 'mirrordefense'; if ([int]$d.wave -ne $n) { $d.wave = $n; $d.waveAt = $At; & $ev 'objective' ("Wave $n") } }
         'mdMoved' { & $set 'mirrordefense'; $d.moves = [int]$d.moves + 1; & $ev 'objective' 'The defense targets moved' }
         'mdRewards' { & $set 'mirrordefense'; $d.rewards = [int]$d.rewards + 1; & $ev 'objective' ("Rewards after wave $($d.wave)") }
-        # --- Interception: points the enemy took (the players' captures are not logged), rounds won
+        # --- Interception: the towers the squad holds, how often one was lost, rounds won (the towers start anew then)
+        'icTaken' {
+            & $set 'interception'; $p = $M.Groups['p'].Value
+            if (-not $d.points -or $d.pointsOver) { $d.points = New-Object System.Collections.ArrayList; $d.pointsOver = $false }
+            if (-not ($d.points -contains $p)) { [void]$d.points.Add($p); & $ev 'objective' ("The squad took $p") }
+        }
         'icLost' {
             & $set 'interception'; $p = $M.Groups['p'].Value
-            if (-not $d.points) { $d.points = New-Object System.Collections.ArrayList }
-            if (-not ($d.points -contains $p)) { [void]$d.points.Add($p) }
-            $d.enemyTook = [int]$d.enemyTook + 1; & $ev 'objective' ("The enemy took $p")
+            if ($d.points) { $d.points.Remove($p) }
+            $d.enemyTook = [int]$d.enemyTook + 1; & $ev 'objective' ("The enemy took $p") -Notify
         }
-        'icRound' { & $set 'interception'; $d.rounds = [int]$d.rounds + 1; & $ev 'objective' ("Round $($d.rounds) won") }
+        'icRound' { & $set 'interception'; $d.rounds = [int]$d.rounds + 1; $d.pointsOver = $true; & $ev 'objective' ("Round $($d.rounds) won") }
         # --- Alchemy: collecting, mixing, the pressure, the element wanted, crucibles done (at the reward)
-        'alCrucible' { & $set 'alchemy'; $d.crucibles = $n; $d.phase = 'collect'; & $ev 'objective' ("Crucible $n completed") }
+        # (2026-12-27) A crucible is done at MeltdownMode's 9 ('state'); its reward's line can come only at the mission's end.
+        'alCrucible' { & $set 'alchemy'; if ([int]$d.crucibles -lt $n) { $d.crucibles = $n; $d.phase = 'collect'; & $ev 'objective' ("Crucible $n completed") } }
         'alVoice' {
             & $set 'alchemy'; $v = $M.Groups['v'].Value
             if ($script:LiveElements -contains $v) { $d.element = $v; & $ev 'objective' ("Element wanted: $v") }
@@ -2683,13 +3226,13 @@ function Add-PantheonLiveModeLine {
                 & $set 'alchemy'
                 if ($n -eq 3) { $d.phase = 'collect' } elseif ($n -eq 4) { $d.phase = 'mix'; $d.mixAt = $At; & $ev 'objective' 'Mixing: keep the pressure right' }
             } elseif ($f -eq 'MeltdownMode') {
-                if ($o.mode -eq 'alchemy' -and $n -eq 9) { $d.pressure = $null }
+                if ($o.mode -eq 'alchemy' -and $n -eq 9) { $d.pressure = $null; if ($d.phase -eq 'mix') { $d.crucibles = [int]$d.crucibles + 1; $d.phase = 'collect'; & $ev 'objective' ("Crucible $($d.crucibles) completed") } }
             } else {
                 & $set 'netracell'; $prev = [int]$d.state; $d.state = $n; $d.stateAt = $At
                 switch ($n) {
                     2 { if ($prev -lt 2) { $d.entranceAt = $At; & $ev 'objective' 'Entrance open: find the Netracell' } }
-                    3 { if ($prev -lt 3) { & $ev 'objective' 'Netracell started: eliminations charge the door' } elseif ($prev -eq 4) { & $ev 'objective' 'Drones done: back to eliminations' } }
-                    4 { $d.dronePhases = [int]$d.dronePhases + 1; & $ev 'objective' 'Drone phase: destroy the drones' -Notify }
+                    3 { if ($prev -lt 3) { & $ev 'objective' 'Netracell started: eliminations charge the door' } elseif ($prev -eq 4) { & $ev 'objective' 'Drones done: back to eliminations'; if ($Live.activity['dronesAt']) { Set-PantheonLiveMapField -Live $Live -At $At -Starts 'Drones done' -Fields @{ pos = $Live.activity['dronesAt'].pos }; $Live.activity['dronesAt'] = $null } } }
+                    4 { $d.dronePhases = [int]$d.dronePhases + 1; & $ev 'objective' 'Drone phase: destroy the drones' -Notify; $da = $Live.activity['dronesAt']; if ($da -and [math]::Abs($At - $da.at) -le 2000) { Set-PantheonLiveMapField -Live $Live -At $At -Starts 'Drone phase' -Fields @{ pos = $da.pos } } }
                     5 { & $ev 'objective' 'Vault open: search the Netracell' }
                     6 { & $ev 'objective' 'Netracell looted' }
                 }
@@ -2753,7 +3296,7 @@ function Add-PantheonLiveModeLine {
             $k = $M.Groups['k'].Value
             if ($k -like 'Attaching*') { & $ev 'objective' 'A Lancer is calling paratroopers at a console: stop him' -Notify }
             elseif ($k -like 'Console interact failed*') { & $ev 'objective' 'Paratrooper call stopped' }
-            elseif ($k -like 'Completed*') { $d.paraCalls = [int]$d.paraCalls + 1; & $ev 'objective' "Paratroopers called in ($($d.paraCalls) this mission)" -Notify }
+            elseif ($k -like 'Completed*' -and -not $Live.activity.endedAt) { $d.paraCalls = [int]$d.paraCalls + 1; & $ev 'objective' "Paratroopers called in ($($d.paraCalls) this mission)" -Notify }
         }
         # --- (2026-12-13, the owner's Assassinate: H-09 Tank on Hollvania) The tank hunt: the objective the game shows
         # (find the tank, break the barricades with a rocket launcher, one taken from a paratrooper), each barricade's
@@ -2866,16 +3409,60 @@ function Add-PantheonLiveModeLine {
         }
         'ssCommander' { & $set 'survival'; $d.commanders = [int]$d.commanders + 1; & $ev 'objective' 'Squad commander killed' }
         'ssMedallion' { & $set 'survival'; $d.medallions = [int]$d.medallions + 1; & $ev 'objective' ("Syndicate medallion dropped ($($d.medallions) so far): pick it up") -Notify }
-        'ssCapsule' { & $set 'survival'; $d.capsulesIncoming = [int]$d.capsulesIncoming + 1; $d.capsuleIncomingAt = $At }
+        'ssCapsuleReady' { $d['capsuleLineAt'] = $At; if ($d['capsuleIncomingAt']) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text 'A life support capsule has landed' -Fold 'A life support capsule has landed'; & $placed 'A life support capsule has landed' 'capsuleKeyAt' } }
+        'mayLeave' {
+            # The last dig of an Excavation with an end: the only sign that it is done.
+            $last = @($d['exRunning'] | Where-Object { $_ })
+            if ([string]$o.mode -eq 'excavation' -and -not $d['mayLeaveAt'] -and -not $d['exTier'] -and $last.Count -eq 1 -and $At - [long]$last[0] -ge 95000) {
+                $d.digs = [int]$d.digs + 1; $d.digDoneAt = $At; $d.exRunning = @(); $d.digAt = $null; $d.exPower = $null; & $exClear; & $ev 'objective' "Dig done ($($d.digs) so far)"
+            }
+            if (-not $d['mayLeaveAt'] -and [string]$o.mode -in 'survival', 'voidcascade', 'excavation', 'defense') { $d['mayLeaveAt'] = $At; & $ev 'objective' 'Extraction is open: leave when you like' -Notify }
+        }
+        'capTarget' {
+            if ($M.Groups['k'].Value -eq 'fleeing') { if (-not $d['capFled']) { $d['capFled'] = $At; & $ev 'objective' 'The target is running: catch it' } }
+            else {
+                $left = $(if ($M.Groups['t'].Success) { [int]$M.Groups['t'].Value - $n - [int]$M.Groups['x'].Value } else { 0 })
+                & $ev 'objective' $(if ($left -gt 0) { "Target captured: $left more to catch" } else { 'Target captured: go to extraction' }) -Notify
+            }
+        }
+        'sentientsComing' { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text 'Sentients are on their way' -Fold 'Sentients are on their way' }
+        'caches' { if ($n -gt 0 -and -not $d['caches']) { $d['caches'] = $n; & $ev 'objective' $(if ($n -eq 1) { 'There is a hidden cache here' } else { "There are $n hidden caches here" }) } }
+        'digSites' { if ($n -gt 0 -and -not $d['digSites']) { $d['digSites'] = $n; & $ev 'objective' "This level has $n dig site$(if ($n -ne 1) { 's' })" } }
+        'icebindNext' {
+            $next = $M.Groups['k'].Value
+            if ([string]$d['icebindNext'] -ne $next) { $d['icebindNext'] = $next; & $ev 'objective' ('Icebind, coming next: ' + (ConvertTo-PantheonLiveWords -Code $next)) }
+        }
+        'focusKill' {
+            # Alone only: whose it is in a squad is not known.
+            if ([int]$A.squad -le 1) { $d['focusKills'] = $n + [int]$d['focusKills']; Add-PantheonLiveEvent -Live $Live -At $At -Kind 'gear' -Text ('Focus from kills: ' + ([int]$d['focusKills']).ToString('N0', [Globalization.CultureInfo]::InvariantCulture) + ' so far') -Fold 'Focus from kills' }
+        }
+        # The voice counts only where the capsules' own lines are missing: they come every 93 s, so none for 2 minutes.
+        { $_ -in 'ssVoiceIncoming', 'ssVoiceReady' } {
+            if (-not $d['capsuleLineAt'] -or $At - [long]$d['capsuleLineAt'] -gt 120000) {
+                if ($What -eq 'ssVoiceIncoming') { $d['capsulesIncoming'] = [int]$d['capsulesIncoming'] + 1; $d['capsuleIncomingAt'] = $At; $say = 'A life support capsule is on its way: about 30 s' }
+                else { $say = 'A life support capsule has landed' }
+                Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text $say -Fold $say
+            }
+        }
+        'ssFirstReward' { & $set 'survival'; $d['firstReward'] = $true }
+        'ssRanOut' { & $set 'survival'; if (-not $d['ranOutAt'] -or $At - [long]$d['ranOutAt'] -gt 60000) {
+                # After the first reward the game leaves 5 minutes to extract; before it the mission is lost at once.
+                & $ev 'objective' $(if ($d['firstReward']) { 'Life support ran out: extract within 5 minutes' } else { 'Life support ran out before the first reward' }) -Notify
+            }
+            $d['ranOutAt'] = $At
+        }
+        'ncDrones' { & $set 'netracell'; $d['dronesAtPower'] = @($n, [int]$M.Groups['b'].Value) }
+        'swarmArea' { & $ev 'objective' "Scan area $n cleared" }
+        'ssCapsule' { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text 'A life support capsule is on its way: about 30 s' -Fold 'A life support capsule is on its way: about 30 s'; & $set 'survival'; $d['capsuleLineAt'] = $At; $d.capsulesIncoming = [int]$d.capsulesIncoming + 1; $d.capsuleIncomingAt = $At }
         # --- Void Cascade: exolizers come in (one every 30 s, each held by the Thrax until cleansed); the retired ones are
         # counted by the 'pillars' rule
         'vcCorrupted' { & $set 'voidcascade'; $d.corrupted = $n }
         # --- Extras
         'dpSpawned' { [void]$A.bosses.Add(@{ name = 'Doppelganger'; level = $null; spawnedAt = $At; killedAt = [long]0 }); & $ev 'boss' 'Doppelganger spawned' -Notify }
         'dpKilled' { foreach ($b in $A.bosses) { if ($b.name -eq 'Doppelganger' -and -not $b.killedAt) { $b.killedAt = $At; & $ev 'boss' 'Doppelganger killed: its Grimoire is destroyed' } } }
-        'gruzzling' { $A.gruzzlings = [int]$A.gruzzlings + 1; & $ev 'extra' 'A Gruzzling is here: catch it before it runs' -Notify }
+        'gruzzling' { $A.gruzzlings = [int]$A.gruzzlings + 1; & $ev 'extra' 'A Gruzzling is here: catch it before it runs' -Notify; & $placed 'A Gruzzling is here' 'gruzzlingAt' }
         'gruzzlingKilled' { & $ev 'extra' 'Gruzzling killed: its drop is on the ground' }
-        'necramech' { $k = $(if ($M.Groups['k'].Value -match 'Bone') { 'Bonewidow' } else { 'Voidrig' }); & $ev 'extra' ("Enemy Necramech: $k") -Notify }
+        'necramech' { $k = $(if ($M.Groups['k'].Value -match 'Bone') { 'Bonewidow' } else { 'Voidrig' }); & $ev 'extra' ("Enemy Necramech: $k") -Notify; & $placed 'Enemy Necramech' 'mechAt' }
         'ownMech' { $A.mechReadyAt = $At + [long]$M.Groups['s'].Value * 1000; & $ev 'extra' ('Your Necramech is coming; the console is ready again in ' + [math]::Round([int]$M.Groups['s'].Value / 60) + ' min') }
         'bossLeft' {
             # The Acolyte got away (it wins when it is not killed in time; owner's Alchemy, 2026-12-10).
@@ -2975,9 +3562,9 @@ function Get-PantheonLiveHubKey {
 function Get-PantheonLiveHubName {
     # -KnownOnly: $null for a hub the table does not name, so the caller can use the name the game's own line gave
     # ("Natahgasa (Fornax)", "Dojo") before falling back to the code's words.
-    # -Live: (2026-12-25) since the Tau war the Sanctum Anatomica writes the Necralisk's code: the level just loaded tells.
+    # -Live: (2026-12-25) since the Tau war the Sanctum Anatomica writes the Necralisk's code: the level last loaded tells.
     param([string]$Location, [switch]$KnownOnly, $Live = $null, [long]$At = 0)
-    if ($Location -eq 'DeimosHub' -and $Live -and $Live.Contains('level') -and $Live.level -and ($At - [long]$Live.level.at) -lt 60000 -and [string]$Live.level.path -match '/EntratiLabHub') { $Location = 'EntratiLabHub' }
+    if ($Location -eq 'DeimosHub' -and $Live -and $Live.Contains('level') -and $Live.level -and [string]$Live.level.path -match '/EntratiLabHub') { $Location = 'EntratiLabHub' }
     $base = $Location -replace '(?i)_HUB$', ''
     $labels = Get-PantheonLiveLabels
     foreach ($k in @($Location, $base)) { if ($k -and $labels.ContainsKey($k)) { return $labels[$k] } }
@@ -3209,6 +3796,61 @@ function Add-PantheonLiveFusionLine {
     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fusion' -Text ('Ranked up a mod: ' + (& $n0 $ask.endo) + ' Endo, ' + (& $n0 $ask.credits) + ' credits')
 }
 
+function Add-PantheonLiveVoiceLine {
+    # (2026-12-27) A dialogue line named by the log. Kept on the mission for its radio log (Add-PantheonLiveRadioLine), and, for the
+    # learning of dialogue lines, as { id; at; toldAt; started } in $Live['voiceLines'], a list that only a build which learns the lines makes. "Received Transmission: <path>/<code>" comes in missions, once for each
+    # line, up to 10 s late or with no voice at all; "Updated pulled nextQueued" comes as the line begins (started).
+    param($Live, [string]$Line)
+    $started = $Line.Contains('Updated pulled nextQueued')
+    if (-not $started -and -not $Line.Contains('Received Transmission: ')) { return }
+    $m = $(if ($started) { [regex]::Match($Line, 'nextQueued: /Lotus/(?:\S*/)?(?<id>[A-Za-z][A-Za-z0-9_]{2,90})\s*$') } else { [regex]::Match($Line, 'Received Transmission: (?:\S*/)?(?<id>[A-Za-z][A-Za-z0-9_]{2,90})\s*$') })
+    $s = [regex]::Match($Line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s')
+    if (-not $m.Success -or -not $s.Success) { return }
+    $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($s.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture))
+    if (-not $at) { return }
+    Add-PantheonLiveRadioLine -Live $Live -Id $m.Groups['id'].Value -At ([long]$at) -Started $started
+    if ($null -eq $Live['voiceLines']) { return }
+    [void]$Live['voiceLines'].Add(@{ id = $m.Groups['id'].Value; at = [long]$at; toldAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); started = $started })
+    while ($Live['voiceLines'].Count -gt 60) { $Live['voiceLines'].RemoveAt(0) }
+}
+
+$script:LiveRadioMax = 400       # the lines kept of one mission
+$script:LiveRadioJoinMs = 12000   # "Received" and "nextQueued" of one line are at most some 10 s apart
+function Add-PantheonLiveRadioLine {
+    # (2026-12-28, the owner: a dialogue log for each mission) One radio line of the mission being played, into its 'radio' list:
+    # { id; at; heard }. The log names most lines twice, once as received and once as the voice begins: that is one line,
+    # at the time its voice began (heard). The same line several times within 3 s ("a heavy enemy is near") is one too. Pantheon.Radio.psm1 gives them words. Hubs and the ship are left out.
+    param($Live, [string]$Id, [long]$At, [bool]$Started)
+    $a = $Live.activity
+    # (the last word often comes a moment after the end)
+    if (-not $a -or $a.kind -ne 'mission' -or ($a.state -eq 'ended' -and -not ($a.endedAt -and $At -ge [long]$a.endedAt -and $At - [long]$a.endedAt -le 8000))) { return }
+    if (-not $a.Contains('radio')) { $a['radio'] = New-Object System.Collections.ArrayList }
+    $list = $a['radio']
+    for ($i = $list.Count - 1; $i -ge 0 -and $i -ge $list.Count - 12; $i--) {
+        $l = $list[$i]
+        if ($l.id -ceq $Id -and [math]::Abs($At - [long]$l.at) -le $(if ($l.heard -ne $Started) { $script:LiveRadioJoinMs } else { 3000 })) {
+            if ($Started) { $l.at = $At; $l.heard = $true; while ($i + 1 -lt $list.Count -and [long]$list[$i + 1].at -le $At) { $list[$i] = $list[$i + 1]; $i++; $list[$i] = $l } }   # (kept in the order they were said)
+            return
+        }
+    }
+    if ($list.Count -ge $script:LiveRadioMax) { return }
+    [void]$list.Add(@{ id = $Id; at = $At; heard = $Started })
+}
+
+function Add-PantheonLivePressLine {
+    # (2026-12-27) A console pressed in a Fornax Spy vault, for the learning of its sound: { at; what } into $Live['pressLines'], a list
+    # that only a build which learns it makes. "CipherAction::DoPostAction for <console>": exact in time, but written up to many
+    # seconds late. What: the last part of a path of the game's own; anything else could be a player's name and is left out.
+    param($Live, [string]$Line)
+    $m = [regex]::Match($Line, '^[^\d\s]{0,3}\s*(?<t>\d+\.\d+)\s.*CipherAction::DoPostAction for\s*(?<w>/Lotus/\S+)?')
+    if (-not $m.Success) { return }
+    $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($m.Groups['t'].Value, [Globalization.CultureInfo]::InvariantCulture))
+    if (-not $at) { return }
+    $what = [regex]::Match($m.Groups['w'].Value, '[A-Za-z0-9_]{1,60}$').Value
+    [void]$Live['pressLines'].Add(@{ at = [long]$at; what = $what })
+    while ($Live['pressLines'].Count -gt 40) { $Live['pressLines'].RemoveAt(0) }
+}
+
 function Add-PantheonLiveLines {
     # Feeds whole lines to the live state. Lines are "<seconds> <Category> [<Level>]: <text>".
     # (2026-12-19, the look waits) -NoTrades: the trades are made after the last slice (Update-PantheonLiveFile).
@@ -3219,13 +3861,18 @@ function Add-PantheonLiveLines {
     trap { $Live['badLine'] = $line; break }
     $line = $null
     $keyFinder = $(if ($script:LiveKeysInPs) { $null } else { $script:LiveKeyFinder })
+    $press = $null -ne $Live['pressLines']
     foreach ($line in $Lines) {
         if (-not $line) { continue }
+        if ($line.Contains('ransmission')) { Add-PantheonLiveVoiceLine -Live $Live -Line $line }
+        if ($press -and $line.Contains('CipherAction::DoPostAction')) { Add-PantheonLivePressLine -Live $Live -Line $line }
+        if ($line.Contains('/DynamicRandomEncounterHint')) { Add-PantheonLiveWokeLine -Live $Live -Line $line }
+        if ($line.Contains('"jobStages":[')) { Add-PantheonLiveOpenJobPlan -Live $Live -Line $line }
         if ($line.Contains('Cave selection') -or $line.Contains('Duviri Seed: ') -or $line.Contains('RollDuviriOffers - ')) { Add-PantheonLiveCaveLine -Live $Live -Line $line }
         if ($line.Contains('Applying this fusion') -or ($Live['fusionAsk'] -and ($Live['fusionAsk'].open -or $line.Contains('Dialog::')))) { Add-PantheonLiveFusionLine -Live $Live -Line $line }
         # (s59) Trade and shop lines are kept for Update-PantheonLiveTrades. A trade's question runs over several
         # lines (what is given, then what is got) up to "leftItem=" (", title= leftItem=" on the owner's log, 2026-12-12).
-        if ($Live.tradeOpen -or $line.Contains(' trade') -or $line.Contains('Purchase') -or $line.Contains('Conversation option') -or $line.Contains('Vendor.swf') -or $line.Contains('GenericVendor.lua: DBG') -or $line.Contains('ItemBrowsing.lua: DBG') -or $line.Contains('EventVendor.lua: Queuing') -or $line.Contains('VoidTrader.lua: Queuing') -or $line.Contains('DialogWithCards') -or $line.Contains('TreasureBoxReveal') -or $line.Contains('Manifest) starting') -or ($line.Contains('Starting dialogue ') -and $line.Contains('Vendor'))) {   # (2026-12-23) a vendor named only by its dialogue ("Starting dialogue HelamekVendor")
+        if ($Live.tradeOpen -or $line.Contains(' trade') -or $line.Contains('Purchase') -or $line.Contains('want to give') -or $line.Contains('GiftSuccess') -or $line.Contains('Conversation option') -or $line.Contains('Vendor.swf') -or $line.Contains('GenericVendor.lua: DBG') -or $line.Contains('ItemBrowsing.lua: DBG') -or $line.Contains('EventVendor.lua: Queuing') -or $line.Contains('VoidTrader.lua: Queuing') -or $line.Contains('DialogWithCards') -or $line.Contains('TreasureBoxReveal') -or $line.Contains('Manifest) starting') -or ($line.Contains('Starting dialogue ') -and $line.Contains('Vendor'))) {   # (2026-12-23) a vendor named only by its dialogue ("Starting dialogue HelamekVendor")
             [void]$Live.tradeText.AppendLine($line); $Live.tradeDirty = $true
             if ($line.Contains('accept this trade')) { $Live.tradeOpen = -not $line.Contains('leftItem=') }
             elseif ($Live.tradeOpen -and $line.Contains('leftItem=')) { $Live.tradeOpen = $false }
@@ -3239,10 +3886,15 @@ function Add-PantheonLiveLines {
                     $kk = $am.Groups['k'].Value + $am.Groups['v'].Value; $ag.enemies[$kk] = [int]$ag.enemies[$kk] + 1; $ag.lastKind = $kk
                     $popM = [regex]::Match($line, ' Live (?<l>\d+) Spawned (?<s>\d+) .*?AllyLive (?<al>\d+)')
                     $popTm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(?<t>\d+\.\d+)\s')
+                    # (2026-12-27) A Demolyst has Disruption in its kind (so has an enemy of 1999's Defense: only in a Disruption).
+                    if ([string]$ag.missionType -eq 'MT_ARTIFACT' -and $kk.Contains('Disruption') -and $popTm.Success -and $Live.logStartMs) { Add-PantheonLiveMapEvent -Live $Live -At ([long]($Live.logStartMs + [math]::Round([double]$popTm.Groups['t'].Value * 1000))) -Kind 'boss' -Text 'A Demolyst is out' }
                     if ($popM.Success -and $ag.Contains('pop')) { Add-PantheonLiveKillMade -Activity $ag -Type $kk -Ignored ($line.Contains(' Ignored Ticking ')) }
                     if ($popM.Success -and $popTm.Success -and $ag.Contains('pop')) {
                         # (the time worked out here, not by ConvertTo-PantheonLiveMs: a call for every enemy made)
                         $popAt = $(if ($Live.logStartMs) { [long]($Live.logStartMs + [math]::Round([double]$popTm.Groups['t'].Value * 1000)) } else { [long]0 })
+                        if ($popAt -and $ag.Contains('pausedAt') -and $ag['pausedAt'] -and $popAt - [long]$ag['pausedAt'] -gt $script:LivePauseSlackMs) {
+                            if ($ag['pauseLeftAt']) { Close-PantheonLivePause -Activity $ag -At ([long]$ag['pauseLeftAt']) } else { Close-PantheonLivePause -Activity $ag -Drop }
+                        }
                         Add-PantheonLivePopulation -Activity $ag -At $popAt -LiveCount ([int]$popM.Groups['l'].Value) -Spawned ([int]$popM.Groups['s'].Value) -Allies ([int]$popM.Groups['al'].Value)
                     }
                     if ($ag.nextSpawn) {
@@ -3276,7 +3928,7 @@ function Add-PantheonLiveLines {
             elseif ($line.Contains('Load complete for ')) { $Live['joinLoading'] = $null }
             elseif ($Live['joinLoading'] -and $line.Contains('Spot-loading /Lotus/Powersuits/')) {
                 $pm = [regex]::Match($line, 'Spot-loading /Lotus/Powersuits/(?<k>[A-Za-z]+)/\k<k>Passive\.lua')
-                $jw = ([string]$Live['joinLoading'] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                $jw = ([string]$Live['joinLoading'] -replace '[\uE000-\uF8FF]', '').Trim()
                 if ($pm.Success -and $jw -and -not $Live.activity.framesByPlayer.ContainsKey($jw)) { $Live.activity.framesByPlayer[$jw] = $pm.Groups['k'].Value }
             }
         }
@@ -3285,12 +3937,20 @@ function Add-PantheonLiveLines {
             if ($fm.Success -and $fm.Groups['k'].Value -ne 'Tenno' -and $Live.activity.Contains('frames')) { $Live.activity.frames[$fm.Groups['av'].Value] = $fm.Groups['k'].Value }
         }
         if ($line.Contains(' has new player: ')) {
+            # (2026-12-28) The body the player is in now, the Operator's too: a teleport can move the one left behind.
+            $bm = [regex]::Match($line, ' (?<av>\w+Avatar\d+) with ID \d+ \[[^\]]*\] has new player: (?<who>\S+)')
+            if ($bm.Success -and $Live.self -and ($bm.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim() -ceq ([string]$Live.self -replace '[\uE000-\uF8FF]', '').Trim()) { $Live['bodyNow'] = $bm.Groups['av'].Value }
             $am = [regex]::Match($line, '(?<av>TennoAvatar\d+) with ID \d+ \[[^\]]*\] has new player: (?<who>\S+)')
-            if ($am.Success) { if (-not $Live.Contains('bodies')) { $Live['bodies'] = @{} }; $Live['bodies'][$am.Groups['av'].Value] = ($am.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() }
+            if ($am.Success) { if (-not $Live.Contains('bodies')) { $Live['bodies'] = @{} }; $Live['bodies'][$am.Groups['av'].Value] = ($am.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim() }
             if ($am.Success -and $Live.activity -and $Live.activity.kind -eq 'mission') {
                 # (2026-12-25) A client's log has no revive penalty line: a player who was down and has a new Warframe is back.
+                # (2026-12-28) The same Warframe as before is only the way back from the Operator: "Revive completed" tells.
+                # A Warframe of two bodies (Sirius and Orion) changes its number at will: down, it is back only after a death.
                 $rw = $Live['bodies'][$am.Groups['av'].Value]; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s')
-                if ($sm.Success -and @($Live.activity.downs | Where-Object { $_.what -eq 'player' -and $_.who -eq $rw -and -not $_.revivedAt }).Count) {
+                $old = ([string]$Live.activity.avatars[$am.Groups['av'].Value] -replace '[\uE000-\uF8FF]', '').Trim()
+                $twoBodies = $Live.activity.Contains('frames') -and @($Live.activity.frames.Keys | Where-Object { $Live.activity.frames[$_] -match 'Orion' -and (Get-PantheonLiveBodyPlayer -Live $Live -Body $_) -ceq $rw }).Count
+                $dead = @($Live.activity.downs | Where-Object { $_.what -eq 'player' -and $_.who -eq $rw -and $_.how -eq 'killed' -and -not $_.revivedAt }).Count
+                if ($sm.Success -and $old -cne $rw -and (-not $twoBodies -or $dead) -and @($Live.activity.downs | Where-Object { $_.what -eq 'player' -and $_.who -eq $rw -and -not $_.revivedAt }).Count) {
                     Complete-PantheonLiveRespawn -Live $Live -A $Live.activity -Who $rw -At (ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)))
                 }
             }
@@ -3300,7 +3960,7 @@ function Add-PantheonLiveLines {
             # there when the mission is joined come together in its first 20 s and are not announced.
             $ga = $Live.activity
             if ($am.Success -and $ga.kind -eq 'mission' -and $am.Groups['av'].Value -match '^TennoAvatar\d+$') {
-                $who = ($am.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                $who = ($am.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()
                 if ($who -and -not ($ga.players -contains $who)) {
                     [void]$ga.players.Add($who); $ga.squad = $ga.players.Count
                     $pat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
@@ -3311,7 +3971,7 @@ function Add-PantheonLiveLines {
             # line that starts a joined mission, while the place is still the ship: kept, and counted when the mission starts
             # (Use-PantheonLiveClientInfo).
             elseif ($am.Success -and $am.Groups['av'].Value -match '^TennoAvatar\d+$' -and -not ($ga -and $ga.kind -eq 'mission')) {
-                $who = ($am.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                $who = ($am.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()
                 $pat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
                 if ($who -and $pat) { $pv = @(@($(if ($Live.Contains('preAvatars')) { $Live['preAvatars'] } else { @() })) + @(@{ who = $who; at = $pat })); $Live['preAvatars'] = @($pv | Select-Object -Last 8) }
             }
@@ -3373,6 +4033,8 @@ function Add-PantheonLiveLines {
             }
         }
         try {
+        if ($null -ne $Live['pickupLines'] -and $line.Contains('eward tier ')) { Set-PantheonLivePopupTier -Live $Live -Line $line }
+        if ($Live['consolePosAt']) { Add-PantheonLiveConsolePlace -Live $Live -Line $line }
         $rule = $null
         if ($keyFinder) { $k = $keyFinder::First($line, $script:LiveKeys); if ($k -ge 0) { $key = $script:LiveKeys[$k]; $rule = $script:LiveRules[$k] } }
         else { $k = 0; foreach ($key in $script:LiveKeys) { if ($line.Contains($key)) { $rule = $script:LiveRules[$k]; break }; $k++ } }
@@ -3426,6 +4088,11 @@ function Add-PantheonLiveLines {
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text ($(if ($name -match '^Dojo\b') { 'Heading to the Dojo' } else { "Heading to $name" }))
                     break
                 }
+                # (2026-12-28, a second bounty taken out on the Plains) An open world named again while the player is in it: the
+                # same stay goes on, no level loads. (Its next bounty comes with its own "Starting job" line.)
+                # (Taken in its town it has the town's name, out there the land's.)
+                $place = { param([string]$Of) $p = ($Of -replace '\s+[-(].*$', '').Trim(); if ($script:LiveTownOf[$p]) { $script:LiveTownOf[$p] } else { $p } }
+                if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and $a.Contains('openJob') -and $a['openJob'] -and (& $place $a.name) -eq (& $place $name)) { break }
                 $fromNode = $(if ($a -and $a.kind -eq 'hub') { [string]$a.node } else { $null })
                 $act = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $name -At $at
                 $act.fromNode = $fromNode
@@ -3466,12 +4133,16 @@ function Add-PantheonLiveLines {
                     # mission was chosen in ("LoadOutRedux.lua: OnSaveLoadOutCompleteCommon", then this line): the mission
                     # still loads, it is not a return to the hub.
                     if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.Contains('fromNode') -and $a['fromNode'] -and $a['fromNode'] -eq $loc) { break }
+                    $levelSeq = $(if ($Live.Contains('level') -and $Live.level) { [int]$Live.level.seq } else { 0 })
                     # (2026-12-15) The hub its loading line already made a hub stay ('hostLoading'): it has arrived.
                     if ($a -and $a.kind -eq 'hub' -and $a.state -eq 'loading' -and [string]$a.node -eq $loc) {
-                        $a.state = 'playing'
+                        $a.state = 'playing'; $a['hubLevel'] = $levelSeq
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text ('In ' + $(if ($a.name -eq 'Dojo') { 'the Dojo' } else { $a.name }))
                         break
                     }
+                    # (2026-12-27) The same line a second time: the same stay, however much later. The game writes it again with each
+                    # change of loadout or companion; a real return has loaded a level.
+                    if ($a -and $a.kind -eq 'hub' -and $a.state -eq 'playing' -and [string]$a.node -eq $loc -and ($at -le [long]$a.startedAt + 10000 -or [int]$a['hubLevel'] -eq $levelSeq)) { break }
                     $hub = Get-PantheonLiveHubName -Location $loc -KnownOnly -Live $Live -At $at
                     # (2026-12-12, the EE.log watcher) A hub without a name of ours keeps the name its "Mission name" line
                     # gave ("Dojo"); a clan dojo's location is the clan's id. (2026-12-18, labels) Else its code as words.
@@ -3481,7 +4152,7 @@ function Add-PantheonLiveLines {
                         else { $hub = Get-PantheonLiveHubName -Location $loc }
                     }
                     $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name $hub -At $at
-                    $act.node = $loc; $act.state = 'playing'
+                    $act.node = $loc; $act.state = 'playing'; $act['hubLevel'] = $levelSeq
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text ('In ' + $(if ($hub -eq 'Dojo') { 'the Dojo' } else { $hub }))
                 } else {
                     # (2026-12-18, the play watch) The level loaded again in a host migration: the same mission goes on (its
@@ -3523,7 +4194,7 @@ function Add-PantheonLiveLines {
             'player' {
                 # One line per player the mission (or hub) makes a body for; the squad is how many names were seen.
                 if ($a) {
-                    $who = ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()   # the game adds a platform symbol (a private-use character) after the name
+                    $who = ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()   # the game adds a platform symbol (a private-use character) after the name
                     if ($who -and $m.Groups['id'].Success) { $a.ids[$m.Groups['id'].Value] = $who }
                     if ($who -and -not ($a.players -contains $who)) {
                         [void]$a.players.Add($who); $a.squad = $a.players.Count
@@ -3535,7 +4206,7 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     if (-not $a.vote -or $a.vote.closed) { $a.vote = @{ at = $at; choices = [ordered]@{}; result = $null; closed = $false; hostOn = $false }; $a.votes = [int]$a.votes + 1 }
                     $id = $m.Groups['id'].Value; $who = $(if ($a.ids.ContainsKey($id)) { $a.ids[$id] } else { "Player $id" })
-                    $me = ([string]$Live.self -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                    $me = ([string]$Live.self -replace '[\uE000-\uF8FF]', '').Trim()
                     if ($me -and $who -eq $me) { $who = 'You' }
                     $stay = $m.Groups['v'].Value -eq '1'
                     $was = $(if ($a.vote.choices.Contains($who)) { $a.vote.choices[$who] } else { $null })
@@ -3630,6 +4301,7 @@ function Add-PantheonLiveLines {
                         # it (this rule takes the line first).
                         $Live.screen = @{ name = 'SurvivalReward'; at = $at }
                         if ($a.screens.ContainsKey('SurvivalReward')) { $a.screens['SurvivalReward']++ } else { $a.screens['SurvivalReward'] = 1 }
+                        Add-PantheonLiveRewardPopup -Live $Live -At $at
                         if (-not ($a.Contains('icebind') -and $a.icebind)) { break }
                         $a['rewardScreens'] = 1 + $(if ($a.Contains('rewardScreens')) { [int]$a.rewardScreens } else { 0 })
                         # Every 30 s to a minute in a run: one line, counted (folded while they come within 2 minutes).
@@ -3735,6 +4407,7 @@ function Add-PantheonLiveLines {
             'layerIn' {
                 if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and (-not $a['extractAt'] -or $a['extractPos'])) {
                     $pos = @([regex]::Matches($m.Groups['p'].Value, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | ForEach-Object { [math]::Round([double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture), 2) })
+                    if ($pos.Count -eq 3) { Add-PantheonLivePlace -Activity $a -At $at -Pos $pos -Near }
                     $out = $m.Groups['n'].Value -eq '0' -and $pos.Count -eq 3
                     $a['extractAt'] = $(if ($out) { [long]$at } else { $null }); $a['extractPos'] = $(if ($out) { $pos } else { $null })
                 }
@@ -3762,6 +4435,8 @@ function Add-PantheonLiveLines {
                     elseif ($t -match '^Vault (\d+) (countdown starting|alarm timer interrupted)') { }
                     elseif ($t -match '^Vault (\d+) data console hacked(?: at (\d+))?') {
                         $sp.vault = [int]$Matches[1]; $sp.tier = $null
+                        if (-not $sp.Contains('data')) { $sp['data'] = @{} }
+                        $sp['data'][$sp.vault] = @{ at = [long]$at; who = $(if ($a.Contains('hackedBy') -and [math]::Abs($at - [long]$a['hackedBy'].at) -le 1000) { $a['hackedBy'].who } else { '' }) }
                         if ($Matches[2] -and $sp['alarm'][$sp.vault]) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ('Vault ' + [string][char](64 + $sp.vault) + ': data taken with ' + $Matches[2] + ' s left') }
                     }
                     elseif ($t -match '^Popup reward tier (\d+)') {
@@ -3782,7 +4457,9 @@ function Add-PantheonLiveLines {
                         $tail = " ($($sp.cracked) of $($sp.total)" + $(if ($sp.failed) { ", $($sp.failed) failed" } else { '' }) + ')'
                         if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($sp.vault -and $sp['alarm'][$sp.vault]) { ' after the alarm' } else { ' undetected' }) + $tail) -Notify }   # (2026-12-14, the owner's Casino run) The game's "reward tier" is only the vault's place (0, 1, 2): not told.
                         elseif ($sp.failed -gt $wasF -and -not ($sp.Contains('ranOut') -and @($sp['ranOut'].Values | Where-Object { [math]::Abs($at - $_) -le 15000 }).Count)) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Vault$v failed$tail" -Notify }
-                        $sp.vault = $null
+                        # (the hack that took the data, just before)
+                        if ($sp.cracked -gt $was -and $a.Contains('hackedBy') -and [math]::Abs($at - [long]$a['hackedBy'].at) -le 3000) { Set-PantheonLiveMapField -Live $Live -At $at -Starts "Vault$v cracked" -Fields @{ who = $a['hackedBy'].who } }
+                        $sp.vault = $null; $a['codePress'] = 0
                     }
                     elseif ($t -match '^Mission complete, extraction marked') { $sp['allDone'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'All vaults done: extract' -Notify }
                 }
@@ -3807,7 +4484,7 @@ function Add-PantheonLiveLines {
                     switch ($rule.what) {
                         'airSupport' { if ($m.Groups['k'].Value -like 'SupportIncoming*') { $a['airSupport'] = 1 + [int]$a['airSupport']; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support called ($($a['airSupport']) this mission)" } }
                         'airFind' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support: $($m.Groups['k'].Value) found $($m.Groups['n'].Value) rare pickup$(if ($m.Groups['n'].Value -ne '1') { 's' })" }
-                        'crewmate' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text 'A crewmate joined you' }
+                        'crewmate' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text 'A crewmate joined you' -Fold 'A crewmate joined you' }
                         'crewCall' { if ($m.Groups['k'].Value -eq 'NearDeath') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'down' -Text 'Your crewmate is nearly down' -Notify } }
                     }
                 }
@@ -3865,7 +4542,7 @@ function Add-PantheonLiveLines {
                 if (-not $a.Contains('nemeses')) { $a['nemeses'] = New-Object System.Collections.ArrayList }
                 $ns = $a['nemeses']; $e = $(if ($ns.Count) { $ns[$ns.Count - 1] } else { $null })
                 if ($rule.what -eq 'target') {
-                    $who = ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                    $who = ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()
                     $mine = [bool]($Live.self -and $who -eq $Live.self)
                     [void]$ns.Add(@{ who = $who; mine = $mine; kind = 'Lich, Sister or Coda'; names = (New-Object System.Collections.ArrayList); comingAt = $at; hereAt = [long]0; endedAt = [long]0; fled = $false })
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text ('A Lich, Sister or Coda is hunting ' + $(if ($mine) { 'you' } else { $who })) -Notify
@@ -3944,11 +4621,10 @@ function Add-PantheonLiveLines {
                 }
             }
             'operatorOut' {
-                $strip = '[' + [char]0xE000 + '-' + [char]0xF8FF + ']'   # the platform's sign after a name
+                $strip = '[\uE000-\uF8FF]'   # the platform's sign after a name
                 $pos = @([regex]::Matches($m.Groups['p'].Value, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | ForEach-Object { [math]::Round([double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture), 2) })
                 if ($a -and $a.kind -eq 'mission' -and $pos.Count -eq 3 -and $Live.self -and ($m.Groups['who'].Value -replace $strip, '').Trim() -ceq ([string]$Live.self -replace $strip, '').Trim()) {
-                    if (-not $a.Contains('ownPositions')) { $a['ownPositions'] = New-Object System.Collections.ArrayList }
-                    if ($a['ownPositions'].Count -lt 200) { [void]$a['ownPositions'].Add(@{ at = [long]$at; pos = $pos }) }
+                    Add-PantheonLivePlace -Activity $a -At $at -Pos $pos
                 }
             }
             'beaconUp' {
@@ -3969,9 +4645,11 @@ function Add-PantheonLiveLines {
                 # Whose avatar it is comes from the squad's lines; one the log has not named is the player's when alone.
                 $pos = @([regex]::Matches($m.Groups['p'].Value, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | ForEach-Object { [math]::Round([double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture), 2) })
                 if ($a -and $a.kind -eq 'mission' -and $pos.Count -eq 3) {
-                    $strip = '[' + [char]0xE000 + '-' + [char]0xF8FF + ']'; $av = $m.Groups['av'].Value
+                    $strip = '[\uE000-\uF8FF]'; $av = $m.Groups['av'].Value
                     $mine = $(if ($a.avatars.Contains($av)) { $Live.self -and ([string]$a.avatars[$av] -replace $strip, '').Trim() -ceq ([string]$Live.self -replace $strip, '').Trim() } else { @($a.players).Count -le 1 -and [int]$a.squad -le 1 })
+                    if ($mine -and $Live['bodyNow'] -and $a.avatars.Contains($av) -and $Live['bodyNow'] -cne $av) { $mine = $false }   # (the Warframe left behind, or a Warframe's other body)
                     if ($mine) {
+                        Add-PantheonLivePlace -Activity $a -At $at -Pos $pos
                         if (-not $a.Contains('jumps')) { $a['jumps'] = New-Object System.Collections.ArrayList }
                         if ($a['jumps'].Count -lt 200) { [void]$a['jumps'].Add(@{ at = [long]$at; pos = $pos }) }
                         $byBeacon = (Get-PantheonLiveTileset -Activity $a) -like 'Zariman*'
@@ -3979,10 +4657,51 @@ function Add-PantheonLiveLines {
                     }
                 }
             }
+            'stoodAt' {
+                # A place where a player stood: the player's own where the log names the body, else near (a tear names nobody).
+                $pos = @([regex]::Matches($m.Groups['p'].Value, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | Select-Object -First 3 | ForEach-Object { [math]::Round([double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture), 2) })
+                if ($a -and $a.kind -eq 'mission' -and $pos.Count -eq 3) {
+                    if ($rule.what -eq 'rider') { Add-PantheonLivePlace -Activity $a -At $at -Pos $pos -Near:([int]$a.squad -ne 1) }
+                    elseif ($rule.what -eq 'near') { Add-PantheonLivePlace -Activity $a -At $at -Pos $pos -Near }
+                    elseif ($rule.what -eq 'grappleEnd') {
+                        # The line names no body, and a squad mate's is written at once, before they arrive: only after one's own start.
+                        if ($a['grappleAt'] -and $at -ge [long]$a['grappleAt'] -and $at - [long]$a['grappleAt'] -le 5000) { Add-PantheonLivePlace -Activity $a -At $at -Pos $pos }
+                        $a['grappleAt'] = [long]0
+                    } else {
+                        $mine = (Get-PantheonLiveBodyWho -Live $Live -Body $m.Groups['av'].Value) -eq 'you'
+                        if ($rule.what -eq 'grapple') { $a['grappleAt'] = $(if ($mine) { [long]$at } else { [long]0 }) }
+                        if ($mine) { Add-PantheonLivePlace -Activity $a -At $at -Pos $pos }
+                    }
+                }
+            }
             'tileGone' {
-                if ($a -and $a.kind -eq 'mission') {
+                # (a mission still loading: these are the tiles of the place just left)
+                if ($a -and $a.kind -eq 'mission' -and $a.state -ne 'loading') {
                     if (-not $a.Contains('tileNames')) { $a['tileNames'] = [ordered]@{} }
-                    if ($a['tileNames'].Count -lt 200) { $a['tileNames'][$m.Groups['t'].Value] = 1 }
+                    # The walls that close open ends ("TauFornax/SafeCaps/...") are no rooms, but have a number like one.
+                    if ($a['tileNames'].Count -lt 200 -and -not $m.Groups['sub'].Success) { $a['tileNames'][$m.Groups['t'].Value] = 1 }
+                    # In order, a tile used twice twice; a level let go of later starts the list again.
+                    if (-not $a.Contains('tileList') -or $at - [long]$a['tileList'].at -gt 5000) { $a['tileList'] = @{ at = [long]$at; set = $m.Groups['set'].Value; names = New-Object System.Collections.ArrayList } }
+                    if ($a['tileList'].names.Count -lt 200) { [void]$a['tileList'].names.Add($m.Groups['t'].Value) }
+                }
+            }
+            'startPath' { if ($a -and $a.kind -eq 'mission' -and -not $a.Contains('startPath')) { $a['startPath'] = $m.Groups['p'].Value } }
+            'teralyst' { if ($a -and $a.kind -eq 'mission') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Teralyst is out' } }
+            'townDoor' {
+                if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and $a.missionType -in 'MT_NIGHT_WALK', 'MT_LANDSCAPE') {
+                    $w = $(if ([int]$a.squad -eq 1) { 'you' } else { '' })
+                    Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'objective' -Text $(if ($w) { 'You reached the way out' } else { 'Someone reached the way out' }) -Who $w -Pos $(if ($a.Contains('wayOut')) { $a['wayOut'].pos } else { $null })
+                }
+            }
+            'rewardIcon' { $Live['rewardIcon'] = @{ at = [long]$at; name = $m.Groups['p'].Value }
+                # (Some pictures come up to 0.2 s after their popup: none seen for a medallion.)
+                if ($null -ne $Live['pickupLines'] -and $Live['pickupLines'].Count -and $m.Groups['p'].Value -notmatch 'DogTag') { $pl = $Live['pickupLines'][$Live['pickupLines'].Count - 1]; if (-not $pl.what -and $at - [long]$pl.at -le 200) { $pl.what = 'other' } }
+            }
+            'handsOff' { $Live['handsOffAt'] = [long]$at; $Live['consolePosAt'] = [long]0 }
+            'handsOffData' { $Live['consolePosAt'] = [long]$Live['handsOffAt'] }
+            'terminalPath' {
+                if ($a -and $a.kind -eq 'mission' -and $a.objective -and $a.objective.mode -eq 'mobiledefense' -and $a.objective.stageAt -and [math]::Abs($at - [long]$a.objective.stageAt) -le 1000) {
+                    Set-PantheonLiveMapField -Live $Live -At ([long]$a.objective.stageAt) -Starts "Terminal $($a.objective.stage) of " -Fields @{ path = $m.Groups['p'].Value }
                 }
             }
             'exolizer' {
@@ -4069,7 +4788,8 @@ function Add-PantheonLiveLines {
                     # The wave is over, so its every enemy is dead: "num enemies left 0" is not always written.
                     if ($a.objective.Contains('waveLeft')) { $a.objective['waveLeft'] = 0; $a.objective['waveGuess'] = $false; Add-PantheonLiveKillSample -Activity $a -At $at }
                     $a.objective['nextWaveAt'] = $at + 1000 * [int]$m.Groups['n'].Value
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wave $($a.objective.wave) done: the next in $($m.Groups['n'].Value) s"
+                    # (2026-12-27) Written once more as the squad leaves: no next wave then.
+                    if (-not $a.endedAt -and -not $a['extracting']) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wave $($a.objective.wave) done: the next in $($m.Groups['n'].Value) s" }
                 }
             }
             'waveAllOut' {
@@ -4118,10 +4838,12 @@ function Add-PantheonLiveLines {
             }
             'bossComing' { if ($a) { $a.pendingBossLevel = [int]$m.Groups['lvl'].Value } }
             'escMenu' { $Live.escMenuAt = $at }
+            'hudBack' { Close-PantheonLivePause -Activity $a -At $at }
             'pomScreen' { if ([int]$m.Groups['v'].Value -gt 0) { $Live.pomAt = [long]$at; $Live.pomLeftAt = [long]0 } elseif ($Live.pomAt) { $Live.pomAt = [long]0; $Live.pomLeftAt = [long]$at } }
             'inputSet' {
                 $Live.inputSet = $m.Groups['set'].Value
                 if ($Live.inputSet -ne 'Menu') { $Live.escMenuAt = [long]0 }
+                if ($a -and $a.Contains('pausedAt') -and $a['pausedAt']) { $a['pauseLeftAt'] = $(if ($Live.inputSet -ne 'Menu') { [long]$at } else { [long]0 }) }
             }
             'bossSpawned' {
                 if ($a) {
@@ -4382,7 +5104,7 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     if (-not $a.Contains('thumperMines')) { $a['thumperMines'] = 0 }
                     $a['thumperMines']++
-                    $mw = $(if ($a.Contains('avatars') -and $a.avatars.Contains($m.Groups['av'].Value)) { ([string]$a.avatars[$m.Groups['av'].Value] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() } else { '' })
+                    $mw = $(if ($a.Contains('avatars') -and $a.avatars.Contains($m.Groups['av'].Value)) { ([string]$a.avatars[$m.Groups['av'].Value] -replace '[\uE000-\uF8FF]', '').Trim() } else { '' })
                     # (2026-12-14) A companion, or a clone of one (VoidCloneMoaPetAvatar, a Warframe's ink clone of the MOA), knocks
                     # mines in too: one of the owner's 9 plates fell to his MOA's clone.
                     $avn = $m.Groups['av'].Value
@@ -4541,11 +5263,72 @@ function Add-PantheonLiveLines {
                 if ($e -and $gear -and ($at - $e.at) -lt 5000) { $e.text = $e.text -replace 'you got a buff$', $gear }
             }
             'self' { $Live.self = $m.Groups['who'].Value }
+            'wayOut' {
+                $pos = @($m.Groups['p'].Value -split ',' | ForEach-Object { $v = 0.0; if ([double]::TryParse($_.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { [math]::Round($v, 2) } })
+                if ($a -and $a.kind -eq 'mission' -and $a.state -ne 'ended' -and $pos.Count -eq 3) { $a['wayOut'] = @{ at = [long]$at; pos = $pos } }
+            }
+            'wayOutIn' {
+                # Each player's first time only: they step out and in again while they wait.
+                if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing') {
+                    if (-not $a.Contains('wayOutIn')) { $a['wayOutIn'] = @{} }
+                    if (-not $a['wayOutIn'].ContainsKey($m.Groups['av'].Value)) {
+                        $w = Get-PantheonLiveBodyWho -Live $Live -Body $m.Groups['av'].Value; $a['wayOutIn'][$m.Groups['av'].Value] = $w
+                        Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'objective' -Text $(switch ($w) { 'you' { 'You reached the way out' } 'mate' { 'A squad mate reached the way out' } default { 'Someone reached the way out' } }) -Each -Who $w -Pos $(if ($a.Contains('wayOut')) { $a['wayOut'].pos } else { $null })
+                    }
+                }
+            }
+            'hackedBy' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $w = Get-PantheonLiveBodyWho -Live $Live -Body $m.Groups['av'].Value
+                    $a['hackedBy'] = @{ at = [long]$at; who = $w }
+                    $one = $(switch ($w) { 'you' { 'You' } 'mate' { 'A squad mate' } default { 'Someone' } })
+                    # A Fornax vault takes three presses for its code, then the data's own console (told with the vault).
+                    if ($a.missionType -eq 'MT_INTEL') {
+                        $a['codePress'] = [int]$a['codePress'] + 1
+                        if ($a['codePress'] -le 3) { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'other' -Text "$one pressed a code console ($($a['codePress']))" -Who $w }
+                    }
+                    else { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'other' -Text "$one hacked a console" -Who $w }
+                }
+            }
+            'thingAt' {
+                # A thing the game names with its own place (the rule says which).
+                $pos = @($m.Groups['p'].Value -split ',' | ForEach-Object { $v = 0.0; if ([double]::TryParse($_.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { [math]::Round($v, 2) } })
+                if ($a -and $a.kind -eq 'mission' -and $pos.Count -eq 3) {
+                    switch ($rule.what) {
+                        'area' {
+                            # The places come on lines of their own, just after the marker's; the first is the area's.
+                            if ($a.Contains('areaAt') -and $a['areaAt'] -and [math]::Abs($at - [long]$a['areaAt']) -le 2000) { $a['areaAt'] = [long]0; $a['dronesAt'] = @{ at = [long]$at; pos = $pos }; Set-PantheonLiveMapField -Live $Live -At $at -Starts 'Drone phase' -Fields @{ pos = $pos } }
+                        }
+                        'treasurer' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'boss' -Text 'An Aristocrat Treasurer is here' -Pos $pos }
+                        'deacon' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'boss' -Text 'A Deacon stands here' -Pos $pos }
+                        'scanner' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'objective' -Text $(if ($m.Groups['k'].Value -eq 'CHARGED') { 'Scanner charged' } elseif ($m.Groups['k'].Value -eq 'AVAILABLE') { 'Scanner no longer needed' } else { 'Scanner chosen: charge it here' }) -Pos $pos }
+                        'arena' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'boss' -Text "The Archon's arena" -Pos $pos }
+                        'launcher' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'pickup' -Text 'A rocket launcher was dropped' -Pos $pos }
+                        'mech' { Set-PantheonLiveMapField -Live $Live -At $at -Starts 'Enemy Necramech' -Fields @{ pos = $pos }; $a['mechAt'] = @{ at = [long]$at; pos = $pos } }
+                        'gruzzling' { Set-PantheonLiveMapField -Live $Live -At $at -Starts 'A Gruzzling is here' -Fields @{ pos = $pos }; $a['gruzzlingAt'] = @{ at = [long]$at; pos = $pos } }
+                    }
+                }
+            }
+            'swarmBoss' { if ($a -and $a.kind -eq 'mission') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text $rule.say -Notify } }
+            'openJob' { Add-PantheonLiveOpenJobLine -Live $Live -Rule $rule -M $m -At $at }
+            'defenseEnd' { if ($a -and [string]$a.missionType -eq 'MT_DEFENSE') { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'defence' -Text $rule.say } }
+            'mapVoice' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'objective' -Text $rule.say }
+            'rescue' {
+                if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing') {
+                    switch ($m.Groups['k'].Value) {
+                        'SaveHostageTimer' { if (-not $a.Contains('wardensAt')) { $a['wardensAt'] = [long]$at; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wardens are coming: free the hostage before the timer runs out" -Notify } }
+                        'No hostage in this cell' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'This cell is empty: the hostage is in another' }
+                        'Hostage found' { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'objective' -Text "The hostage's cell"; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Hostage freed: lead them to extraction' }
+                    }
+                }
+            }
+            'areaMarked' { if ($a -and $a.kind -eq 'mission') { $a['areaAt'] = [long]$at } }
             'guarded' {
                 $pos = @($m.Groups['p'].Value -split ',' | ForEach-Object { $v = 0.0; if ([double]::TryParse($_.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { [math]::Round($v, 2) } })
                 if ($a -and $a.kind -eq 'mission' -and $pos.Count -eq 3) {
                     if (-not $a.Contains('guarded')) { $a['guarded'] = New-Object System.Collections.ArrayList }
-                    if ($a['guarded'].Count -lt 20) { [void]$a['guarded'].Add(@{ at = $at; pos = $pos }) }
+                    if ($m.Value -match '^Moving' -and $a['guarded'].Count) { $a['guarded'][$a['guarded'].Count - 1] = @{ at = $at; pos = $pos } }   # (1999: the same target, let down to where it is defended)
+                    elseif ($a['guarded'].Count -lt 20) { [void]$a['guarded'].Add(@{ at = $at; pos = $pos }) }
                 }
             }
             'petOwner' {
@@ -4567,18 +5350,20 @@ function Add-PantheonLiveLines {
             }
             'respawn' {
                 if ($a -and $a.kind -eq 'mission') {
-                    Complete-PantheonLiveRespawn -Live $Live -A $a -Who ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() -At $at
+                    Complete-PantheonLiveRespawn -Live $Live -A $a -Who ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim() -At $at
                 }
             }
             'down' {
                 if ($a -and $a.kind -eq 'mission') {
-                    $who = ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                    $who = ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()
                     # (2026-12-25) A player bled out is written by the body ("TennoAvatar3080 was killed by").
                     if ($who -match '^TennoAvatar\d+$') { $body = Get-PantheonLiveBodyPlayer -Live $Live -Body $who; if ($body) { $who = $body } }
                     $isPlayer = ($a.players -contains $who) -or ($Live.self -and $who -eq $Live.self)
                     # Enemies turned to the player's side (a Drowner Soldato, Railjack crew) are written the same way: only
                     # players and companions are kept. A companion is any other name: an "...Avatar12" or its given name.
                     if (-not $isPlayer -and (($who -match ' ' -and $who -cnotmatch $script:LiveCompanionKind) -or ($who -match 'Avatar\d+$' -and $who -notmatch $script:LiveCompanionBody))) { break }
+                    # (2026-12-28) An excavator leaves its site "killed" by the site itself: no companion.
+                    if (-not $isPlayer -and $who -ceq 'Excavator') { break }
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     # (2026-12-25) Where a target is guarded, a name that is no player and no companion's type is that target's
                     # ("Vitreum was killed by 98 / 100 damage": the mission failed a millisecond later).
@@ -4597,11 +5382,14 @@ function Add-PantheonLiveLines {
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value -creplace '^HMTau\s+(?=[A-Z])', ''
                     if ($by -cmatch '^using an? (?<w>\S+)$') { $by = ''; $with = $Matches['w'] }   # (an attacker written with no name at all)
+                    # (2026-12-27) Hurt by one's own weapon or ability: the line names the same player twice.
+                    if ($isPlayer -and $by -and ($by -replace '[\uE000-\uF8FF]', '').Trim() -eq $who) { $by = $(if ($Live.self -and $who -eq $Live.self) { 'your own damage' } else { 'their own damage' }) }
                     # (2026-12-14) The game writes a Hokra as "Hokra-Sten" here; everywhere else Heimdall says "Hokra Sten".
                     $by = $by -creplace '^Hokra-(?=[A-Z])', 'Hokra '
                     # (2026-12-14) A hazard of the level, named by its place in it ("/Layer2/Layer38/Prefab13/DamageTrigger1", with
                     # "Damage Trigger"): told as a hazard, its path and weapon dropped.
                     if ($by -match '^/\S*DamageTrigger\d*$') { $by = 'a hazard in the level'; $with = '' }
+                    elseif ($by -match '^/(Layer|Lotus)') { $by = '' }   # (any other path of the level says nothing to a player)
                     # (2026-12-18, the play watch: "with Chemical Type AScript Damage Trigger", "with Toxin Eximus Fumes Damage
                     # Trigger") A cloud's trigger in words: the Hell-Scrub's Techrot gas, a Toxic Eximus's fumes.
                     $dtWords = @{ 'ChemicalTypeAScriptDamageTrigger' = 'Techrot gas'; 'ToxinEximusFumesDamageTrigger' = 'its toxic fumes' }
@@ -4668,7 +5456,7 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     $tenno = $m.Groups['avatar'].Value -eq 'TennoAvatar'
                     # (2026-12-14, the owner hosting) Whose body it is, from the avatar list: that player's down is the one closed.
-                    $rwho = $(if ($tenno -and $a.avatars.Contains($m.Groups['full'].Value)) { ([string]$a.avatars[$m.Groups['full'].Value] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() } else { '' })
+                    $rwho = $(if ($tenno -and $a.avatars.Contains($m.Groups['full'].Value)) { ([string]$a.avatars[$m.Groups['full'].Value] -replace '[\uE000-\uF8FF]', '').Trim() } else { '' })
                     $Live['lastRevive'] = @{ at = $at; who = $rwho; event = $null }
                     $d = $null; $body = $m.Groups['full'].Value
                     $same = @($a.downs | Where-Object { $_.how -eq 'downed' -and -not $_.revivedAt -and $_.who -eq $body })
@@ -4715,7 +5503,7 @@ function Add-PantheonLiveLines {
                 # (2026-12-14) The game can write one death twice (the same ID, 11 ms apart): told once.
                 $pd = $(if ($Live.Contains('lastPetDeath')) { $Live['lastPetDeath'] } else { $null })
                 if ($pd -and $pd.id -eq $m.Groups['id'].Value -and ($at - $pd.at) -le 2000) { break }
-                $owner = ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                $owner = ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()
                 $Live['lastPetDeath'] = @{ id = $m.Groups['id'].Value; at = $at; owner = $owner }
                 if ($a -and $a.kind -eq 'mission') {
                     # (2026-12-25) About a second after its down a vulpaphyla turns into its small form, written as a death with
@@ -4739,7 +5527,7 @@ function Add-PantheonLiveLines {
                 }
             }
             'playerLeft' {
-                $who = ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                $who = ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '').Trim()
                 # The game unregisters the player's own body at every load: only another player leaving a mission is told.
                 if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and $who -and $who -ne $Live.self -and ($a.players -contains $who) -and -not ($a.left -contains $who)) {
                     [void]$a.left.Add($who)
@@ -4751,6 +5539,13 @@ function Add-PantheonLiveLines {
             }
             'migrationStart' { $Live['migrating'] = $at }
             'migrationKills' {
+                # (2026-12-27) As a client leaves, the host's game hands over too, up to 1.1 s after the mission is closed (6 of 7
+                # such missions in the kept logs): the squad's kills, the only count a client's log has.
+                $mk = $(if ($a -and $a.kind -eq 'mission') { $a } else { $Live.previous }); $mn = [int]$m.Groups['n'].Value
+                if ($mn -gt 0 -and $mk -and $mk.kind -eq 'mission' -and $mk.Contains('pop') -and $mk.pop -and [int]$mk.pop.spawned -eq 0 -and (-not $mk.endedAt -or ($at - [long]$mk.endedAt) -le 5000)) {
+                    $mk['killsTold'] = $mn
+                    if ($mk.endedAt) { $mk.pop.gone = $mn; break }
+                }
                 # The kills so far, as the new host's game counts them: the count goes on from there (it never goes back).
                 if ($Live.Contains('migrating') -and $Live['migrating'] -and $a -and $a.kind -eq 'mission' -and $a.Contains('pop') -and $a.pop) {
                     $n = [int]$m.Groups['n'].Value
@@ -4774,7 +5569,11 @@ function Add-PantheonLiveLines {
             'bypassKey' {
                 # (2026-12-25) Its place, with the life support capsule it comes from ("... Created by Capsule ID3"): for the map.
                 $pos = @([regex]::Matches($m.Groups['p'].Value, '-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?') | ForEach-Object { [math]::Round([double]::Parse($_.Value, [Globalization.CultureInfo]::InvariantCulture), 2) })
+                if ($a -and $a.endedAt) { break }
                 if ($a -and $pos.Count -eq 3) { Add-PantheonLiveMapEvent -Live $Live -At $at -Kind 'pickup' -Text "Bypass key dropped ($([int]$a.bypassKeys + 1))" -Pos $pos }   # (the feed's own words: the event below joins this one)
+                # (2026-12-28) The key comes out of the capsule as it opens for use: the one place of a capsule in the log.
+                if ($a -and $pos.Count -eq 3) { $a['keysAt'] = @(@($a['keysAt'] | Where-Object { $_ }) + , $pos) }
+                if ($a -and $pos.Count -eq 3 -and $line.Contains(' Created by Capsule ')) { $a['capsuleKeyAt'] = @{ at = [long]$at; pos = $pos }; Set-PantheonLiveMapField -Live $Live -At $at -Starts 'A life support capsule has landed' -Fields @{ pos = $pos } }
                 if ($a) { $a.bypassKeys++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Bypass key dropped ($($a.bypassKeys))" }
             }
             'bypassUsed' {
@@ -4790,7 +5589,13 @@ function Add-PantheonLiveLines {
                     $strip = { param([string]$s) ($s -replace '[\uE000-\uF8FF]', '' -replace '\u00EE[\u0080-\u00BF][\u0080-\u00BF]', '').Trim() }
                     $mine = $who -and $Live.self -and (& $strip $who) -eq (& $strip ([string]$Live.self))
                     if ($mine) { $a.bypassMine++ }
+                    # (2026-12-28) With one key lying about, the player who takes it stands at its place: one more for the map's coordinates.
+                    $lying = @($a['keysAt'] | Where-Object { $_ })
+                    if ($mine -and $lying.Count -eq 1) { Add-PantheonLivePlace -Activity $a -At $at -Pos $lying[0] }
+                    if ($mine -and $lying.Count -gt 1) { Add-PantheonLivePlace -Activity $a -At $at -Pos $lying[-1] -Near }   # (the newest, as in 2 of 2: likely)
+                    $a['keysAt'] = $(if ($lying.Count -le 1) { @() } else { $lying })   # (which of several was taken isn't known: none tells a place any more)
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text $(if ($mine) { 'You picked up a Security Bypass' } elseif ($who) { (& $strip $who) + ' picked up a Security Bypass' } else { 'Security Bypass picked up' })
+                    if ($who) { foreach ($t in 'You picked up a Security', 'A squad mate picked up a Security') { Set-PantheonLiveMapField -Live $Live -At $at -Starts $t -Fields @{ who = $(if ($t[0] -eq 'Y') { 'you' } else { 'mate' }) } } }
                 }
             }
             'bypassSpent' {
@@ -4818,7 +5623,16 @@ function Add-PantheonLiveLines {
             'larvling' {
                 if ($a) { $a.larvlings = [int]$a.larvlings + 1; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'A Kuva Larvling is here: a mercy on it makes a Kuva Lich' -Notify }
             }
-            'alarmHacked' { if ($a) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Alarm panel hacked' } }
+            'alarmHacked' {
+                if ($a) {
+                    # The console hacked at the same moment is this panel: one event on the map, with who did it.
+                    if ($a.Contains('mapEvents') -and $a['mapEvents']) {
+                        for ($i = $a['mapEvents'].Count - 1; $i -ge 0 -and $at - [long]$a['mapEvents'][$i].at -le 1000; $i--) { if ($a['mapEvents'][$i].text -cmatch ' hacked a console$') { $a['mapEvents'].RemoveAt($i); break } }
+                    }
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Alarm panel hacked'
+                    if ($a.Contains('hackedBy') -and $a['hackedBy'] -and $at - [long]$a['hackedBy'].at -le 1000) { Set-PantheonLiveMapField -Live $Live -At $at -Starts 'Alarm panel hacked' -Fields @{ who = $a['hackedBy'].who } }
+                }
+            }
             'xp' {
                 if ($a -and $a.kind -eq 'mission') {
                     $id = $m.Groups['id'].Value.ToLowerInvariant(); $slot = $m.Groups['slot'].Value; $xp = [int]$m.Groups['xp'].Value
@@ -4831,6 +5645,8 @@ function Add-PantheonLiveLines {
                 $swf = $m.Groups['swf'].Value
                 if ($swf -eq 'MatchResultTauPoker') { Close-PantheonLivePortau -Live $Live -At $at }
                 $Live.screen = @{ name = $swf; at = $at }
+                # The menu itself, made right after the command: that one is written now and then with no menu coming.
+                if ($swf -eq 'TopMenu' -and $Live.escMenuAt -and $at - [long]$Live.escMenuAt -le 2000) { Open-PantheonLivePause -Activity $a -At ([long]$Live.escMenuAt) }
                 if ($script:LiveInventoryScreens.ContainsKey($swf)) { $Live.inventoryScreen = @{ name = $script:LiveInventoryScreens[$swf]; at = $at } }
                 if ($a) { if ($a.screens.ContainsKey($swf)) { $a.screens[$swf]++ } else { $a.screens[$swf] = 1 } }
                 # (The game builds SurvivalReward and EndOfMatch many times inside a mission, so screens are counted, not put on the timeline.)
@@ -4874,8 +5690,9 @@ function Update-PantheonLiveTrades {
         $what = $(if ($pu.name) { $pu.name } else { ConvertTo-PantheonLivePurchaseName -Item ([string]$pu.item) })
         # (2026-12-18, the play watch: "Bought Kuva") A shop window of a hub's own look writes no amount and no price:
         # said so for a resource, whose amount matters.
+        if ($pu.count -le 1) { $what = $what -creplace '^additional (?=.*\bslot)', 'an additional ' }   # ("Bought an additional mod config slot")
         if (-not $pu.name -and -not $pu.priceAmount -and [string]$pu.item -match '/MiscItems/') { $what += ' (the log gives no amount)' }
-        Add-PantheonLiveEvent -Live $Live -At $pu.at -Kind 'purchase' -Text ('Bought ' + $(if ($pu.count -gt 1) { "$($pu.count) x " } else { '' }) + $what + $(if ($pu.priceAmount -and $pu.priceCurrency) { " for $($pu.priceAmount) $($pu.priceCurrency)" } else { '' }))
+        Add-PantheonLiveEvent -Live $Live -At $pu.at -Kind 'purchase' -Text ($(if ($pu['gift']) { 'Given as a gift: ' } else { 'Bought ' }) + $(if ($pu.count -gt 1) { "$($pu.count) x " } else { '' }) + $what + $(if ($pu.priceAmount -and $pu.priceCurrency) { " for $([long]$pu.priceAmount * $(if ($pu['gift']) { [int]$pu.count } else { 1 })) $($pu.priceCurrency)" } else { '' }))
     }
 }
 
@@ -4913,7 +5730,9 @@ function ConvertTo-PantheonPanelValues {
             $p = @($t | Where-Object { $_.kind -eq 'percent' -and $_.x -lt 200 -and $_.value -le 100 })
             # The one at its usual place first (2026-12-25): a speck above it was taken for it. Elsewhere (some modes draw it
             # lower) one digit alone is a speck: 9 of 9 on the kept pictures.
-            $p = @(@($p | Where-Object { $_.x -ge 104 -and $_.x -le 126 -and $_.y -ge 136 -and $_.y -le 156 }) + @($p | Where-Object { $_.value -ge 10 }))
+            # Under the small map (2026-12-27) its place is that much lower.
+            $usual = { param($d) @($p | Where-Object { $_.x -ge 104 -and $_.x -le 126 -and $_.y -ge 136 + $d -and $_.y -le 156 + $d }) }
+            $p = @(@(& $usual 0) + @(& $usual 148) + @($p | Where-Object { $_.value -ge 10 }))
             if ($p.Count) { $v.lifeSupport = @{ value = $p[0].value; x = $p[0].x; y = $p[0].y; sure = [bool]$p[0]['sure'] } }
         }
         { $_ -in 'defense', 'mobiledefense', 'sabotage' } {
@@ -5059,14 +5878,27 @@ function Test-PantheonLiveDigitSlip {
     return $apart.Count -eq 1 -and $apart[0] -lt $x.Length - 2
 }
 
+function Test-PantheonLiveLifeSupportSlip {
+    # Whether two percentages differ only in digits that life support's own reader takes for each other: 5 and 6, 6 and 8,
+    # 3 and 8 (every wrong one on real pictures so far: 55 as 65, 38 as 36, 37 as 87).
+    param([double]$A, [double]$B)
+    $x = ([long]$A).ToString(); $y = ([long]$B).ToString()
+    if ($x.Length -ne $y.Length -or $x -eq $y) { return $false }
+    for ($i = 0; $i -lt $x.Length; $i++) {
+        if ($x[$i] -ne $y[$i] -and ((@([string]$x[$i], [string]$y[$i]) | Sort-Object) -join '') -notin '56', '68', '38') { return $false }
+    }
+    return $true
+}
+
 function Merge-PantheonLiveLifeSupport {
     # (2026-12-26) One look's tokens with life support's percentage as its own reader has it (NumberAt in PantheonVision.cs):
     # Seen at its usual place, Low where it stands once the way out is open ($null: not looked at). Measured on 59 real pictures
     # of one mission: 50 right, none wrong, 9 missed (the panel's reader alone: 34, 4 and 21), and 9 of 9 newer ones right.
     # A reading counts when it fits well and its % does too; one that is hardly surer than the next number only when the
     # panel's reader says the same. When the two differ, neither counts unless one is plainly surer: a 5 can pass for a 6.
-    param($Tokens, $Seen, $Low)
-    $there = { param($t) $t.kind -eq 'percent' -and $t.x -ge 104 -and $t.x -le 126 -and $t.y -ge 136 -and $t.y -le 156 }
+    # Down: how much lower the whole panel stands (NumberAt.UnderMap while the small map is shown); Seen and Low are from there then.
+    param($Tokens, $Seen, $Low, [int]$Down = 0)
+    $there = { param($t) $t.kind -eq 'percent' -and $t.x -ge 104 -and $t.x -le 126 -and $t.y -ge 136 + $Down -and $t.y -le 156 + $Down }
     $was = @($Tokens | Where-Object { & $there $_ } | Sort-Object { -[double]$_.lead })
     $rest = @($Tokens | Where-Object { -not (& $there $_) })
     $good = { param($r, $min) $r -and $r.Value -ge 0 -and $r.Score -ge $min -and $r.Sign -ge 0.45 }
@@ -5076,7 +5908,7 @@ function Merge-PantheonLiveLifeSupport {
         if ((& $good $Low 0.65) -and $Low.Lead -ge 0.01) {
             # (2026-12-26, one kept picture: 93 read here, 98 by the panel's reader, and the 98 was told) What the panel's reader
             # has at the low place gives way to it, by the same rule as at the usual one.
-            $under = { param($t) $t.kind -eq 'percent' -and $t.x -ge 104 -and $t.x -le 126 -and $t.y -ge 176 -and $t.y -le 196 }
+            $under = { param($t) $t.kind -eq 'percent' -and $t.x -ge 104 -and $t.x -le 126 -and $t.y -ge 176 + $Down -and $t.y -le 196 + $Down }
             $had = @($rest | Where-Object { & $under $_ } | Sort-Object { -[double]$_.lead })
             $rest = @($rest | Where-Object { -not (& $under $_) })
             if ($had.Count -and $Low.Value -ne $had[0].value -and $had[0].lead -gt 6 -and $Low.Lead -lt 0.03) { return $rest }
@@ -5086,7 +5918,16 @@ function Merge-PantheonLiveLifeSupport {
     }
     $old = $was[0]
     if (& $good $Seen 0.6) {
-        if ($Seen.Value -eq $old.value -or $old.lead -le 6 -or $Seen.Lead -ge 0.03) { return @($rest) + (& $as $Seen) }
+        # (2026-12-27, a window of another shape: 69 read as 9 in 12 of 15 pictures) What is only the end of the longer number the
+        # panel's reader has there was read from its second digit on: it never counts, however well it fits.
+        if (([string][int]$old.value).Length -gt ([string][int]$Seen.Value).Length -and ([string][int]$old.value).EndsWith([string][int]$Seen.Value)) { if ($old.lead -gt 6) { return @($rest) + $old }; return $rest }
+        # (2026-12-27, pictures made smaller: 45 as 46, 55 as 65, 65 as 66, each with a lead under 0.005 and another number there.)
+        # (2026-12-28, a Survival: 68 read right here and refused for a 65 with a lead of 6.65, 60 for a 40 with 6.42) A little over
+        # the 6 the panel's reader still gives way, unless the two differ only as this reader's own faults do: 5, 3 and 8 taken
+        # for each other or for a 6 (55 as 65, 37 as 87 with a score of 0.85, so a good fit alone proves nothing). A value taken
+        # so is not "sure" by a small lead: later looks have to agree before it is shown.
+        $clear = $old.lead -lt 7.5 -and $Seen.Score -ge 0.7 -and $Seen.Lead -ge 0.01 -and -not (Test-PantheonLiveLifeSupportSlip $old.value $Seen.Value)
+        if ($Seen.Value -eq $old.value -or ($old.lead -le 6 -and $Seen.Lead -ge 0.005) -or $clear -or $Seen.Lead -ge 0.03) { return @($rest) + (& $as $Seen) }
         return $rest
     }
     if ($old.lead -gt 6) { return @($rest) + $old }
@@ -5096,7 +5937,8 @@ function Merge-PantheonLiveLifeSupport {
 function Get-PantheonLiveNumberWants {
     # (2026-12-26) The other panel numbers a look should read at their own place as well (NumberAt in PantheonVision.cs), after
     # the panel's reader gave its tokens. Places, forms and limits measured on real pictures, nearly always of one mission a
-    # mode: of 335 numbers there 219 right, 25 wrong and 91 missed without this step, 302, 5 and 28 with it.
+    # mode: of 335 numbers there 219 right, 25 wrong and 91 missed without this step, 307, 0 and 28 with it (2026-12-27, single looks,
+    # tools\Measure-PantheonPanel.ps1; the same pictures made smaller and larger: 10 and 5 wrong).
     # Long numbers have no sign to end them and are asked for only when missed, a digit off the value taken before, or while
     # none is taken yet, and only at the five digits they had. Each place costs 2 to 30 ms.
     # Stage 2: what needs a stage 1 answer to be placed or judged (Reads, as Merge-PantheonLiveNumbers takes them).
@@ -5118,6 +5960,12 @@ function Get-PantheonLiveNumberWants {
         $(if ($was) { $was -ge 12000 -and $was -lt 100000 } else { $fresh }) -and ($null -eq $had -or $(if ($was) { & $near $was $had } else { $had -ge 10000 -or $mode -in 'excavation', 'defense' }) -or ([string][long]$had).Length -gt 5) }
     $v = ConvertTo-PantheonPanelValues -Mode $mode -Tokens $Tokens
     $had = { param($name) if ($v.Contains($name)) { $v[$name].value } else { $null } }
+    # (2026-12-27) What a Mobile Defense or a Sabotage has the squad guard is drawn as Defense's target, on another line. Asked for
+    # when missed, near the value taken before, or while none is; its lengths: one digit more or less than taken before.
+    $guard = $mode -in 'mobiledefense', 'sabotage'
+    $asks = { param($name) $was = & $taken $name; $h0 = & $had $name; $null -eq $h0 -or -not $was -or (& $near $was $h0) }
+    $lengths = { param($name, $least) $was = & $taken $name; $l = ([string][long]$was).Length
+        foreach ($k in 5, 4, 3, 2, 1) { if ($k -ge $least -and (-not $was -or [math]::Abs($k - $l) -le 1)) { '#' * $k } } }
     # Armageddon's two exodampers, under the relic's line: A 40 rows, B 78.
     $damp = { param($row)
         if (& $long 'exodamperA' (& $had 'exodamperA') $true) { & $want 'exodamperA' 287 ($row + 38) 9 4 '#####' @(13, 14) 'number' @{ hue = 'red' } }
@@ -5132,16 +5980,21 @@ function Get-PantheonLiveNumberWants {
             if ($o['relicRow']) { & $damp ([int]$o['relicRow']) }
             return
         }
-        if ($mode -ne 'excavation' -and $mode -ne 'defense') { return }
+        if ($mode -ne 'excavation' -and $mode -notin 'defense', 'mobiledefense', 'sabotage') { return }
         # The health touches the shields before it, so it begins where they end: by how many digits they have.
         $h = $(if ($mode -eq 'defense') { 'cryopodHealth' } else { 'excavatorHealth' }); $s = $h -replace 'Health$', 'Shields'
-        if (-not (& $long $h (& $had $h) $true)) { return }
-        $sv = & $had $s; $top = 0
+        if ($guard) { $h = 'cryopodHealth'; $s = 'cryopodShields'; if (-not (& $asks 'target')) { return } }
+        elseif (-not (& $long $h (& $had $h) $true)) { return }
+        $sv = & $had $(if ($guard) { 'targetShields' } else { $s }); $top = 0
         $good = Select-PantheonLiveNumber -Reads @(@($Reads) | Where-Object { $_.want.name -eq $s })
-        if ($good) { $top = [int]$good.read.Y; $sv = $good.read.Value } elseif ($null -ne $sv) { $top = [int]$v[$s].y - 7 }
-        if (-not $top -or $sv -ge 10000) { return }
+        if ($good) { $top = [int]$good.read.Y; $sv = $good.read.Value } elseif ($null -ne $sv) { $top = [int]$v[$(if ($guard) { 'targetShields' } else { $s })].y - 7 }
+        if (-not $top -or $sv -ge $(if ($guard) { 100000 } else { 10000 })) { return }
         $n = ([string][long]$sv).Length - 1
-        if ($mode -eq 'defense') { & $want $h @(88, 99, 111, 123)[$n] ($top) @(2, 3, 2, 2)[$n] 5 '#####' @(13, 14) 'number' @{ hue = 'red'; after = $false; lead = 0.005 } }
+        if ($guard) {
+            # (Any length: each by itself, the longest that fits nearly as well judged; never above the full health the log gave.)
+            foreach ($f in & $lengths 'target' 3) { & $want $h @(88, 99, 111, 123, 136)[$n] ($top) 3 5 $f @(13, 14) 'number' @{ hue = 'red'; after = $false; score = 0.7; pick = 'whole'; max = [double]$o['targetHealth'] } }
+        }
+        elseif ($mode -eq 'defense') { & $want $h @(88, 99, 111, 123)[$n] ($top) @(2, 3, 2, 2)[$n] 5 '#####' @(13, 14) 'number' @{ hue = 'red'; after = $false; score = 0.7; lead = 0.005 } }
         else { & $want $h @(197, 209, 221, 233)[$n] ($top) @(3, 3, 3, 2)[$n] 5 '#####' @(13, 14) 'number' @{ hue = 'red'; after = $false; score = 0.8; lead = 0.005 } }
         return
     }
@@ -5193,12 +6046,33 @@ function Get-PantheonLiveNumberWants {
             # where: its own row wanders by three or four, and shields then came out cut (1734 as 17).
             $rows = @(185, 232); if ($v.Contains('excavatorHealth')) { $near = @($rows | Where-Object { [math]::Abs($_ + 8 - $v.excavatorHealth.y) -le 12 }); if ($near.Count) { $rows = $near } }
             foreach ($top in $rows) {
-                if ((& $taken 'excavatorShields') -lt 10000) { foreach ($f in '####', '###', '##', '#') { & $want 'excavatorShields' 178 ($top) 4 4 $f @(13, 14) 'number' @{ hue = 'cyan'; after = $false } } }
+                if ((& $taken 'excavatorShields') -lt 10000) { foreach ($f in '####', '###', '##', '#') { & $want 'excavatorShields' 178 ($top) 4 4 $f @(13, 14) 'number' @{ hue = 'cyan'; after = $false; score = 0.7; pick = 'whole' } } }
                 if ($null -eq (& $had 'excavatorTime')) { & $want 'excavatorTime' 134 ($top + 23) 3 4 '0#:##' @(13, 14) 'timer' $null }
-                & $want 'excavatorPower' 268 ($top + 28) 4 4 @('#%', '##%', '100%') @(13, 14) 'percent' $null
+                # (FULL stands there once it has all its power: read as 61% at 0.61, and as 3 by the panel's reader.)
+                & $want 'excavatorPower' 268 ($top + 28) 4 4 @('#%', '##%', '100%') @(13, 14) 'percent' @{ score = 0.7; only = $true }
+            }
+        }
+        { $_ -in 'mobiledefense', 'sabotage' } {
+            if (((& $taken 'target') -or $v.Contains('target') -or $v.Contains('targetShields')) -and (& $asks 'targetShields')) {
+                $at = $(if ($mode -eq 'sabotage') { @(75, 188) } else { @(77, 113) })
+                foreach ($f in & $lengths 'targetShields' 1) { & $want 'cryopodShields' $at[0] $at[1] 3 3 $f @(13, 14) 'number' @{ hue = 'cyan'; after = $false; pick = 'whole' } }
             }
         }
         'defense' { if ((& $taken 'cryopodShields') -lt 10000 -and ((& $taken 'cryopodHealth') -or $v.Contains('cryopodHealth') -or $v.Contains('cryopodShields'))) { foreach ($f in '####', '###', '##', '#') { & $want 'cryopodShields' 76 135 3 3 $f @(13, 14) 'number' @{ hue = 'cyan'; after = $false; pick = 'whole' } } } }
+    }
+}
+
+function Select-PantheonLiveNumberLongest {
+    # Of one number's fits in several lengths, longest first, the one that is the whole number: the longest that fits nearly as well as the
+    # best. (2026-12-27) The first digits of a number always fit a little better than all of it (14 in 14795), so a longer one that
+    # begins like the best is taken too when the digits it adds fit well by themselves.
+    param($Fits)
+    $best = $null; foreach ($f in $Fits) { if (-not $best -or $f.read.Score -gt $best.read.Score) { $best = $f } }
+    foreach ($f in $Fits) {
+        if ($f.read.Score -ge $best.read.Score - 0.05) { return $f }
+        $n = ([string]$f.read.Text).Length; $m = ([string]$best.read.Text).Length
+        if ($f.want.kind -eq 'number' -and $n -gt $m -and ([string]$f.read.Text).StartsWith([string]$best.read.Text) -and [math]::Abs($f.read.X - $best.read.X) -le 2 -and
+            ($n * $f.read.Score - $m * $best.read.Score) / ($n - $m) -ge 0.7) { return $f }
     }
 }
 
@@ -5208,10 +6082,10 @@ function Select-PantheonLiveNumber {
     # A percentage's short form fits the end of a longer one (7% in 97%), and the start of shields (1 in 1106): the longest that fits nearly as well is the one judged.
     $fits = @(@($Reads) | Where-Object { $_ -and $_.read -and $_.read.Value -ge 0 -and $_.read.Score -ge $_.want.score })
     if ($fits.Count -and ($fits[0].want.kind -eq 'percent' -or $fits[0].want.pick -eq 'whole')) {
-        $best = ($fits | ForEach-Object { $_.read.Score } | Measure-Object -Maximum).Maximum
-        $fits = @($fits | Where-Object { $_.read.Score -ge $best - 0.05 })[0]
+        $fits = Select-PantheonLiveNumberLongest -Fits $fits
     }
-    $good = @(@($fits) | Where-Object { $_.read.Lead -ge $_.want.lead -and
+    # (2026-12-27) One that fits very well needs half the lead (13264 at 0.913 was missed with 0.0066).
+    $good = @(@($fits) | Where-Object { $_.read.Lead -ge $(if ($_.read.Score -ge 0.85) { [math]::Min(0.005, $_.want.lead) } else { $_.want.lead }) -and (-not $_.want['max'] -or $_.read.Value -le $_.want.max) -and
         ($_.want.kind -ne 'fraction' -or $_.read.Value -le $_.want.of) -and ($_.want.kind -ne 'percent' -or $_.read.Value -le 100) -and ($_.want.kind -ne 'timer' -or $_.read.Text -match '^\d\d?:[0-5]\d$') })
     if (-not $good.Count) { return $null }
     if ($good[0].want.pick -eq 'first') { return $good[0] }
@@ -5224,10 +6098,32 @@ function Merge-PantheonLiveNumbers {
     # (2026-12-26) One look's tokens with the numbers read at their own places. Reads: [{ want; read }]. What the panel's reader
     # has at a number's place goes; with no good answer the tokens stay.
     param($Tokens, $Reads)
+    # A number of the panel's reader at the place of a read, as long as it but another one.
+    $other = { param($t, $f) $t.kind -eq 'number' -and [math]::Abs($t.y - $f.read.Y - 7) -le 8 -and [math]::Abs($t.x - $f.read.X) -le 8 -and [long]$t.value -ne [long]$f.read.Value -and ([string][long]$t.value).Length -eq ([string][long]$f.read.Value).Length }
+    # Such a one goes; Armageddon's relic only gets a lead of 0, which keeps its value from being taken: its line places the exodampers.
+    $doubt = { param($tokens, $f) foreach ($t in @($tokens)) { if (-not (& $other $t $f)) { $t } elseif ($f.want.name -eq 'relic') { $t = $t.Clone(); $t.lead = 0; $t } } }
     $out = @($Tokens); $names = @(@($Reads) | ForEach-Object { $_.want.name } | Select-Object -Unique)
     foreach ($name in $names) {
-        $r = Select-PantheonLiveNumber -Reads @(@($Reads) | Where-Object { $_.want.name -eq $name }); if (-not $r) { continue }
-        $w = $r.want; $n = $r.read; $x = [int]$n.X; $y = [int]$n.Y + [int][math]::Ceiling($w.heights[0] / 2.0)
+        $of1 = @(@($Reads) | Where-Object { $_.want.name -eq $name }); $r = Select-PantheonLiveNumber -Reads $of1
+        if (-not $r) {
+            # (2026-12-27: 14795 read as 1479) Too doubtful to take, but it shows that what the panel's reader has is only a part of
+            # a longer number: that goes, and the next look may have it whole.
+            $fit = @($of1 | Where-Object { $_.want.pick -eq 'whole' -and $_.read.Value -ge 0 -and $_.read.Score -ge $_.want.score })
+            if ($fit.Count) {
+                $f = Select-PantheonLiveNumberLongest -Fits $fit
+                $out = @($out | Where-Object { -not ($_.kind -eq 'number' -and $_['hue'] -eq $f.want.hue -and [math]::Abs($_.y - $f.read.Y - 7) -le 8 -and $_.x -ge $f.read.X - 6 -and $_.x -le $f.read.X + 45 -and
+                    ([string][long]$_.value).Length -lt ([string][long]$f.read.Value).Length -and ([string][long]$f.read.Value).Contains([string][long]$_.value)) })
+            }
+            # Where only this reader counts, what the panel's has goes too.
+            foreach ($w in @($of1 | ForEach-Object { $_.want } | Where-Object { $_['only'] })) { $out = @($out | Where-Object { -not ($_.kind -in $w.kind, 'number' -and $_.x -ge $w.left - 8 -and $_.x -le $w.left + 40 -and [math]::Abs($_.y - $w.top - 8) -le 10) }) }
+            # The two readers have two different numbers of one length, and this one is not sure enough: neither counts.
+            foreach ($f in @($of1 | Where-Object { $_.want.kind -eq 'number' -and $_.read.Score -ge 0.7 -and $_.read.Lead -ge 0.003 })) { $out = & $doubt $out $f }
+            continue
+        }
+        $w = $r.want; $n = $r.read
+        # (28632: read as 28532 here and as 28637 there.) A weak fit does not win against another number of the panel's reader.
+        if ($w.kind -eq 'number' -and $n.Score -lt 0.8 -and $n.Lead -lt 0.02 -and @($out | Where-Object { & $other $_ $r }).Count) { $out = & $doubt $out $r; continue }
+        $x = [int]$n.X; $y = [int]$n.Y + [int][math]::Ceiling($w.heights[0] / 2.0)
         # (The target's two places are one number: whatever the panel's reader had on that line goes.)
         $x0 = $(if ($name -eq 'target') { 60 } elseif ($name -eq 'conduitTime') { 0 } else { $x - 6 }); $x1 = $(if ($name -eq 'target') { 200 } elseif ($w.kind -eq 'number') { $x + 8 } else { $x + 45 })
         # (And its own end, read without its first digits: 5469 of 15469.)
@@ -5497,33 +6393,36 @@ function Get-PantheonLiveLifeSupportLeft {
     $o = $a.objective
     if (-not $o.Contains('lsSteps') -or -not $o.panel -or -not $o.panel.lifeSupport) { return $null }
     $ls = $o.panel.lifeSupport
-    if (($NowMs - [long]$ls.at) -gt 30000) { return $null }
+    if ((Get-PantheonLivePlayMs -Activity $a -From ([long]$ls.at) -To $NowMs) -gt 30000) { return $null }
     $st = $o.lsSteps; $n = $st.Count
     if ($n -lt 2) { return $null }
     # A capsule: a rise of 3 points or more. A point either way is the reader's wobble (73, 74, 73 on the owner's
     # Fornax survival, 2026-12-12), which kept starting the stretch again so the time left never showed.
     $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -ge $st[$i - 1].value + 3) { $j = $i; break } }
     $last = $st[$n - 1]
+    # (2026-12-27) By the time played: a stay in the pause menu drained nothing.
+    $since = Get-PantheonLivePlayMs -Activity $a -From ([long]$last.at) -To $NowMs; $held = $NowMs - [long]$last.at - $since
     # Too short a stretch since the last capsule: the rate from the last stretch that had one (kept on the objective).
-    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Min(2147483647.0, [math]::Max(0.0, [math]::Round($last.value / $o.lsRate - ($NowMs - $last.at) / 1000.0))); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $o.lsRate) } }; return $null }
+    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Min(2147483647.0, [math]::Max(0.0, [math]::Round($last.value / $o.lsRate - $since / 1000.0))); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + $held + 1000.0 * $last.value / $o.lsRate) } }; return $null }
     # A line fitted through every step since the top, over 15 s at least: on a bright background the panel is read on
     # few looks, a step is taken late, and two steps alone gave 1:44 for several minutes (the owner's fissure Kuva
     # survival, 2026-12-12: 93% held 20 s, then 85, 81, 80 within 7 s, the screen going 88 down steadily).
     $pts = @(for ($i = $j; $i -lt $n; $i++) { $st[$i] })
     if ($pts.Count -lt 3) { return (& $useKept) }
-    $span = ($last.at - $pts[0].at) / 1000.0
+    $played = @(foreach ($p in $pts) { (Get-PantheonLivePlayMs -Activity $a -From ([long]$pts[0].at) -To ([long]$p.at)) / 1000.0 })
+    $span = $played[-1]
     if ($span -lt 15) { return (& $useKept) }
-    $mt = 0.0; $mv = 0.0; foreach ($p in $pts) { $mt += ($p.at - $pts[0].at) / 1000.0; $mv += $p.value }; $mt /= $pts.Count; $mv /= $pts.Count
-    $sxy = 0.0; $sxx = 0.0; foreach ($p in $pts) { $dt = ($p.at - $pts[0].at) / 1000.0 - $mt; $sxy += $dt * ($p.value - $mv); $sxx += $dt * $dt }
+    $mt = 0.0; $mv = 0.0; for ($i = 0; $i -lt $pts.Count; $i++) { $mt += $played[$i]; $mv += $pts[$i].value }; $mt /= $pts.Count; $mv /= $pts.Count
+    $sxy = 0.0; $sxx = 0.0; for ($i = 0; $i -lt $pts.Count; $i++) { $dt = $played[$i] - $mt; $sxy += $dt * ($pts[$i].value - $mv); $sxx += $dt * $dt }
     if ($sxx -le 0) { return $null }
     $rate = -$sxy / $sxx
     # Not draining (held at full by capsules, 2026-12-12: 99 and 100 for half a minute gave 382:18): nothing shown.
     if ($rate -lt 0.1) { return $null }
     $o['lsRate'] = $rate
-    $left = $last.value / $rate - ($NowMs - $last.at) / 1000.0
+    $left = $last.value / $rate - $since / 1000.0
     if ($left -gt 900) { return $null }
     # (2026-12-15) until: when it runs out (Unix ms), for the overlay to count down by itself between the helper's looks.
-    return @{ seconds = [int][math]::Min(2147483647.0, [math]::Max(0.0, [math]::Round($left))); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $rate) }
+    return @{ seconds = [int][math]::Min(2147483647.0, [math]::Max(0.0, [math]::Round($left))); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + $held + 1000.0 * $last.value / $rate) }
 }
 
 function Add-PantheonLiveSiphonSample {
@@ -5624,9 +6523,14 @@ function Add-PantheonLiveSquadSample {
     $ownNow = $(if ($null -ne $st.ring.value) { [int]$st.ring.value } elseif ($a.objective.panel.reactant) { [int]$a.objective.panel.reactant.value } else { $null })
     if ($null -ne $ownNow) { $oh = $st.own; if ($oh.Count -eq 0 -or $oh[$oh.Count - 1].value -ne $ownNow) { [void]$oh.Add(@{ at = $At; value = $ownNow }) } }
     $mates = @($a.players | Where-Object { $_ -ne $Live.self -and -not ($a.left -contains $_) })
-    $k = -1
+    # (2026-12-27) A row is a teammate by its height, not by its number: with the first drop faded away the second teammate's count
+    # was taken for the first's. The first stands at y 192, each further one 55 lower (11 of 11 pictures of one mission). Where
+    # no count stands at such a height, the order counts as before.
+    $place = { param($y) $i = [int][math]::Round(($y - 192) / 55.0); if ($i -ge 0 -and $i -le 2 -and [math]::Abs($y - 192 - 55 * $i) -le 8) { $i } else { -1 } }
+    $placed = @(@($Rows) | Where-Object { $_ -and "$($_.text)" -match '^\d{1,2}$' -and (& $place $_.y) -ge 0 }).Count -gt 0
+    $n = -1
     foreach ($r in @($Rows)) {
-        $k++
+        $n++; $k = $(if ($placed) { & $place $r.y } else { $n }); if ($k -lt 0) { continue }
         if ("$($r.text)" -notmatch '^\d{1,2}$' -or [int]$r.text -gt 10) { continue }
         $v = [int]$r.text
         $row = $st.rows["$k"]
@@ -5764,7 +6668,10 @@ function Update-PantheonLiveFile {
     # Reads what the game added to EE.log since the last look. A new game session's log is told by a file shorter than
     # what was read of it, or (2026-12-19) by first bytes that are not the ones read: the game started again and wrote
     # a log already as long as the old one was read when the helper looked (a small old log, the helper held up).
-    param($Live)
+    # (2026-12-28) MaxBytes, MaxMs: how much one look reads at most and how long it feeds lines, for the helper's loop; the rest
+    # comes with the next look, and the trades are made once the log is read to its end. 0: the usual piece, for as long as it takes.
+    param($Live, [int]$MaxBytes = 0, [int]$MaxMs = 0)
+    $fed = [System.Diagnostics.Stopwatch]::StartNew()
     $path = $Live.path
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
     $info = Get-Item -LiteralPath $path
@@ -5787,7 +6694,7 @@ function Update-PantheonLiveFile {
     try {
         $fs = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
         [void]$fs.Seek($Live.offset, [IO.SeekOrigin]::Begin)
-        $want = [int][math]::Min($script:LiveChunkBytes, $info.Length - $Live.offset)
+        $want = [int][math]::Min($(if ($MaxBytes -gt 0) { $MaxBytes } else { $script:LiveChunkBytes }), $info.Length - $Live.offset)
         $buf = New-Object byte[] $want
         $got = 0
         while ($got -lt $want) { $n = $fs.Read($buf, $got, $want - $got); if ($n -le 0) { break }; $got += $n }
@@ -5842,16 +6749,19 @@ function Update-PantheonLiveFile {
         }
         if ($null -ne $Live.watchBuffer) { $Live.watchBuffer.AddRange([string[]]$slice) }
         $done += $n
-        if ($done -lt $lines.Count -and (Test-PantheonRequestWaiting)) {
+        if ($done -ge $lines.Count) { break }
+        $asked = Test-PantheonRequestWaiting
+        if ($asked -or ($MaxMs -gt 0 -and $fed.ElapsedMilliseconds -ge $MaxMs)) {
             $pos = -1
             for ($i = 0; $i -lt $done; $i++) { $pos = [Array]::IndexOf($buf, [byte]10, $pos + 1) }
             $Live.offset = $Live.offset - $got + $pos + 1; $Live.carry = ''
-            $Live.stoppedForRequest = [long]$Live.stoppedForRequest + 1
+            if ($asked) { $Live.stoppedForRequest = [long]$Live.stoppedForRequest + 1 }
             break
         }
     }
     # (made again from all the session's trade lines: on a made-up log with 438 trades 0.4 s and more, so with a
     # request waiting it is left for the next look)
+    if ($MaxBytes -gt 0 -and $Live.offset -lt $Live.fileLength) { return $true }
     if ($Live.tradeDirty -and -not (Test-PantheonRequestWaiting)) { Update-PantheonLiveTrades -Live $Live }
     return $true
 }
@@ -5883,7 +6793,7 @@ function Get-PantheonLiveView {
         if (-not $a) { return $null }
         [ordered]@{
             kind = $a.kind; name = $a.name; node = $a.node; missionType = $a.missionType; steelPath = ([bool]$a.steelPath -and -not ($a.Contains('nightwalk') -and $a['nightwalk'])); nightwalk = [bool]($a.Contains('nightwalk') -and $a['nightwalk']); fissure = [bool]$a.fissure
-            state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; spawnedAt = $a['spawnedAt']; extractAt = $a['extractAt']; extractPos = $a['extractPos']; tileset = (Get-PantheonLiveTileset -Activity $a); squad = $a.squad; players = @($a.players); frames = (Get-PantheonLiveSquadFrames -Activity $a)
+            state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; spawnedAt = $a['spawnedAt']; extractAt = $a['extractAt']; extractPos = $a['extractPos']; wayOutPos = $(if ($a.Contains('wayOut')) { $a['wayOut'].pos } else { $null }); pausedAt = $(if ($a.Contains('pausedAt') -and $a['pausedAt'] -and -not $a['pauseLeftAt'] -and -not $a.endedAt) { $a['pausedAt'] } else { $null }); pausedMs = (Get-PantheonLivePausedMs -Activity $a -From ([long]$a.startedAt) -To $(if ($a.endedAt) { [long]$a.endedAt } elseif ($a.Contains('pausedAt') -and $a['pausedAt']) { [long]$a['pausedAt'] } else { $NowMs })); tileset = (Get-PantheonLiveTileset -Activity $a); squad = $a.squad; players = @($a.players); frames = (Get-PantheonLiveSquadFrames -Activity $a)
             # (2026-12-23) An Archimedea chain's mission: kind (CT_LAB | CT_HEX), n of `of`, elite ($true, $false, or $null
             # when the log does not say), its deviation and risks as codes (the ones applied, when Elite is known).
             archimedea = $(if ($a.Contains('archimedea') -and $a['archimedea']) { $ar = $a['archimedea']; [ordered]@{ kind = $ar.kind; n = $ar.n; of = $ar.of; elite = $ar.elite; deviation = $ar.deviation; risks = @($ar.risks) } } else { $null })
@@ -5914,13 +6824,21 @@ function Get-PantheonLiveView {
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
             # (2026-12-18) Each reward screen as read by itself: rewards with platinum and Ducats, the pick (RelicScreen.psm1).
             relicReads = $(if ($a.Contains('relicReads')) { @($a['relicReads']) } else { @() })
-            bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; phaseAt = $(if ($_['phaseAt']) { $_['phaseAt'] } else { $null }); bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
+            bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; pausedMs = $(if ($_.killedAt) { Get-PantheonLivePausedMs -Activity $a -From ([long]$_.spawnedAt) -To ([long]$_.killedAt) } else { 0 }); phaseAt = $(if ($_['phaseAt']) { $_['phaseAt'] } else { $null }); bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             ownPositions = @(if ($a.Contains('ownPositions')) { $a['ownPositions'] | ForEach-Object { [ordered]@{ at = $_.at; pos = $_.pos } } })
+            nearPositions = @(if ($a.Contains('nearPositions')) { $a['nearPositions'] | ForEach-Object { [ordered]@{ at = $_.at; pos = $_.pos } } })
             clockOffMs = (Get-PantheonLiveClockOff -Live $Live)
             events = @(if ($a.Contains('mapEvents')) { $a['mapEvents'] })
+            # (2026-12-28) What was said on the radio, once Pantheon.Radio.psm1 has given it words: the newest 80.
+            radio = @(if ($a.Contains('radio')) { $a['radio'] | Select-Object -Last 80 | Where-Object { $_.Contains('text') -and -not $_.Contains('repeat') -and [long]$_.at -ge [long]$a.startedAt } | ForEach-Object { [ordered]@{ at = $_.at; text = $_.text; topic = $_.topic; who = $_.who; words = $_['words']; told = $_.Contains('told') } } })
             jumps = @(if ($a.Contains('jumps')) { $a['jumps'] | ForEach-Object { [ordered]@{ at = $_.at; pos = $_.pos } } }); beaconAt = $a['beaconAt']
             guarded = @(if ($a.Contains('guarded')) { $a['guarded'] | ForEach-Object { [ordered]@{ at = $_.at; pos = $_.pos } } })   # where a Defense's targets stand
+            # The level's tiles in its own order (index 0 first), and the path of the squad's start: on Fornax the start's tile is
+            # names[N] of "/Layer255/LayerN/".
+            tileList = $(if ($a.Contains('tileList')) { [ordered]@{ set = $a['tileList'].set; names = @($a['tileList'].names) } } else { $null }); startPath = $a['startPath']
             tileNames = @(if ($a.Contains('tileNames')) { $a['tileNames'].Keys })
+            openJob = $(if ($a.Contains('openJob') -and $a['openJob']) { [ordered]@{ name = $a['openJob'].name; at = $a['openJob'].at; doneAt = $a['openJob'].doneAt; planned = @($a['openJob'].planned | ForEach-Object { Get-PantheonLiveOpenStageName -Leaf $_ })
+                    stages = @($a['openJob'].stages | ForEach-Object { [ordered]@{ name = $_.name; at = $_.at; beganAt = $_.beganAt; doneAt = $_.doneAt; failed = $_.failed; bonus = $_.bonus; pos = $_.pos } }) } } else { $null })
             exolizers = @(if ($a.Contains('exolizers')) { $a['exolizers'].Values | ForEach-Object { [ordered]@{ pos = $_.pos; state = $_.state; at = $_.at } } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
             screens = @($a.screens.Keys | Sort-Object | ForEach-Object { [ordered]@{ name = $_; count = $a.screens[$_] } })
@@ -5960,4 +6878,4 @@ function Get-PantheonLiveView {
     return $view
 }
 
-Export-ModuleMember -Function Merge-PantheonLiveLifeSupport, Get-PantheonLiveNumberWants, Select-PantheonLiveNumber, Merge-PantheonLiveNumbers, Get-PantheonLiveBoosterColumnKept, Get-PantheonLiveClockOff, Get-PantheonLiveNodeNames, Get-PantheonLiveTileset, Set-PantheonLiveKillShares, Test-PantheonLive1999Mission, Get-PantheonLiveHexOverrides, Test-PantheonRequestWaiting, Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLineWords, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonLiveExcavatorRings, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Get-PantheonLiveViewTimes, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings, Get-PantheonLiveTargetHealth
+Export-ModuleMember -Function Add-PantheonLiveEvent, Add-PantheonLiveMapEvent, Set-PantheonLiveMapField, Get-PantheonLivePausedMs, Merge-PantheonLiveLifeSupport, Get-PantheonLiveNumberWants, Select-PantheonLiveNumber, Merge-PantheonLiveNumbers, Get-PantheonLiveBoosterColumnKept, Get-PantheonLiveClockOff, Get-PantheonLiveNodeNames, Get-PantheonLiveTileset, Set-PantheonLiveKillShares, Test-PantheonLive1999Mission, Get-PantheonLiveHexOverrides, Test-PantheonRequestWaiting, Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLineWords, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonLiveExcavatorRings, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Get-PantheonLiveViewTimes, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings, Get-PantheonLiveTargetHealth

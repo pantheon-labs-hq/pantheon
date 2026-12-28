@@ -11,7 +11,7 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $helper = Join-Path (Split-Path -Parent $PSScriptRoot) 'helper'
-if (-not ('Pantheon.TrailWide' -as [type])) { Add-Type -LiteralPath (Join-Path $helper 'PantheonTrailWide.cs'), (Join-Path $helper 'PantheonTileLib.cs') -ReferencedAssemblies $References }
+if (-not ('Pantheon.TrailWide' -as [type])) { Add-Type -LiteralPath (Join-Path $helper 'PantheonTrailWide.cs'), (Join-Path $helper 'PantheonTileLib.cs'), (Join-Path $helper 'PantheonTileCommon.cs') -ReferencedAssemblies $References }
 [Pantheon.TrailWide]::Threads = $Threads
 foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter '*.looks' | Sort-Object Name)) {
     $wide = [Pantheon.TrailWide]::FromKept($file.FullName)

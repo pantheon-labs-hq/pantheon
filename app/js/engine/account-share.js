@@ -39,7 +39,7 @@
   // The in-game name as it is kept: the platform's symbol DE's profile adds after it (a private-use character), spaces
   // at the ends and < > taken out; at most 40 characters. '' when there is none.
   function cleanName(name) {
-    return String(name == null ? '' : name).replace(/[\uE000-\uF8FF<>\u0000-\u001F]/g, '').trim().slice(0, MAX_NAME);
+    return String(name == null ? '' : name).replace(/[\uE000-\uF8FF<>\u0000-\u001F\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim().slice(0, MAX_NAME);
   }
 
   // A value copied with the never-list taken out and its size held in. Returns undefined for what cannot be kept.

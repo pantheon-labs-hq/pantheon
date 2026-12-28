@@ -13,7 +13,7 @@
 
 (function (global) {
   let table = { names: {}, icons: {}, tilesets: {}, rooms: {}, plain: {}, weapons: [] };
-  // The curated table (app/data/labels.json): { names: { key: { name, source } }, icons: { id: { id | file | glyph, source } } }.
+  // The curated table (app/data/labels.json): { names: { key: { name, place, source } }, icons: { id: { id | file | glyph, source } } }.
   // A key is a game id ("/Lotus/..."), or a bare code as the game writes it in its log or its world state.
   function setTable(t) {
     table = { names: (t && t.names) || {}, icons: (t && t.icons) || {}, tilesets: (t && t.tilesets) || {}, rooms: (t && t.rooms) || {}, plain: (t && t.plain) || {}, weapons: ((t && t.weapons) || []).map(([rx, words]) => [new RegExp(rx), words]) };
@@ -112,6 +112,13 @@
     return known || (node ? 'Unnamed place' + (node[1] === 'Tau' ? ' in Tau' : '') + ' (' + node[2] + ')' : readable(k));
   }
 
+  // (2026-12-27) A star chart node DE's export leaves out (every Railjack mission, the Junctions, the Sanctuary's), with
+  // its planet or region: "Sover Strait (Earth Proxima)". '' for a code the table has no name for.
+  function placed(code) {
+    const k = String(code == null ? '' : code), n = k && !k.includes('/') && Object.prototype.hasOwnProperty.call(table.names, k) ? table.names[k] : null;
+    return n && n.name ? n.name + (n.place ? ' (' + n.place + ')' : '') : '';
+  }
+
   // The pictures to try for a game thing, best first (each one the page asks the helper for in turn), and the glyph
   // to show when none can be had: { ids: [game ids], file (a wiki file the shop table names), glyph }.
   //   ids: the id itself, its form without /StoreItems/, a blueprint's product, the curated table's stand-in.
@@ -187,7 +194,7 @@
     return s.replace(/( - )([A-Z][A-Z' -]{3,}[A-Z])(?![a-z])/g, (m, dash, caps) => dash + usual(caps));
   }
 
-  const api = { setTable, weapon, mission, bare, tileset, room, curated, readable, looksBad, usable, name, icon, glyphFor, plain, tail, inSentence, noArticle };
+  const api = { setTable, weapon, mission, bare, tileset, room, curated, readable, looksBad, usable, name, placed, icon, glyphFor, plain, tail, inSentence, noArticle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

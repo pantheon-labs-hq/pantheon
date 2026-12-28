@@ -40,4 +40,11 @@
     return c.items.length === 2 && c.items[0].n === 3 && c.items[1].n === 1 && c.items[1].rank === 30 && H.clean({}) === null && H.clean(null) === null
       && ok.ok && ok.known && !('extra' in ok.data) && !bad.ok;
   });
+
+  T('social: what friends write in squads, goals and lists is shown without characters that turn the reading direction', () => {
+    const W = window, NOW = 1766000000000, bad = 'Mot\u202e\u2066x\u200f', turn = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+    const all = [W.PantheonSquads.clean({ id: 'a', what: bad, slots: 1, at: NOW, state: 'open', note: bad, joined: [{ tag: 'x', name: bad }] }), W.PantheonHelpGoals.clean({ goals: [{ item: bad, n: 1, missing: [{ part: bad, n: 1 }] }] }),
+      W.PantheonHelpRelics.clean({ owned: [], needs: [bad] }), W.PantheonHelpTrades.clean({ items: [{ item: bad, n: 1 }] }), W.PantheonAccountShare.cleanName(bad), W.PantheonThreads.clean({ comments: [{ id: 'c', from: 'A'.repeat(43), name: 'A\u200bna', text: 'x', at: 5 }] }, NOW).comments[0].name];
+    return all.every(x => x && !turn.test(JSON.stringify(x))) && all[0].what.startsWith('Mot') && all[5] === 'Ana';
+  });
 })(window.PantheonTest);

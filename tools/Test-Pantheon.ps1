@@ -28,6 +28,9 @@ $script:runChanged = [bool]$Changed; $script:runBase = [string]$Base; $script:ru
 $script:shardTags = [string]$ShardOwn; $script:shardFolder = [string]$ShardDir
 Remove-Variable -Name Changed, Base, Plan, Serial, ShardOwn, ShardDir -Scope Script
 $script:isShard = [bool]$script:shardTags
+# (2026-12-27) The first line here runs once Windows has read and checked the whole script: the main run waits for this
+# file before it starts the next run beside it (Start-TestShards).
+if ($script:isShard) { try { [IO.File]::WriteAllText((Join-Path $script:shardFolder 'started.txt'), 'started') } catch { } }
 # What this run was started on: a run beside it started on another copy (the script changed in between) gives its checks
 # by other line numbers, and the main run says so instead of printing them.
 $script:selfHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
@@ -215,6 +218,11 @@ function Start-TestShards {
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-ShardOwn', ($g -join ','), '-ShardDir', ('"' + $dir + '"'))
         $proc = Start-Process -FilePath $me.Path -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $dir 'output.txt') -RedirectStandardError (Join-Path $dir 'errors.txt')
         try { $proc.PriorityClass = $me.PriorityClass } catch { }
+        # (2026-12-27) One after another: the PC's virus scanner checks this whole script (3 MB) at each start. Three at
+        # once kept it on three cores for some 15 seconds, and a Pantheon in use on the PC stood still for 8 to 15 seconds
+        # at that same moment, seen three times. At most a minute each, and no longer than the run beside lives.
+        $upWatch = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath (Join-Path $dir 'started.txt')) -and -not $proc.HasExited -and $upWatch.ElapsedMilliseconds -lt 60000) { Start-Sleep -Milliseconds 200 }
         foreach ($t in $g) { $script:delegated[$t] = $n }
         $script:shards += [pscustomobject]@{ n = $n; tags = ($g -join ', '); proc = $proc; dir = $dir }
     }
@@ -768,7 +776,8 @@ $sdRun = [powershell]::Create()
     $hungGo = $hungRun.BeginInvoke()
     # ready once it has taken one call (its runspace can take a moment to start); then counted from nought
     $probe = New-Object System.Net.Sockets.TcpClient; $probe.Connect([System.Net.IPAddress]::Loopback, $hungPort)
-    for ($i = 0; $i -lt 100 -and $hungBox.n -lt 1; $i++) { Start-Sleep -Milliseconds 50 }
+    for ($i = 0; $i -lt 1200 -and $hungBox.n -lt 1; $i++) { Start-Sleep -Milliseconds 50 }   # (up to a minute: on a busy PC the call was counted after the reset, 2026-12-27)
+    if ($hungBox.n -lt 1) { throw 'the server that never answers did not start within a minute' }
     $probe.Close(); $hungBox.n = 0
     # refused: a port just closed
     $refL = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $refL.Start(); $refPort = $refL.LocalEndpoint.Port; $refL.Stop()
@@ -3353,6 +3362,14 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $m = [Pantheon.Vision]::ReadLargeMap($full); $atSpot[$k] = $(if ($m.Found -and $m.Area.Contains($m.ArrowX, $m.ArrowY)) { $m.ArrowAngle } else { -1 }); $full.Dispose()
     }
     Test-Check 'large map found at the arrow''s fixed spot (no icons needed): up and right' { (& $near $atSpot['map-up'] 0) -and (& $near $atSpot['map-right'] 90) }
+    # (2026-12-27) Its place follows the picture's shape: the same crop on a 16:9 picture sits as far right of the middle.
+    $wideShape = New-Object System.Drawing.Bitmap(1500, 844, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $crop = New-Object System.Drawing.Bitmap((Join-Path $mapDir 'map-right.png'))
+    $g = [System.Drawing.Graphics]::FromImage($wideShape); $g.Clear([System.Drawing.Color]::FromArgb(60, 50, 45)); $g.DrawImage($crop, (New-Object System.Drawing.Rectangle(870, 330, $crop.Width, $crop.Height))); $g.Dispose(); $crop.Dispose()
+    $m169 = [Pantheon.Vision]::ReadLargeMap($wideShape); $wideShape.Dispose()
+    Test-Check 'large map (2026-12-27): the arrow''s place is measured from the middle by the height, on 21:9 and 16:9 pictures, and it is found on a 16:9 one' {
+        $at = @(foreach ($z in @(2000, 844), @(2560, 1080), @(3440, 1440), @(1600, 900), @(1920, 1080), @(2560, 1440)) { $q = [Pantheon.Vision]::LargeArrow($z[0], $z[1]); "$($q.X),$($q.Y)" }) -join ' '
+        $ok = $at -eq '1300,421 1664,539 2232,719 1120,449 1344,539 1792,719' -and $m169.Found -and (& $near $m169.ArrowAngle 90) -and [math]::Abs($m169.ArrowX - 1050) -le 12
+        if (-not $ok) { Write-Host "    $at found $($m169.Found) $($m169.ArrowX),$($m169.ArrowY) $($m169.ArrowAngle)" }; $ok }
     $noMap = & $drawFrame 1305; $nm = [Pantheon.Vision]::ReadLargeMap($noMap); $mini = [Pantheon.Vision]::ReadMinimapArrow($noMap); $noMap.Dispose()
     Test-Check 'no large map or minimap arrow on a frame without them' { -not $nm.Found -and -not $mini.Found }
     # (2026-12-13) A vault Joker's code row (drawn): three cyan frames round a pink, a blue and a white symbol on a dark
@@ -3547,7 +3564,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $tsRace = New-Object Pantheon.TrailMission; $tsRm = $tsRace.Page('made-up race'); & $tsWalk $tsRm 40 0 10 10 0 0; $tsRace.Look($true, 0, 0, 0, $false)
     $tsRaceBox = [hashtable]::Synchronized(@{ Stop = $false; Steps = 0; Error = '' })
     $tsRs = [runspacefactory]::CreateRunspace(); $tsRs.Open(); $tsPs = [powershell]::Create(); $tsPs.Runspace = $tsRs
-    [void]$tsPs.AddScript({ param($m, $box) try { $k = 0; while (-not $box.Stop) { $x = 40 * ($k % 150); if (($k / 150) % 2 -ge 1) { $x = 6000 - $x }; $m.LayAt($x, 0, 10, 14); $m.AddBand($x, 0, $false); $k++; $box.Steps = $k } } catch { $box.Error = $_.Exception.Message } }).AddArgument($tsRm).AddArgument($tsRaceBox)
+    [void]$tsPs.AddScript({ param($m, $box, $gate) try { $k = 0; while (-not $box.Stop) { $x = 40 * ($k % 150); if (($k / 150) % 2 -ge 1) { $x = 6000 - $x }; [Threading.Monitor]::Enter($gate); try { $m.LayAt($x, 0, 10, 14); $m.AddBand($x, 0, $false) } finally { [Threading.Monitor]::Exit($gate) }; $k++; $box.Steps = $k } } catch { $box.Error = $_.Exception.Message } }).AddArgument($tsRm).AddArgument($tsRaceBox).AddArgument($tsRace.Gate)
     $tsRh = $tsPs.BeginInvoke()
     $tsRaceSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'trail-race') }; $tsRaceErr = New-Object System.Collections.ArrayList; $tsRaceSaves = 0
     $tsRaceUntil = [DateTime]::UtcNow.AddSeconds(4)
@@ -3759,6 +3776,14 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $nbHatch -eq 0 -and $nbLine -gt 100 }
     Test-Check 'movement trail (2026-12-18, in-game cost): the overlay''s trail drawn in C# uses only the colours the reader leaves out of its looks (band hatch, dark edge, the line fading), at 1080 and 1440 rows' {
         $tdOk -and $tdKinds.ContainsKey('x235,240,245') -and $tdKinds.ContainsKey('x12,20,28') -and $tdKinds.ContainsKey('80,230,255') -and $tdKinds.Count -ge 6 }
+    # (2026-12-27, the helper's memory) What a drawing shows, as one word (TrailDraw.Key): the same for the same drawing, another
+    # for a point moved by a pixel, another place, colour, window or second; half a pixel or less is no change.
+    $tkArea = [int[]]@(0, 0, 1920, 1080); $tkOf = { param($P, $B, $At, $C, $S) [Pantheon.TrailDraw]::Key([object[]]$P, $B, [object[]]@($At), $C, $tkArea, [long]$S) }
+    $tkMove = { param($By) $q = [object[]]@($tdPts); $q[3] = [double[]]@(($q[3][0] + $By), $q[3][1], $q[3][2]); , $q }
+    $tkWas = & $tkOf $tdPts $tdBand @(960, 540) 'cyan' 7
+    Test-Check 'movement trail (2026-12-27): the overlay draws its line again when a point, the band, the place, the colour or the second changes, and not else' {
+        $tkWas -ceq (& $tkOf (& $tkMove 0.2) $tdBand @(960, 540) 'cyan' 7) -and
+        @((& $tkOf (& $tkMove 1) $tdBand @(960, 540) 'cyan' 7), (& $tkOf $tdPts $null @(960, 540) 'cyan' 7), (& $tkOf $tdPts $tdBand @(961, 540) 'cyan' 7), (& $tkOf $tdPts $tdBand @(960, 540) 'green' 7), (& $tkOf $tdPts $tdBand @(960, 540) 'cyan' 8) | Where-Object { $_ -ceq $tkWas }).Count -eq 0 }
     # (2026-12-19, in-game cost) The overlay draws again only the part of the trail window the old line and the new one can
     # cover (TrailDraw.Extent): a walk drawn that way, frame by frame, is the very picture a whole repaint gives, band on
     # and off, at 1080 and 1440 rows, whether the paint's buffer is the whole window or just that part.
@@ -4433,8 +4458,8 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             @($hits).Count -eq 4 -and $hits[3].Value -eq 1720 -and $matchK -and $sr.plateReads -eq 2 -and $sr.nameRight -eq 2 -and $sr.levelRight -eq 1 -and
             ($scNums -eq 0 -or ($sr.numbersLabelled -eq 1 -and @($nr.Values)[0].value -eq 430 -and @($nr.Values)[0].source -eq 'scenario')) }
     } finally { Remove-Item -LiteralPath $scRoot -Recurse -Force -ErrorAction SilentlyContinue }
-    # The hit model and the estimate: a Braton hit on a level 100 Lancer with Viral 3 and Corrosive 2 is worth 2.02x its
-    # base (Grineer weakness 1.17 x armour 0.69 x Viral 2.5); shields with Magnetic 1: 2x; DPS = average hit x rate.
+    # The hit model and the estimate: a Braton hit on a level 100 Lancer with Viral 3 and Corrosive 2 is worth 1.38x its
+    # base (Grineer weakness 1.17 x armour 0.47 x Viral 2.5); shields with Magnetic 1: 2x; DPS = average hit x rate.
     $brat = Find-PantheonWeapon 'BRATON'
     $lan = Get-PantheonEnemyScaled -Record (Import-PantheonEnemies).Map['Lancer'] -Level 100
     $hf = Get-PantheonHitFactor -Weapon $brat -Faction 'Grineer' -Scaled $lan -Layer 'health' -Statuses @{ Viral = 3; Corrosive = 2 }
@@ -4443,13 +4468,16 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     foreach ($r0 in 10, 12, 11) { $est.Rates.Add($r0) }
     $hitsE = @(foreach ($v0 in 1000, 1200, 800, 2000) { [pscustomobject]@{ v = $v0; tier = $(if ($v0 -eq 2000) { 'crit1' } else { 'normal' }); status = $false; layer = 'health'; base = $v0 / 2 } })
     $e = Get-PantheonDpsEstimate -State $est -Hits $hitsE
-    Test-Check 'hit model (weakness, armour with strips, Viral, Magnetic) and the DPS estimate (average hit x measured rate)' { $brat.Name -eq 'Braton' -and $brat.FireRate -eq 8.75 -and [Math]::Abs($hf.Factor - 2.018) -lt 0.01 -and $sf.Factor -eq 2 -and $e.avgHit -eq 1250 -and $e.fireRate -eq 11 -and $e.rateFrom -eq 'ammo' -and $e.dps -eq 13750 -and $e.baseDps -eq 6875 -and $e.kinds.crit1.n -eq 1 }
+    Test-Check 'hit model (weakness, armour with strips, Viral, Magnetic) and the DPS estimate (average hit x measured rate)' { $brat.Name -eq 'Braton' -and $brat.FireRate -eq 8.75 -and [Math]::Abs($hf.Factor - 1.383) -lt 0.01 -and $sf.Factor -eq 2 -and $e.avgHit -eq 1250 -and $e.fireRate -eq 11 -and $e.rateFrom -eq 'ammo' -and $e.dps -eq 13750 -and $e.baseDps -eq 6875 -and $e.kinds.crit1.n -eq 1 }
     # Enemy names and scaling: OCR slips still find the enemy; health matches the engine's scaleEnemy.
     Test-Check 'enemy names are found from OCR slips, and fragments are refused' { (Find-PantheonEnemy 'HeavV {unner').Name -eq 'Heavy Gunner' -and (Find-PantheonEnemy 'Oharqer_').Name -eq 'Charger' -and $null -eq (Find-PantheonEnemy 'n er') }
     $en = (Import-PantheonEnemies).Map
     $hg = Get-PantheonEnemyScaled -Record $en['Heavy Gunner'] -Level 100; $cr = Get-PantheonEnemyScaled -Record $en['Crewman'] -Level 5; $la = Get-PantheonEnemyScaled -Record $en['Lancer'] -Level 30
-    # Expected values from PantheonWeapon.scaleEnemy in the browser (app/js/engine/weapon.js), 2026-11-21.
-    Test-Check 'enemy scaling matches the engine (Heavy Gunner 100, Crewman 5, Lancer 30)' { [Math]::Abs($hg.Health - 83817.54) -lt 0.5 -and $hg.Armor -eq 2700 -and [Math]::Abs($cr.Health - 115.509) -lt 0.01 -and [Math]::Abs($cr.Shield - 147.532) -lt 0.01 -and [Math]::Abs($la.Health - 1989.622) -lt 0.01 -and [Math]::Abs($la.Armor - 281.203) -lt 0.01 }
+    # Expected values from PantheonWeapon.scaleEnemy in the browser (app/js/engine/weapon.js), 2026-11-21; 2026-12-27:
+    # armour as a whole number, and a Lancer at 75, in the blend between the two curves.
+    $lb = Get-PantheonEnemyScaled -Record $en['Lancer'] -Level 75
+    Test-Check 'enemy scaling between the two curves matches the engine (Lancer 75)' { [Math]::Abs($lb.Health - 17399.0751) -lt 0.01 -and $lb.Armor -eq 1060 }
+    Test-Check 'enemy scaling matches the engine (Heavy Gunner 100, Crewman 5, Lancer 30)' { [Math]::Abs($hg.Health - 83817.54) -lt 0.5 -and $hg.Armor -eq 2700 -and [Math]::Abs($cr.Health - 115.509) -lt 0.01 -and [Math]::Abs($cr.Shield - 147.532) -lt 0.01 -and [Math]::Abs($la.Health - 1989.622) -lt 0.01 -and $la.Armor -eq 281 }
     # Trainer: a session over drawn frames logs every frame and saves on time and on fill changes; the window builds.
     $trainDir = Join-Path ([System.IO.Path]::GetTempPath()) ('pantheon-trainer-test-' + [guid]::NewGuid().ToString('N'))
     try {
@@ -4793,6 +4821,12 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
                 $rsOne.reader.found -and $rsOne.width -eq 1920 -and $rsGone -and (Test-Path -LiteralPath $rsCache) -and
                 $rsTwo.advice.pick -eq 3 -and $rsTwo.advice.why -eq 'ducats' -and ($rsOne | ConvertTo-Json -Depth 5) -notmatch 'Player'
         }
+        $rsPart = New-Object System.Drawing.Bitmap(2560, 1440); $rsG = [System.Drawing.Graphics]::FromImage($rsPart); $rsG.Clear([System.Drawing.Color]::FromArgb(18, 20, 28)); $rsF = New-Object System.Drawing.Font('Segoe UI', 24, [System.Drawing.FontStyle]::Bold)
+        $rsG.DrawString('AKSTILETTO PRIME BARREL', $rsF, [System.Drawing.Brushes]::WhiteSmoke, 1000, 480); $rsG.DrawString('NEKROS', $rsF, [System.Drawing.Brushes]::WhiteSmoke, 60, 480); $rsG.Dispose(); $rsF.Dispose()
+        $rsLines = @(try { Read-PantheonRelicPartLines -Bitmap $rsPart } catch { @{ text = $_.Exception.Message; x = 0; y = 0 } }); $rsPart.Dispose()
+        Test-Check 'Relic screen (2026-12-27): the names'' own part read alone gives the middle''s text, placed in the whole picture, and nothing from its sides' {
+            if ($rsLines.Count -ne 1 -or $rsLines[0].text -notmatch 'AKSTILETTO PRIME BARREL' -or [math]::Abs($rsLines[0].x - 1008) -gt 15 -or [math]::Abs($rsLines[0].y - 495) -gt 20) { throw (@($rsLines | ForEach-Object { "$($_.text) $($_.x),$($_.y)" }) -join '; ') }
+            $true }
         # The background job, as the helper starts it: the price list from a made-up file (PANTHEON_PRIME_PRICES), kept in
         # the data folder; the reading turned into the mission's record, the overlay's piece and the kept line.
         $rsPriceFile = Join-Path $rsData 'prices.json'
@@ -4882,6 +4916,27 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $vcSeen = @(foreach ($t in '1,234,567/5,000 Chips', '987,654/38,706 Chips', '220,000 + 300?') { $b = & $vpPic $t; try { (& (Get-Module Pantheon.VendorPrices) { param($p) Read-PantheonVendorAfterSlash -Bitmap $p -Part (New-Object System.Drawing.Rectangle 50, 325, 500, 36) } $b).text } finally { $b.Dispose() } })
             if (($vcSeen -join '|') -ne '0/5,000 Chips|0/38,706 Chips|') { Write-Output "   after the slash: $($vcSeen -join '|')" }
             ($vcSeen -join '|') -eq '0/5,000 Chips|0/38,706 Chips|' }
+        # (2026-12-27, a real panel) The comma read as a 1 at one stretch: the next ones are tried for a price with its comma.
+        Test-Check 'Vendor prices (2026-12-27): a price read without its comma is read again at the other stretches; none with it keeps the first' {
+            $vcAgain = @(foreach ($say in @('51000 Chips', '5,000 Chips'), @('51000 Chips', '5000 Chips', '51000 Chips', '5000 Chips'), @('150 Chips', '5,000 Chips')) { $b = & $vpPic '1,234,567/5,000 Chips'; try {
+                & (Get-Module Pantheon.VendorPrices) { param($p, $texts)
+                    $said = @{ n = 0; texts = $texts }
+                    function Read-PantheonRelicOcrLines { param($Bitmap) $said.n++; return @{ text = $said.texts[$said.n - 1]; x = 0; y = 0; w = 9; h = 9 } }
+                    $r = Read-PantheonVendorAfterSlash -Bitmap $p -Part (New-Object System.Drawing.Rectangle 50, 325, 500, 36); "$($r.text) $($r.looks)" } $b $say } finally { $b.Dispose() } })
+            if (($vcAgain -join '|') -ne '0/5,000 Chips 2|0/51000 Chips 4|0/150 Chips 1') { Write-Output "   read again: $($vcAgain -join '|')" }
+            ($vcAgain -join '|') -eq '0/5,000 Chips 2|0/51000 Chips 4|0/150 Chips 1' }
+        # (2026-12-27, a real panel) Its only price row, an icon and "30,000", gave no price at any look. Read alone, such a
+        # number is taken when two stretches agree and none saw a longer one that ends in it; the line above is cut off.
+        Test-Check 'Vendor prices (2026-12-27): a row that is only an icon and a number is read alone, and taken only when two stretches agree and none saw a longer number' {
+            $vnSaid = @(foreach ($say in @('B 30,000', '* 30,000', '30000', 'g 30,000'), @('30,000', '51000', '', '30.00'), @('50,000', '50,000', '1 50,000', '50,000'), @('l 50,000', '50,000', '50,000', 'x'), @('e 1,500', '', '1,500', ''), @('', '', '', '')) { $b = & $vpPic ''; try {
+                & (Get-Module Pantheon.VendorPrices) { param($p, $texts)
+                    $said = @{ n = 0; texts = $texts; heights = @() }
+                    function Read-PantheonVendorAfterSlash { param($Bitmap, $Part) $said.heights += $Part.Height; return @{ text = ''; x = 0; looks = 0 } }
+                    function Read-PantheonRelicOcrLines { param($Bitmap) $said.n++; $t = $said.texts[$said.n - 1]; if ($t) { return @{ text = $t; x = 30; y = 0; w = 9; h = 9 } } }
+                    $r = Read-PantheonVendorGaps -Bitmap $p -Gaps @([pscustomobject]@{ x = 60; y = 300; h = 20; top = 297 }); "$(@($r.lines | ForEach-Object { $_.text }) -join '+') $($said.heights)" } $b $say } finally { $b.Dispose() } })
+            $vnWant = '30,000 32| 32| 32| 32|1,500 32| 32'
+            if (($vnSaid -join '|') -ne $vnWant) { Write-Output "   a number alone: $($vnSaid -join '|')" }
+            ($vnSaid -join '|') -eq $vnWant }
         $vpApp = Join-Path $repoRoot 'app'; $vpOne = $null; $vpList = $null; $vpGone = $false; $vpProblem = ''
         try {
             $vpB = & $vpPic '987,654/38,706 Chips'
@@ -5323,7 +5378,10 @@ public class PantheonTestCloakedWindow : Form
         $lpCut = & $lpShot $lpTook.id
         $lpWatch = [System.Diagnostics.Stopwatch]::StartNew()
         while ($lpCut.state -eq 'cutting' -and $lpWatch.ElapsedMilliseconds -lt 120000) { Start-Sleep -Milliseconds 250; $lpCut = & $lpShot $lpTook.id }
-        $lpKeep = & $lpPost 'keep' $lpTook.id 'cutout'
+        # (2026-12-28: beside the game the PC can be short of memory for the cut-out; Pantheon then leaves the background, and that is checked)
+        $lpFull = $lpCut.state -eq 'plain' -and [string]$lpCut.reason -match 'too little free memory'
+        if ($lpFull) { Write-Host "      not cut out here: $($lpCut.reason)" }
+        $lpKeep = & $lpPost 'keep' $lpTook.id $(if ($lpFull) { 'plain' } else { 'cutout' })
         $lpGot = & $lpKept
         $lpW = 0; $lpH = 0; $lpCorner = -1; $lpMiddle = -1
         if ($lpGot.exists) {
@@ -5354,8 +5412,8 @@ public class PantheonTestCloakedWindow : Form
         $lpGone = (Invoke-TestRequest -Path "/api/looks/picture?key=$key1&item=$([uri]::EscapeDataString($lpItem))&config=1" -Headers $auth).Body | ConvertFrom-Json
         $lpBadSet = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"lookCutout":"maybe"}'
         $lpShareAfter = @(((Invoke-TestRequest -Path "/api/looks/pictures/share?key=$key1" -Headers $auth).Body | ConvertFrom-Json).pictures).Count
-        $lpOk = $lpBad.Status -eq 400 -and $lpFirst.Status -eq 200 -and $lpTook.cutting -and -not $lpNone -and $lpCut.state -eq 'cutout' -and $lpKeep.Status -eq 200 -and $lpGot.exists -and
-            $lpW -ge 220 -and $lpW -le 320 -and $lpH -ge 546 -and $lpH -le 640 -and $lpCorner -eq 0 -and $lpMiddle -ge 250 -and   # the made-up figure (220x545), its margin and no more
+        $lpOk = $lpBad.Status -eq 400 -and $lpFirst.Status -eq 200 -and $lpTook.cutting -and -not $lpNone -and ($lpFull -or $lpCut.state -eq 'cutout') -and $lpKeep.Status -eq 200 -and $lpGot.exists -and $lpMiddle -ge 250 -and
+            $(if ($lpFull) { $lpW -eq 547 -and $lpH -eq 720 -and $lpCorner -eq 255 } else { $lpW -ge 220 -and $lpW -le 320 -and $lpH -ge 546 -and $lpH -le 640 -and $lpCorner -eq 0 }) -and   # the made-up figure (220x545), its margin and no more
             $lpLate.Status -eq 409 -and $lpStays -and -not $lpTook2.cutting -and $lpPlain.state -eq 'plain' -and $lpNoCut.Status -eq 409 -and $lpKeep2.Status -eq 200 -and $lpSize2 -eq '547x720' -and $lpCorner2 -eq 255 -and $lpDel.removed -and -not $lpGone.exists -and $lpBadSet.Status -eq 400 -and
             $lpShare.Count -eq 1 -and $lpShare[0].item -eq $lpItem -and $lpShare[0].config -eq 1 -and $lpBytes.Length -le 102400 -and $lpAt -eq $lpBytes.Length -and
             @($lpChunks | Where-Object { @('IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND') -notcontains $_ }).Count -eq 0 -and $lpShareAfter -eq 0
@@ -5448,9 +5506,11 @@ public class PantheonTestCloakedWindow : Form
 
     } # Test-Block end
     $imp = Invoke-TestRequest -Path '/api/account/import' -Method 'POST' -Headers $auth -Body (New-TestInventoryJson -Created '1500000000000')
+    # (2026-12-27) 503: another import was being saved at that moment, and nothing was written. It is sent again, as a person would.
+    for ($i = 0; $i -lt 10 -and $imp.Status -eq 503; $i++) { Start-Sleep -Milliseconds 500; $imp = Invoke-TestRequest -Path '/api/account/import' -Method 'POST' -Headers $auth -Body (New-TestInventoryJson -Created '1500000000000') }
     $acc2 = (Invoke-TestRequest -Path '/api/accounts' -Headers $auth).Body | ConvertFrom-Json
     if (Test-Block 'account') {
-    Test-Check 'JSON import adds a second account; current account unchanged' { $imp.Status -eq 200 -and @($acc2.accounts).Count -eq 2 -and $acc2.current -eq $key1 }
+    Test-Check 'JSON import adds a second account; current account unchanged' { if ($imp.Status -ne 200) { throw "HTTP $($imp.Status): $($imp.Body)" }; $imp.Status -eq 200 -and @($acc2.accounts).Count -eq 2 -and $acc2.current -eq $key1 }
     Test-Check 'garbage import refused' { (Invoke-TestRequest -Path '/api/account/import' -Method 'POST' -Headers $auth -Body '{"hello":"world"}').Status -eq 400 }
     Test-Check 'inventory with no frames refused' { (Invoke-TestRequest -Path '/api/account/import' -Method 'POST' -Headers $auth -Body (New-TestInventoryJson -Created '1600000000000' -Suits 0)).Status -eq 400 }
     $shrink = Invoke-TestRequest -Path '/api/account/import' -Method 'POST' -Headers $auth -Body (New-TestInventoryJson -Stacks 5)
@@ -5495,7 +5555,7 @@ public class PantheonTestCloakedWindow : Form
         # Over HTTP: an import, then the helper's own collection at a quiet moment.
         $gcImp = Invoke-TestRequest -Path '/api/account/import' -Method 'POST' -Headers $auth -Body (New-TestInventoryJson -Created '1500000000000')
         $gcSeen = $null
-        for ($gi = 0; $gi -lt 20 -and -not $gcSeen; $gi++) {
+        for ($gi = 0; $gi -lt 90 -and -not $gcSeen; $gi++) {   # (2026-12-28) up to 45 s: with the log followed it waits half a minute for the jobs after an import
             Start-Sleep -Milliseconds 500
             $gcPerf = (Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body | ConvertFrom-Json
             $gcSeen = @($gcPerf.steps | Where-Object { $_.step -eq 'a full collection after an import' }) | Select-Object -First 1
@@ -5978,6 +6038,19 @@ $ok = [bool](
         $bare.Count -eq 0 -and (ConvertFrom-PantheonUserInfoCookie -Value $cookie).best -eq '5a5a5a5aaaaaaaaaaaaa0002'
     }
     Test-Check 'connect: the throwaway browser is launched read-only of the user real browser (own user-data-dir, warframe.com only, in the module source)' { $src = Get-Content (Join-Path $repoRoot 'helper\Pantheon.Connect.psm1') -Raw; $src -match '--user-data-dir=' -and $src -match 'warframe\.com/user' -and $src -notmatch 'taskkill' }
+    Test-Check 'connect: the folder of the throwaway browser is quoted wherever a browser is started (a Windows user name may hold a space), so the folder used is the folder deleted' {
+        $given = @(Get-ChildItem (Join-Path $repoRoot 'helper') -Filter '*.psm1' | Select-String -Pattern '"--user-data-dir=.' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Value })
+        $given.Count -ge 3 -and @($given | Where-Object { $_ -ne '"--user-data-dir=`' }).Count -eq 0
+    }
+    Test-Check 'connect: a throwaway profile left by a run that ended during a sign-in is deleted at the next start' {
+        $lone = Join-Path $env:PANTHEON_HOME 'connect left'; $made = Join-Path $lone 'connect-browser\Default'
+        [void](New-Item -ItemType Directory -Path $made -Force); [IO.File]::WriteAllText((Join-Path $made 'Cookies'), 'made up')
+        $gone = Clear-PantheonConnectLeftover -Settings ([pscustomobject]@{ DataRoot = $lone })
+        $src = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'))
+        $ok = $gone -and -not (Test-Path (Join-Path $lone 'connect-browser')) -and (Clear-PantheonConnectLeftover -Settings ([pscustomobject]@{ DataRoot = $lone })) -and $src -match 'if \(-not \(Clear-PantheonConnectLeftover -Settings \$settings\)\)'
+        Remove-Item -LiteralPath $lone -Recurse -Force
+        $ok
+    }
     Test-Check 'browsers: the supported set is the Chromium ones, ranked, and never Firefox' { $names = Get-PantheonBrowserNames; $names -contains 'Google Chrome' -and $names -contains 'Microsoft Edge' -and $names -contains 'Brave' -and $names -contains 'Vivaldi' -and $names -contains 'Opera' -and $names -contains 'Chromium' -and -not ($names -contains 'Firefox') }
     Test-Check 'browser ranking: Chrome beats Edge beats Brave beats Opera when several are installed' { (Select-PantheonBrowserByName -Names @('Opera', 'Brave', 'Microsoft Edge', 'Google Chrome')).name -eq 'Google Chrome' -and (Select-PantheonBrowserByName -Names @('Opera', 'Brave', 'Microsoft Edge')).name -eq 'Microsoft Edge' -and (Select-PantheonBrowserByName -Names @('Opera', 'Brave')).name -eq 'Brave' -and (Select-PantheonBrowserByName -Names @('Opera', 'Vivaldi')).name -eq 'Vivaldi' }
     Test-Check 'browser ranking: an unsupported browser alone picks none' { $null -eq (Select-PantheonBrowserByName -Names @('Firefox', 'Safari')) }
@@ -8517,106 +8590,9 @@ info={
     }
     } # Test-Block end
     if (Test-Block 'tiles') {
-    # (2026-12-22, plan 56b) The tile atlas: made-up levels only (TileSynth: a few tile shapes laid out, turned any way,
-    # joined by narrow passages; no real map). Cut into rooms, matched across levels, named from the levels' lists.
-    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Tiles.psm1') -Force
-    Import-PantheonTilesType
-    $tlLib = [Pantheon.TileSynth]::Library(); $tlOpt = New-Object Pantheon.TileOptions; $tlOpt.Reach = 90
-    $tlMake = {
-        param([int]$Count, [int]$Seed, [bool]$Lists, [string]$Set)
-        $rnd = New-Object Random($Seed); $made = @()
-        for ($l = 0; $l -lt $Count; $l++) {
-            $tiles = New-Object 'System.Collections.Generic.List[Pantheon.SynthTile]'; $turns = New-Object 'System.Collections.Generic.List[double]'
-            $pick = @(0..5 | Sort-Object { $rnd.Next() } | Select-Object -First (3 + $rnd.Next(3)))
-            foreach ($k in $pick) { $tiles.Add($tlLib[$k]); $turns.Add($rnd.NextDouble() * 2 * [Math]::PI) }
-            $truth = $null; $lv = [Pantheon.TileSynth]::Level(('L' + $l), $Set, $tiles, $turns, $Lists, 8, [ref]$truth)
-            $made += , @{ Level = $lv; Truth = $truth; Pick = $pick }
-        }
-        return , $made
-    }
-    # One level of four tiles: four rooms, each lying on one tile (IoU 0.9 and up); doors: the ends 1, the middle 2.
-    $tlOne = & $tlMake 1 3 $true 'Synth'
-    $tlCut = [Pantheon.TileLearner]::Cut($tlOne[0].Level, $tlOpt)
-    $tlScore = [Pantheon.TileSynth]::Score($tlCut, $tlOne[0].Truth)
-    $tlFits = @(for ($tlI = 0; $tlI -lt $tlCut.Rooms.Count; $tlI++) { [math]::Round($tlScore[2 * $tlI + 1], 2) })
-    $tlOnTiles = @(@(for ($tlI = 0; $tlI -lt $tlCut.Rooms.Count; $tlI++) { [int]$tlScore[2 * $tlI] }) | Sort-Object -Unique)
-    $tlDoors = @($tlCut.Rooms | Sort-Object Cx | ForEach-Object { $_.Doors })
-    Test-Check 'tiles (plan 56b): a made-up level is cut into its rooms at the narrow passages, one room a tile (IoU 0.9 and up), the end rooms with one door and the others two' {
-        $n = $tlOne[0].Pick.Count
-        if ($tlCut.Rooms.Count -ne $n -or @($tlFits | Where-Object { $_ -lt 0.9 }).Count) { Write-Host ('      rooms ' + $tlCut.Rooms.Count + ' of ' + $n + ', fits ' + ($tlFits -join ' ') + ', doors ' + ($tlDoors -join ' ')) }
-        $tlCut.Rooms.Count -eq $n -and $tlOnTiles.Count -eq $n -and @($tlFits | Where-Object { $_ -lt 0.9 }).Count -eq 0 -and
-            $tlDoors[0] -eq 1 -and $tlDoors[-1] -eq 1 -and @($tlDoors[1..($n - 2)] | Where-Object { $_ -ne 2 }).Count -eq 0
-    }
-    # (2026-12-23) Slivers: a basin under MinRoom is a passage, not a room, and the rooms on its two sides meet at a door.
-    # A level cut into far more rooms than its list names is kept whole: no rooms, marked whole.
-    $tlRow = New-Object 'System.Collections.Generic.List[Pantheon.SynthTile]'; foreach ($tlK in 0, 2, 4) { $tlRow.Add($tlLib[$tlK]) }
-    $tlFlat = New-Object 'System.Collections.Generic.List[double]'; foreach ($tlK in 0, 2, 4) { $tlFlat.Add(0) }
-    $tlRowTruth = $null; $tlRowLv = [Pantheon.TileSynth]::Level('Row', 'Synth', $tlRow, $tlFlat, $true, 8, [ref]$tlRowTruth)
-    $tlOptBig = New-Object Pantheon.TileOptions; $tlOptBig.Reach = 90; $tlOptBig.MinRoom = 7000   # the straight (about 6100 px) is under it
-    $tlRowAll = [Pantheon.TileLearner]::Cut($tlRowLv, $tlOpt); $tlRowBig = [Pantheon.TileLearner]::Cut($tlRowLv, $tlOptBig)
-    $tlRowNames = @($tlRowBig.Rooms | ForEach-Object { $sc = [Pantheon.TileSynth]::Score($tlRowBig, $tlRowTruth); $tlLib[(0, 2, 4)[[int]$sc[2 * $_.Index]]].Name }) -join ','
-    $tlRowLv.Tiles = [string[]]@('Synth/HallSquare'); $tlOptWhole = New-Object Pantheon.TileOptions; $tlOptWhole.Reach = 90; $tlOptWhole.WholeAdd = 0
-    $tlRowIn = New-Object 'System.Collections.Generic.List[Pantheon.TileLevelInput]'; $tlRowIn.Add($tlRowLv)
-    $tlRowAt = [Pantheon.TileLearner]::Learn($tlRowIn, $tlOptWhole); $tlRowJson = [Pantheon.TileLearner]::ToJson($tlRowAt) | ConvertFrom-Json
-    $tlTooMany = @([Pantheon.TileLearner]::TooMany(31, $null, $tlOpt), [Pantheon.TileLearner]::TooMany(30, $null, $tlOpt), [Pantheon.TileLearner]::TooMany(33, [string[]](1..16 | ForEach-Object { "T$_" }), $tlOpt), [Pantheon.TileLearner]::TooMany(32, [string[]](1..16 | ForEach-Object { "T$_" }), $tlOpt), [Pantheon.TileLearner]::TooMany(6, [string[]]@('T1'), $tlOpt), [Pantheon.TileLearner]::TooMany(5, [string[]]@('T1'), $tlOpt)) -join ','
-    Test-Check 'tiles (plan 56b): a basin smaller than a room (MinRoom) is a passage and its two neighbours meet at a door; a level cut into far more rooms than its list names (over twice, and over 4 more; over 30 with no list) is kept whole, without rooms' {
-        $tlRowOk = $tlRowAll.Rooms.Count -eq 3 -and $tlRowBig.Rooms.Count -eq 2 -and $tlRowNames -eq 'Synth/HallSquare,Synth/CapRoomWide' -and @($tlRowBig.Rooms | Where-Object { $_.Doors -ne 1 }).Count -eq 0 -and
-            $tlRowAt.Cuts[0].Whole -and $tlRowAt.Cuts[0].Rooms.Count -eq 0 -and $tlRowAt.Clusters.Count -eq 0 -and $tlRowJson.levels[0].whole -eq $true -and @($tlRowJson.levels[0].rooms).Count -eq 0 -and
-            $tlTooMany -eq 'True,False,True,False,True,False'
-        if (-not $tlRowOk) { Write-Host ('      rooms ' + $tlRowAll.Rooms.Count + ' / ' + $tlRowBig.Rooms.Count + ' (' + $tlRowNames + '), doors ' + (@($tlRowBig.Rooms | ForEach-Object { $_.Doors }) -join ' ') + '; whole ' + $tlRowAt.Cuts[0].Whole + ', ' + @($tlRowJson.levels[0].rooms).Count + ' rooms; too many ' + $tlTooMany) }
-        $tlRowOk
-    }
-    # Learning: 16 levels from six tile shapes give six groups, each one tile only, each named right; quick.
-    $tlMany = & $tlMake 16 11 $true 'Synth'
-    $tlIn = New-Object 'System.Collections.Generic.List[Pantheon.TileLevelInput]'; foreach ($tlM in $tlMany) { $tlIn.Add($tlM.Level) }
-    $tlWatch = [Diagnostics.Stopwatch]::StartNew(); $tlAt = [Pantheon.TileLearner]::Learn($tlIn, $tlOpt); $tlMs = $tlWatch.ElapsedMilliseconds
-    $tlTruthOf = {
-        param($at, $made, $cl)
-        @(foreach ($m in $cl.Members) { $sc = [Pantheon.TileSynth]::Score($at.Cuts[$m.Level], $made[$m.Level].Truth); $k = [int]$sc[2 * $m.Index]; if ($k -ge 0) { $tlLib[$made[$m.Level].Pick[$k]].Name } else { 'passage' } }) | Sort-Object -Unique
-    }
-    $tlGroups = @(foreach ($cl in $tlAt.Clusters) { $tr = @(& $tlTruthOf $tlAt $tlMany $cl); [pscustomobject]@{ Name = $cl.Name; Truth = $tr; Seen = $cl.Members.Count } })
-    Test-Check 'tiles (plan 56b): 16 made-up levels of six tile shapes, turned any way, give six groups, each of one tile, each named from the levels'' lists, in under 5 s' {
-        $bad = @($tlGroups | Where-Object { $_.Truth.Count -ne 1 -or $_.Name -cne $_.Truth[0] })
-        if ($bad.Count -or $tlGroups.Count -ne 6) { Write-Host ('      groups: ' + (($tlGroups | ForEach-Object { [string]$_.Name + '=' + ($_.Truth -join '+') + ' x' + $_.Seen }) -join '; ') + ', ' + $tlMs + ' ms') }
-        $tlGroups.Count -eq 6 -and $bad.Count -eq 0 -and $tlMs -lt 5000
-    }
-    # One level's list misses a tile it holds and names one it does not: the names still come out right (80% agree).
-    $tlNoisy = & $tlMake 16 11 $true 'Synth'
-    $tlNoisy[0].Level.Tiles = [string[]](@($tlNoisy[0].Level.Tiles | Select-Object -Skip 1) + 'Synth/NotThere')
-    $tlIn2 = New-Object 'System.Collections.Generic.List[Pantheon.TileLevelInput]'; foreach ($tlM in $tlNoisy) { $tlIn2.Add($tlM.Level) }
-    $tlAt2 = [Pantheon.TileLearner]::Learn($tlIn2, $tlOpt)
-    $tlWrong2 = @(foreach ($cl in $tlAt2.Clusters) { $tr = @(& $tlTruthOf $tlAt2 $tlNoisy $cl); if ($cl.Name -and ($tr.Count -ne 1 -or $cl.Name -cne $tr[0])) { $cl.Name } })
-    $tlNamed2 = @($tlAt2.Clusters | Where-Object { $_.Name }).Count
-    # A tileset whose levels have no lists is learned unnamed: groups labelled Room 1, Room 2...
-    $tlBare = & $tlMake 10 5 $false 'Older'
-    $tlIn3 = New-Object 'System.Collections.Generic.List[Pantheon.TileLevelInput]'; foreach ($tlM in $tlBare) { $tlIn3.Add($tlM.Level) }
-    $tlAt3 = [Pantheon.TileLearner]::Learn($tlIn3, $tlOpt); $tlJson3 = [Pantheon.TileLearner]::ToJson($tlAt3) | ConvertFrom-Json
-    $tlPure3 = @(foreach ($cl in $tlAt3.Clusters) { $tr = @(& $tlTruthOf $tlAt3 $tlBare $cl); if ($tr.Count -eq 1) { 1 } }).Count
-    Test-Check 'tiles (plan 56b): a list missing a tile or naming a wrong one does not change the names; levels with no lists give unnamed groups (Room 1, Room 2...), still one tile each' {
-        if ($tlWrong2.Count -or $tlNamed2 -lt 6) { Write-Host ('      noisy: ' + $tlNamed2 + ' named, wrong: ' + ($tlWrong2 -join ', ')) }
-        $tlWrong2.Count -eq 0 -and $tlNamed2 -eq 6 -and
-            $tlAt3.Clusters.Count -eq 6 -and $tlPure3 -eq 6 -and @($tlJson3.tiles | Where-Object { $null -ne $_.name }).Count -eq 0 -and
-            (@($tlJson3.tiles | ForEach-Object { $_.label }) -join ',') -eq 'Room 1,Room 2,Room 3,Room 4,Room 5,Room 6'
-    }
-    # The kept levels on disk (maps\<id>.png and .json): learnt from there, the summary, one
-    # level's rooms for hover, the cap on kept levels, the reader of EE.log's tile lists.
-    $tlFolder = Join-Path $env:PANTHEON_HOME 'tiles'; $tlMaps = Join-Path $tlFolder 'maps'; [void](New-Item -ItemType Directory -Path $tlMaps -Force)
-    foreach ($tlM in ($tlMany | Select-Object -First 12)) {
-        $tlLv1 = $tlM.Level; Save-PantheonTileMapPicture -Grey $tlLv1.Map -W $tlLv1.W -H $tlLv1.H -Path (Join-Path $tlMaps ($tlLv1.Id + '.png'))
-        $tlBand = New-Object System.Collections.ArrayList; for ($tlK = 0; $tlK -lt $tlLv1.BandX.Length; $tlK++) { $tlBx = [double]($tlLv1.BandX[$tlK]); $tlBy = [double]($tlLv1.BandY[$tlK]); [void]$tlBand.Add(@($tlBx, $tlBy, ($tlK * 200), $false)) }
-        [IO.File]::WriteAllText((Join-Path $tlMaps ($tlLv1.Id + '.json')), ([ordered]@{ id = $tlLv1.Id; tileset = 'Synth'; mission = 'Made-up'; startedAt = 1000; mapW = $tlLv1.W; mapH = $tlLv1.H; originX = -40; originY = 25; band = @($tlBand); tiles = @($tlLv1.Tiles) } | ConvertTo-Json -Depth 5 -Compress))
-    }
-    # (The learning itself no longer runs in the helper, 2026-12-25; its functions stay until what it learned is let go.)
-    $tlSet = [pscustomobject]@{ DataRoot = $env:PANTHEON_HOME }; $tlLearn = [pscustomobject](Update-PantheonTileAtlas -Settings $tlSet -Force)
-    $tlSumR = Get-PantheonTileSummary -Settings $tlSet -WithRooms; $tlLvR = Get-PantheonTileLevel -Settings $tlSet -Id 'L0' -WithRooms; $tlLvBody = Get-PantheonTileLevel -Settings $tlSet -Id 'L0'
-    $tlRoomNames = @($tlLvR.rooms | ForEach-Object { $_.name } | Sort-Object)
-    $tlL0Names = @($tlMany[0].Pick | ForEach-Object { $tlLib[$_].Name } | Sort-Object)
-    Test-Check 'tiles (plan 56b): learnt from the kept levels on disk: the rooms are held back unless asked for; with -WithRooms each tileset''s tiles have outlines and links and a level''s rooms their tiles'' names' {
-        if (-not $tlLearn.ok -or ($tlRoomNames -join ',') -ne ($tlL0Names -join ',')) { Write-Host ('      learn ' + ($tlLearn | ConvertTo-Json -Compress) + '; L0 rooms ' + ($tlRoomNames -join ',') + ' (made of ' + ($tlL0Names -join ',') + ')') }
-        $tlLearn.ok -eq $true -and $tlLearn.levels -eq 12 -and $tlLearn.named -eq $tlLearn.tiles -and $tlLvBody.roomsHeld -eq $true -and @($tlLvBody.rooms).Count -eq 0 -and $tlSumR.roomsHeld -eq $false -and $tlLvR.roomsHeld -eq $false -and
-            @($tlSumR.tilesets[0].tiles | Where-Object { @($_.outline).Count -lt 4 -or @($_.outline[0]).Count -ne 2 }).Count -eq 0 -and @($tlSumR.tilesets[0].tiles | ForEach-Object { @($_.links) } | Where-Object { $null -eq $_.id -or $null -eq $_.times }).Count -eq 0 -and @($tlSumR.tilesets[0].tiles | Where-Object { @($_.links).Count -gt 0 }).Count -gt 0 -and
-            ($tlRoomNames -join ',') -eq ($tlL0Names -join ',') -and $tlLvBody.originX -eq -40 -and $tlLvBody.originY -eq 25 -and @($tlLvR.rooms).Count -gt 0 -and @($tlLvR.rooms | Where-Object { @($_.outline).Count -lt 4 -or @($_.outline[0]).Count -ne 2 }).Count -eq 0
-    }
+    # The tile library's page and its places (Pantheon.Tiles.psm1, PantheonTileLib.cs), on made-up maps.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Tiles.psm1') -Force; Add-Type -AssemblyName System.Drawing
+    $tlFolder = Join-Path $env:PANTHEON_HOME 'tiles'; $tlMaps = Join-Path $tlFolder 'maps'; [void](New-Item -ItemType Directory -Path $tlMaps -Force); $tlSet = [pscustomobject]@{ DataRoot = $env:PANTHEON_HOME }
     # (2026-12-25, plan 56b's Daedalus on the tile library) The maps kept before the library was there are read into it once,
     # by the helper with Warframe closed, and stay as they were. Made-up: a level of two rooms and a passage (a door at each
     # end of it), kept twice, the second time as a 1440-row screen gave it (smaller), so read here it is another size; and
@@ -8651,8 +8627,8 @@ info={
     $tfNoToken = @((Invoke-TestRequest -Path '/api/tiles').Status, (Invoke-TestRequest -Path '/api/tiles/pictures?place=Made%20Moon').Status, (Invoke-TestRequest -Path '/api/tiles/learn' -Method 'POST' -Headers $auth -Body '{}').Status) -join ','
     $tfStamp = [string]($tfGot.Body | ConvertFrom-Json).stamp; $tfSame = (Invoke-TestRequest -Path ('/api/tiles?since=' + $tfStamp) -Headers $auth).Body -replace '\s'; $tfNews = Invoke-TestRequest -Path '/api/tiles?since=0' -Headers $auth
     $tfTiles = @(($tfGot.Body | ConvertFrom-Json).tiles); $tfPic = ($tfPics.Body | ConvertFrom-Json).pictures
-    Test-Check 'tiles (2026-12-25): the maps kept before the library are read into it once, not while Warframe runs, and not one of them (nor the atlas) is changed or deleted; the page gets every tile''s facts, with the planet its mission was on, and a planet''s drawings, with the token only, and to an open page''s question only that nothing changed; nothing starts the old learning' {
-        $ok = $tfW.playing -and $tfW.soon -and $tfW.once -and $tfW.done -eq $true -and $tfW.maps -eq 1 -and $tfW.tiles -eq 3 -and $tfW.mark -and $tfWas -ceq $tfNow -and ($tfEmpty.Body -replace '\s') -eq '{"stamp":"0","tiles":[]}' -and $tfSame -eq '{"stamp":"' + $tfStamp + '","same":true}' -and $tfStamp -match '^\d{18}$' -and @(($tfNews.Body | ConvertFrom-Json).tiles).Count -eq 3 -and
+    Test-Check 'tiles (2026-12-25): the maps kept before the library are read into it once, not while Warframe runs, and not one of them is changed or deleted; the page gets every tile''s facts, with the planet its mission was on, and a planet''s drawings, with the token only, and to an open page''s question only that nothing changed' {
+        $ok = $tfW.playing -and $tfW.soon -and $tfW.once -and $tfW.done -eq $true -and $tfW.maps -eq 1 -and $tfW.tiles -eq 3 -and $tfW.mark -and $tfWas -ceq $tfNow -and ($tfEmpty.Body -replace '\s') -eq '{"stamp":"0","commonTags":{},"tiles":[]}' -and $tfSame -eq '{"stamp":"' + $tfStamp + '","same":true}' -and $tfStamp -match '^\d{18}$' -and @(($tfNews.Body | ConvertFrom-Json).tiles).Count -eq 3 -and
             $tfTiles.Count -eq 3 -and @($tfTiles | Where-Object { $_.tileset -ne 'MadeMoon_MadeUpShip' -or ($_.places -join ',') -ne 'Made Moon' -or $null -ne $_.name -or $_.missions -ne 1 -or -not @($_.doors).Count -or $_.sharp -gt 45 }).Count -eq 0 -and
             @($tfPic.PSObject.Properties).Count -eq 3 -and @($tfTiles | Where-Object { [string]$tfPic.($_.ref) -notlike 'data:image/png;base64,iVBOR*' }).Count -eq 0 -and $tfNoToken -eq '401,401,404'
         if (-not $ok) { Write-Host ('      ' + ($tfW | ConvertTo-Json -Compress) + ' same ' + ($tfWas -ceq $tfNow) + ' empty ' + $tfEmpty.Status + ' ' + $tfEmpty.Body + ' tokens ' + $tfNoToken + ' ' + $tfGot.Body + ' pictures ' + @($tfPic.PSObject.Properties).Count) }
@@ -8700,17 +8676,18 @@ info={
         $ok
     }
     Remove-Item -LiteralPath (Split-Path $tfLib) -Recurse -Force
-    # (2026-12-25) Sending map tiles is switched off in this version: the route says so and nothing else, the relay is not
-    # loaded for it, and the switch is kept. Its rules (tools/cloud/Test-TileShare.ps1, against a stand-in relay) run here too,
-    # so that Windows PowerShell reads and writes the same as the cloud's.
-    $tsGet = Invoke-TestRequest -Path '/api/tiles/share' -Headers $auth; $tsBad = Invoke-TestRequest -Path '/api/tiles/share' -Method 'POST' -Headers $auth -Body '{"send":true}'
-    $tsNoToken = Invoke-TestRequest -Path '/api/tiles/share'
-    $tsSet = @(foreach ($tsV in 'off', 'perhaps', 'on') { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body ('{"tileShare":"' + $tsV + '"}')).Status; [string]((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.tileShare })
-    Test-Check 'sending map tiles (2026-12-25): switched off in this version, so no notice and nothing sent; a wrong body is 400, the token is needed, and the switch is kept' {
+    # (2026-12-27) Sending map tiles has no switch: the route says whether the player is asked, takes the answer, and a test
+    # sends nothing. Its rules (tools/cloud/Test-TileShare.ps1, against a stand-in relay) run here too, so that Windows
+    # PowerShell reads and writes the same as the cloud's.
+    $tsGet = Invoke-TestRequest -Path '/api/tiles/share' -Headers $auth; $tsBad = @('{"send":true}', '{"answer":"perhaps"}', '{"answer":"YES"}' | ForEach-Object { (Invoke-TestRequest -Path '/api/tiles/share' -Method 'POST' -Headers $auth -Body $_).Status }) -join ','
+    $tsNoToken = Invoke-TestRequest -Path '/api/tiles/share'; $tsNone = -not (Test-Path -LiteralPath (Join-Path $tlFolder 'share.json'))
+    $tsSaidNo = Invoke-TestRequest -Path '/api/tiles/share' -Method 'POST' -Headers $auth -Body '{"answer":"no"}'
+    $tsSet = @(foreach ($tsK in 'tileShare', 'tileSync') { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body ('{"' + $tsK + '":"off"}')).Status; [bool]((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.PSObject.Properties[$tsK] })
+    Remove-Item -LiteralPath (Join-Path $tlFolder 'share.json') -ErrorAction SilentlyContinue
+    Test-Check 'sending map tiles (2026-12-27): no switch in the settings; the answer of a player who is asked is kept, a wrong body is 400, the token is needed, and looking alone writes nothing' {
         $tsSaid = $tsGet.Body | ConvertFrom-Json
-        $tsOk = $tsGet.Status -eq 200 -and $tsSaid.ready -eq $false -and $tsSaid.notice -eq $false -and $tsSaid.tiles -eq 0 -and $tsBad.Status -eq 400 -and $tsNoToken.Status -eq 401 -and ($tsSet -join ',') -eq '200,off,400,off,200,on' -and
-            -not (Test-Path -LiteralPath (Join-Path $tlFolder 'share.json'))
-        if (-not $tsOk) { Write-Host ('      ' + $tsGet.Status + ' ' + $tsGet.Body + ', wrong body ' + $tsBad.Status + ', no token ' + $tsNoToken.Status + ', switch ' + ($tsSet -join ',')) }
+        $tsOk = $tsGet.Status -eq 200 -and $tsSaid.notice -eq $false -and $tsSaid.tiles -eq 0 -and $tsBad -eq '400,400,400' -and $tsNoToken.Status -eq 401 -and $tsNone -and ($tsSaidNo.Body | ConvertFrom-Json).answer -eq 'no' -and $tsSet[1] -eq $false -and $tsSet[3] -eq $false
+        if (-not $tsOk) { Write-Host ('      ' + $tsGet.Status + ' ' + $tsGet.Body + ', wrong body ' + $tsBad + ', no token ' + $tsNoToken.Status + ', no ' + $tsSaidNo.Body + ', settings ' + ($tsSet -join ',')) }
         $tsOk }
     $tsOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TileShare.ps1') 2>&1 | ForEach-Object { "$_" })
     Test-Check 'sending map tiles (2026-12-25): its rules, against a stand-in relay (notice first, a day later, one tileset at a time, known fields alone, deletion)' {
@@ -8722,318 +8699,65 @@ info={
         $trOk = $trOut.Count -gt 0 -and $trOut[-1] -match '^(\d+) of (\d+) finished tile checks passed$' -and $Matches[1] -eq $Matches[2]
         if (-not $trOk) { $trOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
         $trOk }
-    $tlCapDir = Join-Path $scratch 'tiles-cap'; [void](New-Item -ItemType Directory -Path (Join-Path $tlCapDir 'maps') -Force)
-    for ($tlI = 0; $tlI -lt 5; $tlI++) { foreach ($tlExt in '.json', '.png') { $tlF = Join-Path $tlCapDir ('maps\c' + $tlI + $tlExt); [IO.File]::WriteAllText($tlF, '{}'); (Get-Item $tlF).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes($tlI - 10) } }
-    $tlTrim = Limit-PantheonTileInputs -Folder $tlCapDir -Keep 3
-    $tlLeft = @(Get-ChildItem (Join-Path $tlCapDir 'maps') -File | ForEach-Object { $_.Name } | Sort-Object)
-    $tlLog = @(
-        '10.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/DocksToJunkyardRacket/CDFAAA.lp',
-        '11.000 Sys [Error]: /Lotus/Levels/TauFornax/ConJunctionStomach/Scope wanted a OctahedralMap',
-        '11.100 Sys [Error]: /Lotus/Levels/TauFornax/Prefabs/Thing/Scope wanted a OctahedralMap',
-        '11.200 Sys [Error]: /Lotus/Levels/TauFornax/CapRoomSkyAcorn/Scope wanted a OctahedralMap',
-        '11.300 Sys [Error]: /Lotus/Levels/TauFornax/ConJunctionStomach/Scope wanted a OctahedralMap',
-        '20.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/DocksToJunkyardRacket/CDFAAA.lp',
-        '21.000 Sys [Error]: /Lotus/Levels/TauFornax/ConJunctionStomach/Scope wanted a OctahedralMap',
-        '30.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Hub/Relay.level',
-        '31.000 Sys [Error]: /Lotus/Levels/TauFornax/IntSkyPorch/Scope wanted a OctahedralMap') -join "`r`n"
-    $tlLists = @(Get-PantheonEeTileLists -Text $tlLog)
-    Test-Check 'tiles (plan 56b): the kept levels are capped (the newest kept, a level''s .json and .png together); EE.log''s tile lists per level, in the order named, kit folders out, one copy of a level loaded twice, hubs not counted' {
-        $tlTrim -eq 2 -and ($tlLeft -join ',') -eq 'c2.json,c2.png,c3.json,c3.png,c4.json,c4.png' -and
-            $tlLists.Count -eq 1 -and $tlLists[0].tileset -eq 'TauFornax' -and $tlLists[0].mission -eq 'DocksToJunkyardRacket' -and
-            ($tlLists[0].tiles -join ',') -eq 'TauFornax/ConJunctionStomach,TauFornax/CapRoomSkyAcorn'
-    }
-    # (plan 56b) Pairing the kept maps with the log's levels: made-up log and maps only. The log's wall-clock start, its
-    # generated levels in order (one entry for a level set twice, a hub ending the last), each with its tiles.
-    $tpStart = [DateTimeOffset]::new(2026, 12, 21, 17, 0, 0, [TimeSpan]::Zero).ToUnixTimeMilliseconds()
-    $tpLog = @(
-        '0.000 Sys [Info]: Current time: Mon Dec 21 10:00:00 2026 [UTC: Mon Dec 21 17:00:00 2026]',
-        '100.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/DocksToJunkyardRacket/AAAA.lp',
-        '100.500 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/DocksToJunkyardRacket/AAAA.lp',
-        '101.000 Sys [Error]: /Lotus/Levels/TauFornax/ConJunctionStomach/Scope wanted a OctahedralMap',
-        '101.200 Sys [Error]: /Lotus/Levels/TauFornax/CapRoomSkyAcorn/Scope wanted a OctahedralMap',
-        '200.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/JunkyardToDocksRacket/BBBB.lp',
-        '201.000 Sys [Error]: /Lotus/Levels/TauFornax/IntSkyPorch/Scope wanted a OctahedralMap',
-        '300.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/GrineerGalleon/GalleonExterminate/CCCC.lp',
-        '400.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Hub/Relay.level',
-        '401.000 Sys [Error]: /Lotus/Levels/TauFornax/NotThisOne/Scope wanted a OctahedralMap',
-        '500.000 Sys [Info]: The last line') -join "`r`n"
-    $tpRun = Get-PantheonEeLevelRun -Text $tpLog
-    $tpDir = Join-Path $scratch 'tiles-pair'; $tpMaps = Join-Path $tpDir 'maps'; [void](New-Item -ItemType Directory -Path $tpMaps -Force)
-    $tpPut = { param($id, $mission, $page, $level, $startS)
-        [IO.File]::WriteAllText((Join-Path $tpMaps "$id.json"), ([ordered]@{ id = $id; tileset = ''; mission = 'Made-up'; startedAt = $mission; page = $page; level = $level; pageStartedMs = $startS; mapW = 10; mapH = 10; originX = 0; originY = 0; band = @(); tiles = $null } | ConvertTo-Json -Compress)) }
-    $tpA = $tpStart + 95000; $tpB = $tpStart + 290000; $tpC = $tpStart - 86400000
-    & $tpPut 'a-0' $tpA 0 1 ($tpStart + 110000); & $tpPut 'a-1' $tpA 1 1 ($tpStart + 150000); & $tpPut 'a-2' $tpA 2 2 ($tpStart + 210000)
-    & $tpPut 'b-0' $tpB 0 1 ($tpStart + 310000); & $tpPut 'c-0' $tpC 0 1 ($tpC + 20000)
-    $tpN1 = Set-PantheonTileLevelLists -Folder $tpDir -LogText $tpLog
-    $tpN2 = Set-PantheonTileLevelLists -Folder $tpDir -LogText $tpLog
-    $tpGot = @{}; foreach ($tpF in Get-ChildItem -LiteralPath $tpMaps -Filter '*.json') { $tpGot[$tpF.BaseName] = [IO.File]::ReadAllText($tpF.FullName) | ConvertFrom-Json }
-    $tpSay = { param($d) [string]$d.tileset + '|' + [string]$(if ($d.PSObject.Properties['levelCode']) { $d.levelCode }) + '|' + (@($d.tiles | Where-Object { $_ }) -join '+') }
-    Test-Check 'tiles (plan 56b): EE.log''s levels in order with their wall-clock times and tiles (a level set twice is one, a relay is a boundary, not generated); the kept maps are paired with them: a mission''s pages by its level order (a page begun again keeps its level), an older tileset with no tile names gets its tileset only, a map from before the log (never paired) is kept out, a paired map is not paired again' {
-        if ($tpN1 -ne 4) { Write-Host ('      paired ' + $tpN1 + ': ' + (($tpGot.Keys | Sort-Object | ForEach-Object { $_ + '=' + (& $tpSay $tpGot[$_]) }) -join '; ')) }
-        $tpRun.startMs -eq $tpStart -and $tpRun.endMs -eq $tpStart + 500000 -and @($tpRun.levels).Count -eq 4 -and $tpRun.levels[0].at -eq $tpStart + 100000 -and
-            (@($tpRun.levels | ForEach-Object { $_.code }) -join ',') -eq 'AAAA,BBBB,CCCC,/Lotus/Levels/Hub/Relay.level' -and (@($tpRun.levels | ForEach-Object { $_.generated }) -join ',') -eq 'True,True,True,False' -and (@($tpRun.levels[0].tiles) -join ',') -eq 'TauFornax/ConJunctionStomach,TauFornax/CapRoomSkyAcorn' -and @($tpRun.levels[2].tiles).Count -eq 0 -and
-            $tpN1 -eq 4 -and $tpN2 -eq 0 -and
-            (& $tpSay $tpGot['a-0']) -eq 'TauFornax|AAAA|TauFornax/ConJunctionStomach+TauFornax/CapRoomSkyAcorn' -and (& $tpSay $tpGot['a-1']) -eq (& $tpSay $tpGot['a-0']) -and
-            (& $tpSay $tpGot['a-2']) -eq 'TauFornax|BBBB|TauFornax/IntSkyPorch' -and (& $tpSay $tpGot['b-0']) -eq 'GrineerGalleon|CCCC|' -and $null -eq $tpGot['b-0'].tiles -and
-            -not $tpGot['c-0'].PSObject.Properties['paired'] -and $tpGot['c-0'].keptOut -eq $true -and [string]$tpGot['c-0'].tileset -eq '' -and
-            (Test-PantheonTileMapUsable -Doc $tpGot['a-0']) -and -not (Test-PantheonTileMapUsable -Doc $tpGot['c-0'])
-    }
-    # End to end: twelve made-up level maps kept with no tileset or tiles (as the trail saves them), one log naming
-    # each level's tiles: learning pairs them first, then names every group.
-    $teDir = Join-Path $scratch 'tiles-e2e'; $teSet = [pscustomobject]@{ DataRoot = $teDir }; $teMaps = Join-Path $teDir 'tiles\maps'; [void](New-Item -ItemType Directory -Path $teMaps -Force)
-    $teLog = New-Object System.Collections.ArrayList; [void]$teLog.Add('0.000 Sys [Info]: Current time: Mon Dec 21 10:00:00 2026 [UTC: Mon Dec 21 17:00:00 2026]')
-    $teI = 0
-    foreach ($tlM in ($tlMany | Select-Object -First 12)) {
-        $tlLv1 = $tlM.Level; $teId = "$($tpStart + 100000 * $teI + 5000)-0"
-        Save-PantheonTileMapPicture -Grey $tlLv1.Map -W $tlLv1.W -H $tlLv1.H -Path (Join-Path $teMaps ($teId + '.png'))
-        $tlBand = New-Object System.Collections.ArrayList; for ($tlK = 0; $tlK -lt $tlLv1.BandX.Length; $tlK++) { $tlBx = [double]($tlLv1.BandX[$tlK]); $tlBy = [double]($tlLv1.BandY[$tlK]); [void]$tlBand.Add(@($tlBx, $tlBy, 0)) }
-        [IO.File]::WriteAllText((Join-Path $teMaps ($teId + '.json')), ([ordered]@{ id = $teId; tileset = ''; mission = 'Made-up'; startedAt = $tpStart + 100000 * $teI + 5000; page = 0; level = 1; pageStartedMs = $tpStart + 100000 * $teI + 20000; mapW = $tlLv1.W; mapH = $tlLv1.H; originX = 0; originY = 0; band = @($tlBand); tiles = $null } | ConvertTo-Json -Depth 5 -Compress))
-        [void]$teLog.Add(('{0}.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/Synth/MadeUpMission/L{1}.lp' -f (100 * $teI + 10), $teI))
-        foreach ($teT in $tlLv1.Tiles) { [void]$teLog.Add(('{0}.500 Sys [Error]: /Lotus/Levels/{1}/Scope wanted a OctahedralMap' -f (100 * $teI + 11), $teT)) }
-        $teI++
-    }
-    [void]$teLog.Add('1300.000 Sys [Info]: The last line')
-    $teLogFile = Join-Path $teDir 'EE.made-up.log'; [IO.File]::WriteAllText($teLogFile, ($teLog -join "`r`n"))
-    $teR = Update-PantheonTileAtlas -Settings $teSet -Force -LogPath $teLogFile
-    $teDue = Test-PantheonTilesDue -Settings $teSet
-    $teSum = Get-PantheonTileSummary -Settings $teSet
-    # (2026-12-23, Forseti's second look at review 0.1.92) A game started again during learning stops it between two
-    # levels with waiting, and the atlas is left as it was; the helper's stop ends it the same way. A new atlas then
-    # takes the old one's place (that it is never missing meanwhile: the one-step writers' check, which has the tiles' move).
-    $tkAtlas = Join-Path $teDir 'tiles\atlas.json'; $tkBefore = [IO.File]::ReadAllText($tkAtlas)
-    $tkSeen = @{ n = 0 }; $tkGame = { $tkSeen.n++; $tkSeen.n -gt 3 }.GetNewClosure()
-    $tkWait = Update-PantheonTileAtlas -Settings $teSet -LogPath $teLogFile -GameOn $tkGame
-    $tkStop = Update-PantheonTileAtlas -Settings $teSet -Force -LogPath $teLogFile -Box @{ stop = $true }
-    $tkKept = [IO.File]::ReadAllText($tkAtlas) -eq $tkBefore
-    $tkNew = Update-PantheonTileAtlas -Settings $teSet -Force -LogPath $teLogFile -NowMs 1798000000000
-    $tkNewText = [IO.File]::ReadAllText($tkAtlas)
-    Test-Check 'tiles (review 0.1.92): a game started again during learning stops it between levels (waiting, the atlas as it was), the helper''s stop ends it the same way, and a new atlas takes the old one''s place with no part file left' {
-        if (-not ($tkWait.waiting -and $tkSeen.n -eq 4 -and $tkStop.stopped -and $tkKept -and $tkNew.ok)) { Write-Host ('      calls ' + $tkSeen.n + '; ' + ($tkWait | ConvertTo-Json -Compress) + '; ' + ($tkStop | ConvertTo-Json -Compress) + '; kept ' + $tkKept + '; new ' + ($tkNew | ConvertTo-Json -Compress)) }
-        $tkWait.waiting -and -not $tkWait.ok -and $tkSeen.n -eq 4 -and $tkStop.stopped -and -not $tkStop.ok -and $tkKept -and
-            $tkNew.ok -and $tkNew.levels -eq 12 -and $tkNewText.Contains('"learnedAt":1798000000000') -and -not (Test-Path -LiteralPath ($tkAtlas + '.tmp'))
-    }
-    Remove-Item -LiteralPath $teDir, $tpDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (plan 56b): learning pairs maps kept without names with the log first, then names every group (twelve made-up levels, six tiles); nothing is due after' {
-        if (-not $teR.ok -or $teR.paired -ne 12 -or $teR.named -ne 6) { Write-Host ('      ' + ($teR | ConvertTo-Json -Compress)) }
-        $teR.ok -and $teR.paired -eq 12 -and $teR.levels -eq 12 -and $teR.tiles -eq 6 -and $teR.named -eq 6 -and -not $teDue -and
-            @($teSum.tilesets).Count -eq 1 -and $teSum.tilesets[0].tileset -eq 'Synth'
-    }
-    # The cap follows the mission's start and page in the names, not the files' times (a copied folder keeps the same ones).
-    $tcDir = Join-Path $scratch 'tiles-cap2'; [void](New-Item -ItemType Directory -Path (Join-Path $tcDir 'maps') -Force)
-    $tcN = 0; foreach ($tcName in '3000-0', '2000-1', '2000-0', '1000-0') { foreach ($tlExt in '.json', '.png') { $tlF = Join-Path $tcDir ('maps\' + $tcName + $tlExt); [IO.File]::WriteAllText($tlF, '{}'); (Get-Item $tlF).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes($tcN - 10) } ; $tcN++ }
-    $tcTrim = Limit-PantheonTileInputs -Folder $tcDir -Keep 2
-    $tcLeft = @(Get-ChildItem (Join-Path $tcDir 'maps') -Filter '*.json' | ForEach-Object { $_.BaseName } | Sort-Object)
-    Remove-Item -LiteralPath $tcDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (plan 56b): the kept maps are capped by the mission start and page in their names, whatever the files'' times' {
-        $tcTrim -eq 2 -and ($tcLeft -join ',') -eq '2000-1,3000-0'
-    }
-    # (plan 56b, rules 2) Boundaries: a level that is not generated ends the one before it. Known not to be a tile level
-    # (the orbiter): its maps' tile copies are deleted. Unknown (here made-up relay, dojo and a scene set mid-mission):
-    # its maps are kept out with their files, the level's path noted. Scenes set over a level (a portrait, the black
-    # room, the star chart) do not end it. A map with no level before it, or whose level was set long before, is kept
-    # out with its files. Made-up log and maps only.
-    $tbLog = @(
-        '0.000 Sys [Info]: Current time: Mon Dec 21 10:00:00 2026 [UTC: Mon Dec 21 17:00:00 2026]',
-        '100.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/MadeUpA/AAAA.lp',
-        '101.000 Sys [Error]: /Lotus/Levels/TauFornax/MadeUpRoomOne/Scope wanted a OctahedralMap',
-        '102.000 Sys [Error]: /Lotus/Levels/Railjack/Objects/MadeUpProp/Scope wanted a OctahedralMap',
-        '103.000 Game [Info]: Removing streamed layer: /Lotus/Levels/1999/Underground/UndergroundCaps/MadeUpCap/Scope',
-        '104.000 Sys [Error]: /Lotus/Levels/1999/Underground/MadeUpMall/Scope wanted a OctahedralMap',
-        '130.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Lore/MadeUpPortrait.level',
-        '135.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Episodes/SmallBlackRoom.level',
-        '150.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/MadeUpUnknown/MadeUpScene.level',
-        '200.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/Hub/MadeUpRelayHUB/RRRR.lp',
-        '300.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/MadeUpB/BBBB.lp',
-        '400.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Clan/MadeUpDojo.level',
-        '500.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/MadeUpC/CCCC.lp',
-        '520.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Hub/SolarMapTau.level',
-        '600.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/PlayerShip/SHIP.lp',
-        '700.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/MadeUpD/DDDD.lp',
-        '1000.000 Sys [Info]: The last line') -join "`r`n"
-    $tbDir = Join-Path $scratch 'tiles-bounds'; $tbMaps = Join-Path $tbDir 'maps'; [void](New-Item -ItemType Directory -Path $tbMaps -Force)
-    $tbPic = New-Object byte[] 64; for ($tlK = 0; $tlK -lt 64; $tlK++) { $tbPic[$tlK] = [byte](1 + 3 * $tlK) }
-    $tbPut = { param($id, $missionS, $page, $level, $startS)
-        Save-PantheonTileMapPicture -Grey $tbPic -W 8 -H 8 -Path (Join-Path $tbMaps "$id.png")
-        [IO.File]::WriteAllText((Join-Path $tbMaps "$id.json"), ([ordered]@{ id = $id; tileset = ''; mission = 'Made-up'; startedAt = $tpStart + 1000 * $missionS; page = $page; level = $level; pageStartedMs = $tpStart + 1000 * $startS; mapW = 8; mapH = 8; originX = 0; originY = 0; band = @(); tiles = $null } | ConvertTo-Json -Compress)) }
-    & $tbPut 'n-0' 40 0 1 50; & $tbPut 'a-0' 95 0 1 110; & $tbPut 'a-1' 95 1 1 140; & $tbPut 'a-2' 95 2 2 160; & $tbPut 'r-0' 205 0 1 210; & $tbPut 'b-0' 290 0 1 310
-    & $tbPut 'd-0' 405 0 1 410; & $tbPut 'c-0' 495 0 1 510; & $tbPut 'c-1' 495 1 1 530; & $tbPut 'e-0' 525 0 1 530; & $tbPut 's-0' 605 0 1 610; & $tbPut 'f-0' 895 0 1 900
-    $tbRun = Get-PantheonEeLevelRun -Text $tbLog
-    $tbR = Set-PantheonTileLevelLists -Folder $tbDir -LogText $tbLog -Detail
-    $tbGot = @{}; foreach ($tlF in Get-ChildItem -LiteralPath $tbMaps -Filter '*.json') { $tbGot[$tlF.BaseName] = [IO.File]::ReadAllText($tlF.FullName) | ConvertFrom-Json }
-    $tbPngs = @(Get-ChildItem -LiteralPath $tbMaps -Filter '*.png' | ForEach-Object { $_.BaseName } | Sort-Object) -join ','
-    $tbUse = @($tbGot.Keys | Where-Object { Test-PantheonTileMapUsable -Doc $tbGot[$_] } | Sort-Object) -join ','
-    $tbIn = @(Read-PantheonTileInputs -Folder $tbDir | ForEach-Object { $_.Id } | Sort-Object) -join ','
-    Remove-Item -LiteralPath $tbDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (plan 56b): the orbiter ends the level before it and its maps'' tile copies are deleted; a relay ends it too, its maps kept out with their files; an unknown level (a made-up dojo, or a scene set mid-mission) deletes nothing: its maps are kept out with their files and its path noted; a portrait, the black room and the star chart do not end a level; a map with no level before it, or whose level was set over 2 minutes before, is kept out with its files; only the rest are learned' {
-        $tbCodes = @($tbRun.levels | ForEach-Object { $_.code }) -join ','; $tbKinds = @($tbRun.levels | ForEach-Object { $_.kind }) -join ','
-        $tbOk = $tbCodes -eq 'AAAA,/Lotus/Levels/MadeUpUnknown/MadeUpScene.level,/Lotus/Levels/Proc/Hub/MadeUpRelayHUB/RRRR.lp,BBBB,/Lotus/Levels/Clan/MadeUpDojo.level,CCCC,/Lotus/Levels/Proc/PlayerShip/SHIP.lp,DDDD' -and
-            $tbKinds -eq 'generated,unknown,notTilesKept,generated,unknown,generated,notTiles,generated' -and
-            $tbR.paired -eq 6 -and $tbR.notGenerated -eq 1 -and $tbR.keptOut -eq 5 -and $tbUse -eq 'a-0,a-1,b-0,c-0,c-1,e-0' -and $tbIn -eq $tbUse -and
-            $tbPngs -eq 'a-0,a-1,a-2,b-0,c-0,c-1,d-0,e-0,f-0,n-0,r-0' -and -not $tbGot.ContainsKey('s-0') -and
-            $tbGot['a-2'].keptOut -eq $true -and $tbGot['a-2'].levelPath -eq '/Lotus/Levels/MadeUpUnknown/MadeUpScene.level' -and
-            $tbGot['r-0'].keptOut -eq $true -and -not $tbGot['r-0'].levelPath -and $tbGot['d-0'].keptOut -eq $true -and
-            $tbGot['a-1'].levelCode -eq 'AAAA' -and $tbGot['e-0'].levelCode -eq 'CCCC' -and $tbGot['n-0'].keptOut -eq $true -and $tbGot['n-0'].paired -eq $false -and
-            $tbGot['f-0'].keptOut -eq $true -and $tbGot['f-0'].generated -eq $true -and $tbGot['f-0'].levelCode -eq 'DDDD'
-        if (-not $tbOk) {
-            Write-Host ('      codes ' + $tbCodes); Write-Host ('      kinds ' + $tbKinds); Write-Host ('      ' + ($tbR | ConvertTo-Json -Compress) + '; usable ' + $tbUse + '; inputs ' + $tbIn + '; pngs ' + $tbPngs)
-            foreach ($tlK in @($tbGot.Keys | Sort-Object)) { $tlD = $tbGot[$tlK]; Write-Host ('      ' + $tlK + ' paired ' + $tlD.paired + ' generated ' + $tlD.generated + ' keptOut ' + $tlD.keptOut + ' code ' + $tlD.levelCode + ' path ' + $tlD.levelPath) }
-        }
-        $tbOk
-    }
-    Test-Check 'tiles (plan 56b): room names from EE.log skip prop folders (Railjack/Objects) and look past the folders that only group rooms (1999/Underground, UndergroundCaps), in the level run and the tile lists alike' {
-        $tbNames = @($tbRun.levels[0].tiles) -join ','; $tbLists = @(@(Get-PantheonEeTileLists -Text $tbLog)[0].tiles) -join ','
-        if ($tbNames -ne 'TauFornax/MadeUpRoomOne,1999/MadeUpCap,1999/MadeUpMall' -or $tbLists -ne $tbNames) { Write-Host ('      run ' + $tbNames + '; lists ' + $tbLists) }
-        $tbNames -eq 'TauFornax/MadeUpRoomOne,1999/MadeUpCap,1999/MadeUpMall' -and $tbLists -eq $tbNames
-    }
-    # Self-repair: maps paired, and an atlas learned, by the older rules (no rules number) are done again. A wrong older
-    # pairing the log still covers is paired again (here: a map begun on the orbiter, deleted); one from before the log is kept when
-    # it proves its level (set seconds before the page), else kept out, as is a map from before the log never paired.
-    $trDir = Join-Path $scratch 'tiles-repair'; $trSet = [pscustomobject]@{ DataRoot = $trDir }; $trMaps = Join-Path $trDir 'tiles\maps'; [void](New-Item -ItemType Directory -Path $trMaps -Force)
-    $trPut = { param($id, $startMs, $pairedAt)
-        Save-PantheonTileMapPicture -Grey $tbPic -W 8 -H 8 -Path (Join-Path $trMaps "$id.png")
-        $trDoc = [ordered]@{ id = $id; tileset = ''; mission = 'Made-up'; startedAt = $startMs - 5000; page = 0; level = 1; pageStartedMs = $startMs; mapW = 8; mapH = 8; originX = 0; originY = 0; band = @(); tiles = $null }
-        if ($pairedAt) { $trDoc.tileset = 'TauFornax'; $trDoc.tiles = @('TauFornax/MadeUpRoomOne'); $trDoc.paired = $true; $trDoc.levelCode = 'AAAA'; $trDoc.levelAt = $pairedAt }
-        [IO.File]::WriteAllText((Join-Path $trMaps "$id.json"), ($trDoc | ConvertTo-Json -Compress)) }
-    & $trPut 'w-0' ($tpStart + 210000) ($tpStart + 100000)
-    & $trPut 'k-0' ($tpStart - 3600000) ($tpStart - 3619000)
-    & $trPut 'u-0' ($tpStart - 3000000) ($tpStart - 4200000)
-    & $trPut 'o-0' ($tpStart - 2000000) 0
-    $trAtlas = Join-Path $trDir 'tiles\atlas.json'
-    [IO.File]::WriteAllText($trAtlas, '{"learnedAt":1,"levels":1,"named":0,"tiles":[],"levels":[{"id":"w-0","tileset":"TauFornax","w":8,"h":8,"rooms":[]}]}')
-    (Get-Item $trAtlas).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(5)
-    $trDue1 = Test-PantheonTilesDue -Settings $trSet
-    $trLogFile = Join-Path $trDir 'EE.made-up.log'
-    [IO.File]::WriteAllText($trLogFile, (@('0.000 Sys [Info]: Current time: Mon Dec 21 10:00:00 2026 [UTC: Mon Dec 21 17:00:00 2026]',
-        '100.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/MadeUpA/AAAA.lp',
-        '200.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/PlayerShip/SHIP.lp', '400.000 Sys [Info]: The last line') -join "`r`n"))
-    $trR = Update-PantheonTileAtlas -Settings $trSet -Force -LogPath $trLogFile
-    $trHead = [IO.File]::ReadAllText($trAtlas).Substring(0, 12)
-    $trDue2 = Test-PantheonTilesDue -Settings $trSet
-    $trLeft = @(Get-ChildItem -LiteralPath $trMaps -Filter '*.json' | ForEach-Object { $_.BaseName } | Sort-Object) -join ','
-    $trK = [IO.File]::ReadAllText((Join-Path $trMaps 'k-0.json')) | ConvertFrom-Json; $trU = [IO.File]::ReadAllText((Join-Path $trMaps 'u-0.json')) | ConvertFrom-Json
-    Remove-Item -LiteralPath $trDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (plan 56b): an atlas learned by older rules is due again; learning then pairs the older maps again: a wrong pairing the log covers is redone (a map begun on the orbiter, deleted), one the log no longer covers is kept only when it proves its level, and the atlas is rebuilt by the new rules' {
-        if (-not $trR.ok -or $trR.levels -ne 1) { Write-Host ('      ' + ($trR | ConvertTo-Json -Compress) + '; left ' + $trLeft) }
-        $trDue1 -and $trR.ok -and $trR.levels -eq 1 -and $trR.paired -eq 1 -and $trR.notGenerated -eq 1 -and $trR.keptOut -eq 2 -and $trLeft -eq 'k-0,o-0,u-0' -and
-            (Test-PantheonTileMapUsable -Doc $trK) -and -not (Test-PantheonTileMapUsable -Doc $trU) -and $trHead -eq '{"rules":3,"' -and -not $trDue2
-    }
-    # (2026-12-23, review 0.1.92 #5) Learning one level at a time: each level's map and per-pixel labels are let go once it
-    # is cut, and the atlas is the same as learning them all at once.
-    $tqCopy = { param($lv) $c = New-Object Pantheon.TileLevelInput; $c.Id = $lv.Id; $c.Tileset = $lv.Tileset; $c.W = $lv.W; $c.H = $lv.H; $c.Map = [byte[]]$lv.Map.Clone(); $c.BandX = $lv.BandX; $c.BandY = $lv.BandY; $c.Tiles = $lv.Tiles; $c }
-    $tqOpt = New-Object Pantheon.TileOptions
-    $tqAll = New-Object 'System.Collections.Generic.List[Pantheon.TileLevelInput]'; foreach ($tqM in ($tlMany | Select-Object -First 6)) { $tqAll.Add((& $tqCopy $tqM.Level)) }
-    $tqWhole = [Pantheon.TileLearner]::ToJson([Pantheon.TileLearner]::Learn($tqAll, $tqOpt)) -replace '^\{"cutMs":\d+,"matchMs":\d+,', ''
-    $tqAt = [Pantheon.TileLearner]::Begin(); $tqOne = @(foreach ($tqM in ($tlMany | Select-Object -First 6)) { & $tqCopy $tqM.Level })
-    foreach ($tqLv in $tqOne) { [Pantheon.TileLearner]::Add($tqAt, $tqLv, $tqOpt, $false) }
-    $tqAt = [Pantheon.TileLearner]::Finish($tqAt, $tqOpt); $tqStep = [Pantheon.TileLearner]::ToJson($tqAt) -replace '^\{"cutMs":\d+,"matchMs":\d+,', ''
-    $tqLet = @($tqOne | Where-Object { $null -ne $_.Map }).Count + @($tqAt.Cuts | Where-Object { $null -ne $_.Label }).Count
-    Test-Check 'tiles (review 0.1.92): learning reads and cuts one level at a time, letting go of its map and its per-pixel labels, and learns the same atlas as all at once' {
-        if ($tqStep -ne $tqWhole -or $tqLet) { Write-Host ('      still held ' + $tqLet + '; same atlas ' + ($tqStep -eq $tqWhole)) }
-        $tqStep -eq $tqWhole -and $tqLet -eq 0 -and $tqAt.Levels.Count -eq 6 -and [Pantheon.TileLearner]::GroupAt($tqAt, 0, 1, 1) -eq -1
-    }
-    # (2026-12-23, the tiles peak) Cut works on the box the band can reach, in shared 2-byte and int buffers reused from
-    # level to level: the same cut as the reference (the cut through 0.1.91), label for label and room for room, on the
-    # made-up levels whole, with the band cut short (a box smaller than the map) and at the map's edge.
-    $tzLevels = New-Object System.Collections.ArrayList
-    foreach ($tzM in $tlMany) { [void]$tzLevels.Add($tzM.Level) }
-    [void]$tzLevels.Add($tlRowLv)
-    foreach ($tzM in ($tlMany | Select-Object -First 4)) {
-        $tzLv = & $tqCopy $tzM.Level; $tzKeep = [Math]::Max(1, [int]($tzLv.BandX.Length / 3))
-        $tzLv.BandX = [float[]]($tzLv.BandX[0..($tzKeep - 1)]); $tzLv.BandY = [float[]]($tzLv.BandY[0..($tzKeep - 1)]); [void]$tzLevels.Add($tzLv)
-        $tzEdge = & $tqCopy $tzM.Level; $tzEdge.BandX = [float[]]@(0, 1, 2, ($tzEdge.W - 1)); $tzEdge.BandY = [float[]]@(($tzEdge.H - 1), ($tzEdge.H - 2), 0, 0); [void]$tzLevels.Add($tzEdge)
-    }
-    $tzDiff = @(); $tzRooms = 0; $tzSmaller = 0
-    foreach ($tzLv in $tzLevels) {
-        $tzRef = [Pantheon.TileLearner]::CutReference($tzLv, $tqOpt); $tzNew = [Pantheon.TileLearner]::Cut($tzLv, $tqOpt)
-        $tzWhy = [Pantheon.TileLearner]::SameCut($tzRef, $tzNew); if ($tzWhy) { $tzDiff += ($tzLv.Id + ': ' + $tzWhy) }
-        $tzRooms += $tzRef.Rooms.Count
-        $tzXs = @($tzLv.BandX | ForEach-Object { [int][Math]::Round($_) }) | Measure-Object -Minimum -Maximum
-        if ($tzXs.Minimum - $tqOpt.Reach -gt 0 -or $tzXs.Maximum + $tqOpt.Reach -lt $tzLv.W - 1) { $tzSmaller++ }
-    }
-    # The way learning cuts: one level after another in the same buffers, the labels not kept.
-    $tzAt = [Pantheon.TileLearner]::Begin(); $tzRefs = @()
-    foreach ($tzLv in $tzLevels) {
-        $tzRef = [Pantheon.TileLearner]::CutReference($tzLv, $tqOpt); $tzRef.Label = $null
-        if ([Pantheon.TileLearner]::TooMany($tzRef.Rooms.Count, $tzLv.Tiles, $tqOpt)) { $tzRef.Rooms.Clear() }
-        $tzRefs += $tzRef; [Pantheon.TileLearner]::Add($tzAt, (& $tqCopy $tzLv), $tqOpt, $false)
-    }
-    for ($tzI = 0; $tzI -lt $tzRefs.Count; $tzI++) { $tzWhy = [Pantheon.TileLearner]::SameCut($tzRefs[$tzI], $tzAt.Cuts[$tzI]); if ($tzWhy) { $tzDiff += ('in turn ' + $tzLevels[$tzI].Id + ': ' + $tzWhy) } }
-    Test-Check 'tiles (the peak): the cut in the band''s box and shared buffers is the reference cut label for label and room for room (25 made-up levels with 76 rooms, 21 of them cut in a box smaller than the map: whole, with the band cut short, at the edge, and one after another as learning cuts)' {
-        if ($tzDiff.Count -or $tzLevels.Count -ne 25 -or $tzRooms -ne 76 -or $tzSmaller -ne 21) { Write-Host ('      levels ' + $tzLevels.Count + ', rooms ' + $tzRooms + ', boxes smaller than the map ' + $tzSmaller + '; ' + ($tzDiff -join '; ')) }
-        $tzDiff.Count -eq 0 -and $tzLevels.Count -eq 25 -and $tzRooms -eq 76 -and $tzSmaller -eq 21
-    }
-    # (review 0.1.92 #15) The pairing reads EE.log a line at a time and keeps only its lines (the start, the levels and
-    # tiles, the last time): the same levels as from the whole text.
-    $tqDir = Join-Path $scratch 'tiles-logread'; [void](New-Item -ItemType Directory -Path $tqDir -Force); $tqLog = Join-Path $tqDir 'EE.made-up.log'
-    $tqLines = New-Object System.Collections.Generic.List[string]
-    $tqLines.Add('0.000 Sys [Info]: Current time: Mon Dec 21 10:00:00 2026 [UTC: Mon Dec 21 17:00:00 2026]')
-    for ($tqI = 1; $tqI -le 3000; $tqI++) { $tqLines.Add(('{0}.000 Net [Info]: made-up line {0} with nothing for the tiles' -f $tqI)) }
-    $tqLines.Add('3001.000 Sys [Info]: RegionMgrImpl::SetLevel /Lotus/Levels/Proc/TauFornax/MadeUpA/AAAA.lp')
-    $tqLines.Add('3002.000 Sys [Info]: Loading /Lotus/Levels/TauFornax/MadeUpRoomOne/Room.level')
-    for ($tqI = 3003; $tqI -le 6000; $tqI++) { $tqLines.Add(('{0}.000 Net [Info]: made-up line {0}' -f $tqI)) }
-    $tqLines.Add('6001.500 Sys [Info]: The last line')
-    [IO.File]::WriteAllText($tqLog, ($tqLines -join "`r`n"))
-    $tqText = Read-PantheonTilesLogText -Path $tqLog
-    $tqRunA = Get-PantheonEeLevelRun -Text ([IO.File]::ReadAllText($tqLog)); $tqRunB = Get-PantheonEeLevelRun -Text $tqText
-    $tqKept = @($tqText -split "`n" | Where-Object { $_ }).Count
-    Test-Check 'tiles (review 0.1.92): the pairing reads EE.log a line at a time and keeps only the lines it uses (4 of 6,003 here), with the same start, end and levels as the whole log' {
-        if ($tqKept -ne 4) { Write-Host ('      kept ' + $tqKept + ' lines') }
-        $tqKept -eq 4 -and $tqRunB.startMs -eq $tqRunA.startMs -and $tqRunB.endMs -eq $tqRunA.endMs -and $tqRunB.endMs -gt $tqRunB.startMs -and @($tqRunB.levels).Count -eq 1 -and
-            (@($tqRunB.levels[0].tiles) -join ',') -eq (@($tqRunA.levels[0].tiles) -join ',') -and (@($tqRunB.levels[0].tiles) -join ',') -eq 'TauFornax/MadeUpRoomOne'
-    }
-    $tqStopText = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')); Remove-Item -LiteralPath $tqDir -Recurse -Force -ErrorAction SilentlyContinue
+    # (2026-12-27) The common map tiles: made, published, taken by a copy and shipped with a release (tools/cloud/Test-TileSync.ps1),
+    # then what the page gets of them here, with their drawings, which only Windows can make.
+    $tyOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TileSync.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'common map tiles (2026-12-27): only a newer, whole set is taken, once a day and with Warframe closed; reviewed rooms keep their borders and doors; a set can be taken back; an unusually large change stops; a release takes the newest along' {
+        $tyOk = $tyOut.Count -gt 0 -and $tyOut[-1] -match '^(\d+) of (\d+) common tile checks passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tyOk) { $tyOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tyOk }
+    $tyDir = Join-Path $tlFolder 'common'; [void](New-Item -ItemType Directory -Path $tyDir); $tyUtf = New-Object System.Text.UTF8Encoding($false)
+    $tySet = New-Object Pantheon.CommonSet -Property @{ Name = 'MadeMoon_MadeUpShip'; Place = 'Made Moon'; Folder = 'MadeUpShip' }
+    $tySet.Tiles.Add((New-Object Pantheon.CommonTile -Property @{ Ref = 'madeupcommon'; Q = 90; Looks = 5; Missions = 2; Votes = 4; Lines = [int[][]]@([int[]]@(0, 0, 100, 0, 0, 60, -100, 0), [int[]]@(20, 30, 40, 0)); Doors = [int[][]]@(, [int[]]@(50, 0, 0, 12, 2)) }))
+    $tyBytes = $tyUtf.GetBytes([Pantheon.TileCommon]::Write($tySet)); $tySha = [Security.Cryptography.SHA256]::Create(); $tySum = ($tySha.ComputeHash($tyBytes) | ForEach-Object { $_.ToString('x2') }) -join ''; $tySha.Dispose()
+    [IO.File]::WriteAllBytes((Join-Path $tyDir ('MadeMoon_MadeUpShip-' + $tySum.Substring(0, 16) + '.json')), $tyBytes); [IO.File]::WriteAllText((Join-Path $tyDir 'index.json'), ('{"v":1,"number":99999,"at":1800000000000,"sets":{"MadeMoon_MadeUpShip":{"sha256":"' + $tySum + '","bytes":' + $tyBytes.Length + ',"tiles":1}}}'), $tyUtf)
+    [IO.File]::WriteAllText((Join-Path $tyDir 'look.json'), '{"nextAt":1800000001000,"checkedAt":1799999999000,"problem":""}', $tyUtf)   # (the day's look is done: a test asks GitHub for nothing)
+    $tyMod = Import-Module (Join-Path $repoRoot 'helper\Pantheon.TileSync.psm1') -Force -PassThru; $tyEnv = $env:PANTHEON_TEST_GAME_RUNNING
+    try { $env:PANTHEON_TEST_GAME_RUNNING = '0'; $tyDid = Invoke-PantheonTileSync -Settings $tlSet -NowMs 1800000000000 } finally { $env:PANTHEON_TEST_GAME_RUNNING = $tyEnv }
+    $tyGot = Invoke-TestRequest -Path '/api/tiles' -Headers $auth; $tyPics = Invoke-TestRequest -Path '/api/tiles/pictures?place=Made%20Moon' -Headers $auth; $tyState = Invoke-TestRequest -Path '/api/tiles/common' -Headers $auth; $tyNo = (Invoke-TestRequest -Path '/api/tiles/common').Status
+    Test-Check 'common map tiles (2026-12-27): the page gets them with who they are from and their drawings, Settings the set in use, with the token only' {
+        $tyT = @(($tyGot.Body | ConvertFrom-Json).tiles); $tyS = $tyState.Body | ConvertFrom-Json
+        $tyOk = $tyDid.look -eq '' -and $tyDid.page -eq 'made' -and $tyT.Count -eq 1 -and $tyT[0].ref -eq 'madeupcommon' -and $tyT[0].common -eq 4 -and [string]($tyPics.Body | ConvertFrom-Json).pictures.madeupcommon -like 'data:image/png;base64,iVBOR*' -and $tyS.number -eq 99999 -and $tyS.tiles -eq 1 -and $tyNo -eq 401
+        if (-not $tyOk) { Write-Host "      $($tyDid.page) $($tyGot.Body) $($tyState.Body) $tyNo" }; $tyOk }
+    Remove-Module $tyMod; Remove-Item -LiteralPath $tyDir -Recurse -Force
+    $tfOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TileFix.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'correcting map tiles (2026-12-27): join, split, move, undo and reviewed on a made-up level the reader cuts wrongly, and they hold through later missions' {
+        $tfOk = $tfOut.Count -gt 0 -and $tfOut[-1] -match '^(\d+) of (\d+) tile correction checks passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tfOk) { $tfOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tfOk }
+    $tgOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TileTags.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'tile tags (2026-12-28): which events mark a tile, in which room, counted over missions, and a person''s word stays' {
+        $tgOk = $tgOut.Count -gt 0 -and $tgOut[-1] -match '^(\d+) of (\d+) tile tag checks passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tgOk) { $tgOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tgOk }
+    $tdOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TileDraw.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'finished tiles (2026-12-27): the map after a mission is drawn with them, also a room seen only in part; a room the library lacks stays as seen' {
+        $tdOk = $tdOut.Count -gt 0 -and $tdOut[-1] -match '^(\d+) of (\d+) kept map checks passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tdOk) { $tdOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tdOk }
+    $twOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TrailWalk.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'movement trail (2026-12-27): strafing, walking backwards and turning the camera do not move the place' {
+        $twOk = $twOut.Count -gt 0 -and $twOut[-1] -match '^(\d+) of (\d+) made-up walks followed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $twOk) { $twOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $twOk }
+    $tcOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TrailCorner.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'map after a mission (2026-12-27): the path followed on the small map alone is kept whole, also where its lines close no room' {
+        $tcOk = $tcOut.Count -gt 0 -and $tcOut[-1] -match '^(\d+) of (\d+) small map checks passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tcOk) { $tcOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tcOk }
+    $tgOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TrailGone.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'map after a mission (2026-12-28): a room the game took off its own map again is kept, and one wrong place is no way walked' {
+        $tgOk = $tgOut.Count -gt 0 -and $tgOut[-1] -match '^(\d+) of (\d+) checks of rooms the game took away passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tgOk) { $tgOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tgOk }
+    $tpOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\cloud\Test-TrailLog.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'map after a mission (2026-12-28): the places the log gives are laid on the path when they agree better than chance, never as in a mirror' {
+        $tpOk = $tpOut.Count -gt 0 -and $tpOut[-1] -match '^(\d+) of (\d+) log place checks passed$' -and $Matches[1] -eq $Matches[2]
+        if (-not $tpOk) { $tpOut | Select-Object -Last 12 | ForEach-Object { Write-Host "      $_" } }
+        $tpOk }
+    $tqStopText = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'))
     Test-Check 'tiles (review 0.1.92): the helper''s stop ends a run in the background' {
         $tqStopText -match '(?m)^\s+if \(\$state\.TilesJob\) \{ try \{ \$state\.TilesJob\.Box\.stop = \$true; if \(-not \$state\.TilesJob\.Handle\.IsCompleted\) \{ \[void\]\$state\.TilesJob\.Shell\.BeginStop\('
-    }
-    # (2026-12-23, the tiles peak) A map read a row at a time gives the same grey as the old way (the whole picture as
-    # 24-bit, the brightest of R, G, B), also for an 8-bit palette picture with a see-through entry (a PNG's tRNS).
-    $tyDir = Join-Path $scratch 'tiles-trns'; [void](New-Item -ItemType Directory -Path $tyDir -Force)
-    $tyOld = { param($f) $b = New-Object System.Drawing.Bitmap $f; try { $ww = $b.Width; $hh = $b.Height; $dd = $b.LockBits((New-Object System.Drawing.Rectangle 0, 0, $ww, $hh), 'ReadOnly', 'Format24bppRgb')
-            $rr = New-Object byte[] ($dd.Stride * $hh); [Runtime.InteropServices.Marshal]::Copy($dd.Scan0, $rr, 0, $rr.Length); $st = $dd.Stride; $b.UnlockBits($dd)
-            $gg = New-Object byte[] ($ww * $hh); for ($yy = 0; $yy -lt $hh; $yy++) { for ($xx = 0; $xx -lt $ww; $xx++) { $ii = $yy * $st + 3 * $xx; $gg[$yy * $ww + $xx] = [Math]::Max([Math]::Max($rr[$ii], $rr[$ii + 1]), $rr[$ii + 2]) } }
-            , $gg } finally { $b.Dispose() } }
-    $tyBmp = New-Object System.Drawing.Bitmap 24, 12, ([System.Drawing.Imaging.PixelFormat]::Format8bppIndexed)
-    $tyPal = $tyBmp.Palette; for ($k = 0; $k -lt 256; $k++) { $tyPal.Entries[$k] = [System.Drawing.Color]::FromArgb($(if ($k -eq 200) { 0 } else { 255 }), $k, [Math]::Max(0, $k - 30), [Math]::Min(255, $k + 9)) }; $tyBmp.Palette = $tyPal
-    $tyData = $tyBmp.LockBits((New-Object System.Drawing.Rectangle 0, 0, 24, 12), 'WriteOnly', 'Format8bppIndexed'); $tyRow = New-Object byte[] $tyData.Stride
-    for ($tyY = 0; $tyY -lt 12; $tyY++) { for ($tyX = 0; $tyX -lt 24; $tyX++) { $tyRow[$tyX] = [byte]$(if ($tyX % 3 -eq 1) { 200 } else { 10 * $tyX + $tyY }) }; [Runtime.InteropServices.Marshal]::Copy($tyRow, 0, [IntPtr]($tyData.Scan0.ToInt64() + $tyY * $tyData.Stride), $tyData.Stride) }
-    $tyBmp.UnlockBits($tyData); $tyFile = Join-Path $tyDir 'trns.png'; $tyBmp.Save($tyFile, [System.Drawing.Imaging.ImageFormat]::Png); $tyBmp.Dispose()
-    $tyHas = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($tyFile)).Contains('tRNS')
-    $tyFiles = @($tyFile); foreach ($tyName in 'g8', 'g24') { $tyF = Join-Path $tyDir ($tyName + '.png'); Save-PantheonTileMapPicture -Grey $tbPic -W 8 -H 8 -Path $tyF -Rgb24:($tyName -eq 'g24'); $tyFiles += $tyF }
-    $tySame = @(foreach ($tyF in $tyFiles) { $tyA = & $tyOld $tyF; $tyB = (ConvertFrom-PantheonTileMapPicture -Path $tyF).Grey; [bool]($tyA.Length -eq $tyB.Length -and -not @(for ($k = 0; $k -lt $tyA.Length; $k++) { if ($tyA[$k] -ne $tyB[$k]) { $k } }).Count) })
-    Remove-Item -LiteralPath $tyDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (the peak): a map read a row at a time gives the same grey as the whole picture read as 24-bit, for an 8-bit palette picture with a see-through entry (tRNS) and for the 8-bit and 24-bit maps the trail saves' {
-        if (-not $tyHas -or ($tySame -contains $false)) { Write-Host ('      tRNS written ' + $tyHas + '; same ' + ($tySame -join ',')) }
-        $tyHas -and $tySame.Count -eq 3 -and -not ($tySame -contains $false)
-    }
-    # 8-bit grey: the maps are saved with one byte a pixel and read back the same; the older 24-bit maps still read.
-    $tgDir = Join-Path $scratch 'tiles-grey'; [void](New-Item -ItemType Directory -Path $tgDir -Force)
-    # A picture shaped like a map (rooms with a grain, lighter outlines, unknown between): a smooth slope packs unusually well as RGB.
-    $tgW = 240; $tgH = 180; $tgPic = New-Object byte[] ($tgW * $tgH); $tgRnd = New-Object Random 7
-    foreach ($tgRoom in @(@(10, 12, 80, 60), @(100, 20, 120, 50), @(30, 90, 70, 80), @(120, 85, 110, 85), @(95, 75, 30, 12))) { $tgFill = $tgRnd.Next(70, 170)
-        for ($tlY = $tgRoom[1]; $tlY -lt $tgRoom[1] + $tgRoom[3]; $tlY++) { for ($tlX = $tgRoom[0]; $tlX -lt $tgRoom[0] + $tgRoom[2]; $tlX++) {
-            $tgEdge = $tlX -lt $tgRoom[0] + 2 -or $tlX -ge $tgRoom[0] + $tgRoom[2] - 2 -or $tlY -lt $tgRoom[1] + 2 -or $tlY -ge $tgRoom[1] + $tgRoom[3] - 2
-            $tgPic[$tlY * $tgW + $tlX] = [byte]$(if ($tgEdge) { 220 + $tgRnd.Next(0, 20) } else { $tgFill + $tgRnd.Next(-12, 13) }) } } }
-    Save-PantheonTileMapPicture -Grey $tgPic -W $tgW -H $tgH -Path (Join-Path $tgDir 'g8.png')
-    Save-PantheonTileMapPicture -Grey $tgPic -W $tgW -H $tgH -Path (Join-Path $tgDir 'g24.png') -Rgb24
-    $tg8 = ConvertFrom-PantheonTileMapPicture -Path (Join-Path $tgDir 'g8.png'); $tg24 = ConvertFrom-PantheonTileMapPicture -Path (Join-Path $tgDir 'g24.png')
-    $tgImg = [System.Drawing.Image]::FromFile((Join-Path $tgDir 'g8.png')); $tgFmt = [string]$tgImg.PixelFormat; $tgImg.Dispose()
-    $tgSizes = @((Get-Item (Join-Path $tgDir 'g8.png')).Length, (Get-Item (Join-Path $tgDir 'g24.png')).Length)
-    Remove-Item -LiteralPath $tgDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (plan 56b): a map is saved as 8-bit grey, smaller, and read back unchanged; a 24-bit map from before reads the same' {
-        $tgOk = $tgFmt -eq 'Format8bppIndexed' -and $tgSizes[0] -lt $tgSizes[1] -and $tg8.W -eq $tgW -and $tg8.H -eq $tgH -and
-            [Linq.Enumerable]::SequenceEqual([byte[]]$tg8.Grey, $tgPic) -and [Linq.Enumerable]::SequenceEqual([byte[]]$tg24.Grey, $tgPic)
-        if (-not $tgOk) { Write-Host ('      ' + $tgFmt + ' ' + ($tgSizes -join ' / ') + '; read back ' + $tg8.W + 'x' + $tg8.H + ' 8-bit same ' + [Linq.Enumerable]::SequenceEqual([byte[]]$tg8.Grey, $tgPic) + ', 24-bit same ' + [Linq.Enumerable]::SequenceEqual([byte[]]$tg24.Grey, $tgPic)) }
-        $tgOk
-    }
-    # The size cap beside the count: the newest kept until the maps' bytes would pass it.
-    $tsDir = Join-Path $scratch 'tiles-bytes'; [void](New-Item -ItemType Directory -Path (Join-Path $tsDir 'maps') -Force)
-    foreach ($tsName in '4000-0', '3000-0', '2000-0', '1000-0') { foreach ($tlExt in '.json', '.png') { [IO.File]::WriteAllText((Join-Path $tsDir ('maps\' + $tsName + $tlExt)), ('x' * 1000)) } }
-    $tsTrim = Limit-PantheonTileInputs -Folder $tsDir -MaxBytes 4500
-    $tsLeft = @(Get-ChildItem (Join-Path $tsDir 'maps') -Filter '*.json' | ForEach-Object { $_.BaseName } | Sort-Object) -join ','
-    $tsPng = @(Get-ChildItem (Join-Path $tsDir 'maps') -Filter '*.png').Count
-    Remove-Item -LiteralPath $tsDir -Recurse -Force -ErrorAction SilentlyContinue
-    Test-Check 'tiles (plan 56b): the kept maps are capped by size too (100 MB), the newest kept, a map''s .json and .png together' {
-        $tsTrim -eq 2 -and $tsLeft -eq '3000-0,4000-0' -and $tsPng -eq 2
     }
     } # Test-Block end
     if (Test-Block 'live') {
@@ -9675,19 +9399,14 @@ info={
         @($wa.used).Count -eq 2 -and @($wa.used)[0].xp -eq 5000 -and @($wa.used)[1].itemId -eq '0123456789abcdef01234568' }
     # --- Plan 46: the boss bar on screen, matched to the log's bosses ---
     if (-not ('Pantheon.Vision' -as [type])) { Add-Type -AssemblyName System.Drawing; Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $repoRoot 'helper\PantheonVision.cs'))) -Language CSharp -ReferencedAssemblies System.Drawing, System.Core }
-    # (2026-12-13, the owner's Joker) The chime: G C E G bells in noise, at a whisper and loud, is heard; the noise alone is not.
-    $mkSound = { param([double]$gain, [bool]$bell)
-        $rng = New-Object System.Random 7; $n = 4800; $m = New-Object float[] $n
-        for ($i = 0; $i -lt $n; $i++) {
-            $v = ($rng.NextDouble() - 0.5) * 0.2
-            if ($bell) { foreach ($f in 1578, 2106, 2652, 3156) { $v += 0.05 * [math]::Sin(2 * [math]::PI * $f * $i / 48000) } }
-            $m[$i] = [float]($v * $gain)
-        }
-        $db = 0.0; [Pantheon.Chime]::Rings($m, 0, $n, 48000, [ref]$db)
-    }
-    Test-Check 'Vision (2026-12-13): a Joker''s chime is heard quiet or loud, and noise alone is not' {
-        (& $mkSound 0.01 $true) -and (& $mkSound 1.0 $true) -and -not (& $mkSound 1.0 $false) -and -not (& $mkSound 0.01 $false)
-    }
+    # (2026-12-27) Warframe's own sound and the Joker's chime in it: tools\Test-GameSound.ps1, one check here for all of its.
+    $gsOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-GameSound.ps1') 2>&1 | ForEach-Object { "$_" })
+    $gsOut | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { Write-Host "    $_" }
+    Test-Check 'Vision (2026-12-13, 12-27): a Joker''s chime is heard quiet or loud, noise is not, and only Warframe''s own sound is listened to' { @($gsOut | Where-Object { $_ -like '* checks, 0 failed' }).Count -eq 1 }
+    # (2026-12-27) Dialogue lines learned from the log, the box and the sound: tools\Test-VoiceLines.ps1, one check here for all of its.
+    $vlOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-VoiceLines.ps1') 2>&1 | ForEach-Object { "$_" })
+    $vlOut | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { Write-Host "    $_" }
+    Test-Check 'Vision (2026-12-27): dialogue lines are learned from made-up log lines, boxes and voices, told by sound under music, reviewed, and kept within their limits' { @($vlOut | Where-Object { $_ -like '* checks, 0 failed' }).Count -eq 1 }
     # The box as measured on the owner's gauntlet (s59): centred, 608 px long on a 1080-high frame, health/armour on rows
     # 87-94, shields on rows 106-114, the empty part a blue-grey track.
     $frame = { param([string]$kind)
@@ -10037,6 +9756,56 @@ public static class PortauTestGlyphs {
     Test-Check 'Disruption panel (s59): the conduit''s timer is the one on a line of words under the conduits (not the round, not a timer higher up); taken when a later look has it fallen by the time between them, a misread jump not' {
         @($dFirst.Keys) -join ',' -eq 'conduitTime' -and $dFirst.conduitTime.value -eq 120 -and -not $dOne -and $dTwo.value -eq 118 -and $dMis -eq 118 -and
         (Test-PantheonLivePanelWindow -Live $dlv) }
+    # --- (2026-12-27) A number read at its known place (Pantheon.NumberAt) from a picture of any height: taught shapes drawn there ---
+    $naj = (Get-Content (Join-Path $repoRoot 'helper\panel-glyphs.json') -Raw | ConvertFrom-Json).glyphs
+    [Pantheon.NumberAt]::Teach([string[]]@($naj.label), [string[]]@($naj.bits), [double[]]@($naj.aspect), [double[]]@($naj.rise))
+    $naSizes = @(foreach ($nh in 720, 900, 1080, 1440, 2160) { foreach ($ntx in '73%', '46%', '100%') {
+        $ns = $nh / 1080.0; $nb = New-Object System.Drawing.Bitmap ([int](400 * $ns)), ([int](400 * $ns)); $ng = [System.Drawing.Graphics]::FromImage($nb)
+        $ng.Clear([System.Drawing.Color]::FromArgb(48, 54, 60)); $ng.SmoothingMode = 'AntiAlias'; $ng.PixelOffsetMode = 'HighQuality'; $nw = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(225, 228, 230))
+        $nx = 113.0; foreach ($nc in $ntx.ToCharArray()) {
+            $gl = @($naj | Where-Object { $_.label -ceq [string]$nc -and $_.rise -ge 0.9 -and $_.rise -le 1.15 })[0]; $wide = [math]::Max(3.0, 13.5 * $gl.aspect / $gl.rise); $side = [math]::Max(13.5, $wide); $cell = $side / 16
+            for ($k = 0; $k -lt 256; $k++) { if ($gl.bits[$k] -ne '1') { continue }
+                $px = $nx + ($k % 16) * $cell - ($side - $wide) / 2; $py = 139.5 + [math]::Floor($k / 16) * $cell - ($side - 13.5) / 2
+                $ng.FillRectangle($nw, [single]($px * $ns), [single]($py * $ns), [single](($cell + 0.15) * $ns), [single](($cell + 0.15) * $ns)) }
+            $nx += $wide + 1.6 }
+        $ng.Dispose(); $nr = [Pantheon.NumberAt]::Read($nb, $nh, [Pantheon.NumberAt]::LifeSupport); $nb.Dispose(); $nw.Dispose()
+        "$nh $($nr.Text)$(if ($nr.Score -lt 0.6 -or $nr.Lead -lt 0.01) { ' unsure' })" } })
+    Test-Check 'Panel number at its place: life support drawn in a picture 720, 900, 1080, 1440 and 2160 rows high is read the same' {
+        if (($naSizes -join ', ') -ne (@(foreach ($nh in 720, 900, 1080, 1440, 2160) { foreach ($ntx in '73%', '46%', '100%') { "$nh $ntx" } }) -join ', ')) { throw ($naSizes -join ', ') }; $true }
+    # (2026-12-27) A narrower picture has the panel nearer to its edge and closer together (Pantheon.HudPlace): the same number
+    # drawn where a 16:9 picture has it is read there, and not from its second digit on; its place is given as a 21:9 picture's.
+    $hpWide = [Pantheon.HudPlace]::Of(2560, 1080); $hpSame = [Pantheon.HudPlace]::Of(3440, 1440); $hp = [Pantheon.HudPlace]::Of(1920, 1080)
+    $hpReads = @(foreach ($nh in 720, 1080, 1440) { foreach ($ntx in '73%', '69%', '100%') {
+        $ns = $nh / 1080.0; $nb = New-Object System.Drawing.Bitmap ([int](400 * $ns)), ([int](400 * $ns)); $ng = [System.Drawing.Graphics]::FromImage($nb)
+        $ng.Clear([System.Drawing.Color]::FromArgb(48, 54, 60)); $ng.SmoothingMode = 'AntiAlias'; $ng.PixelOffsetMode = 'HighQuality'; $nw = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(225, 228, 230))
+        $nx = 113.0; foreach ($nc in $ntx.ToCharArray()) {
+            $gl = @($naj | Where-Object { $_.label -ceq [string]$nc -and $_.rise -ge 0.9 -and $_.rise -le 1.15 })[0]; $wide = [math]::Max(3.0, 13.5 * $gl.aspect / $gl.rise); $side = [math]::Max(13.5, $wide); $cell = $side / 16
+            for ($k = 0; $k -lt 256; $k++) { if ($gl.bits[$k] -ne '1') { continue }
+                $px = $hp.X($nx + ($k % 16) * $cell - ($side - $wide) / 2); $py = 139.5 + [math]::Floor($k / 16) * $cell - ($side - 13.5) / 2
+                $ng.FillRectangle($nw, [single]($px * $ns), [single]($py * $ns), [single](($cell + 0.15) * $hp.Scale * $ns), [single](($cell + 0.15) * $ns)) }
+            $nx += $wide + 1.6 }
+        $ng.Dispose(); $nr = [Pantheon.NumberAt]::Read($nb, $nh, [Pantheon.NumberAt]::LifeSupport, $hp); $nb.Dispose(); $nw.Dispose()
+        "$nh $($nr.Text)$(if ($nr.Score -lt 0.6 -or $nr.Lead -lt 0.01) { ' unsure' })$(if ([math]::Abs($nr.X - 113) -gt 2) { " at $($nr.X)" })" } })
+    Test-Check 'Panel on a 16:9 picture (2026-12-27): its places follow the picture''s shape, and life support is read whole there' {
+        $want = @(foreach ($nh in 720, 1080, 1440) { foreach ($ntx in '73%', '69%', '100%') { "$nh $ntx" } }) -join ', '
+        if (($hpReads -join ', ') -ne $want) { throw ($hpReads -join ', ') }
+        [math]::Abs($hpWide.X(300) - 300) -lt 0.1 -and [math]::Abs($hpSame.X(300) - 300) -lt 0.1 -and [math]::Abs($hp.X(114.5) - 104.5) -lt 1 -and [math]::Abs($hp.X(306) - 289.3) -lt 1.5 -and
+        [math]::Abs($hp.X(84) - 75.8) -lt 1 -and [math]::Abs($hp.Back($hp.X(114.5)) - 114.5) -lt 0.001 -and [Pantheon.HudPlace]::Of(0, 0).X(50) -eq 50 }
+    # (2026-12-27) With the small map open the panel stands under it: a whole look finds life support there and at its usual place, and
+    # begins the next one where it was.
+    $umAct = @{ objective = @{ mode = 'survival' } }; $umHelper = @(Get-Module Pantheon.Helper)[0]
+    $umSaid = @(foreach ($um in @(@('73%', 0), @('88%', 148), @('69%', 148), @('46%', 0), @('', 0))) {
+        $nb = New-Object System.Drawing.Bitmap 700, 600; $ng = [System.Drawing.Graphics]::FromImage($nb)
+        $ng.Clear([System.Drawing.Color]::FromArgb(48, 54, 60)); $ng.SmoothingMode = 'AntiAlias'; $ng.PixelOffsetMode = 'HighQuality'; $nw = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(225, 228, 230)); $big = New-Object System.Drawing.Bitmap 1920, 1080
+        $nx = 113.0; foreach ($nc in $um[0].ToCharArray()) {
+            $gl = @($naj | Where-Object { $_.label -ceq [string]$nc -and $_.rise -ge 0.9 -and $_.rise -le 1.15 })[0]; $wide = [math]::Max(3.0, 13.5 * $gl.aspect / $gl.rise); $side = [math]::Max(13.5, $wide); $cell = $side / 16
+            for ($k = 0; $k -lt 256; $k++) { if ($gl.bits[$k] -eq '1') { $ng.FillRectangle($nw, [single]($hp.X($nx + ($k % 16) * $cell - ($side - $wide) / 2)), [single]($um[1] + 139.5 + [math]::Floor($k / 16) * $cell - ($side - 13.5) / 2), [single](($cell + 0.15) * $hp.Scale), [single]($cell + 0.15)) } }
+            $nx += $wide + 1.6 }
+        $ng.Dispose(); $ng = [System.Drawing.Graphics]::FromImage($big); $ng.DrawImageUnscaled($nb, 0, 0); $ng.Dispose(); $nb.Dispose(); $nw.Dispose()
+        $v = & $umHelper { param($b, $a, $h) ConvertTo-PantheonPanelValues -Mode 'survival' -Tokens @(Read-PantheonLivePanelLook -Bitmap $b -Activity $a -Hud $h) } $big $umAct $hp; $big.Dispose()
+        "$(if ($v.lifeSupport) { "$($v.lifeSupport.value)" } else { 'none' })/$($umAct.objective['panelDown'])" }) -join ' '
+    Test-Check 'Panel (2026-12-27): life support is read whether the panel stands at its usual place or under the small map, and nothing where there is none' {
+        if ($umSaid -ne '73/0 88/148 69/148 46/0 none/0') { Write-Host "    $umSaid" }; $umSaid -eq '73/0 88/148 69/148 46/0 none/0' }
     # --- (s59) Reactant in a fissure: teammates' counts in the squad panel, the player's from the panel's ring ---
     $sq = New-Object System.Drawing.Bitmap 1920, 1080
     $sg = [System.Drawing.Graphics]::FromImage($sq); $sg.Clear([System.Drawing.Color]::FromArgb(25, 28, 32)); $sg.TextRenderingHint = 'AntiAliasGridFit'
@@ -10958,6 +10727,7 @@ public static class PortauTestGlyphs {
         (ConvertTo-PantheonLiveChallengeName -Key 'SeasonDailyPickUpEnergy') -eq 'Nightwave daily: Energizing' -and (Get-PantheonLiveChallengeTarget -Key 'SeasonDailyPickUpEnergy') -eq 20 -and
         (ConvertTo-PantheonLiveChallengeName -Key 'SeasonWeeklyPermanentKillEximus19') -eq 'Nightwave weekly: Eximus Eliminator XIX' -and (Get-PantheonLiveChallengeTarget -Key 'SeasonWeeklyPermanentKillEximus19') -eq 30 -and
         (ConvertTo-PantheonLiveChallengeName -Key 'SeasonWeeklyRifleOffense') -eq 'Nightwave weekly: Rifle Offense' -and (Get-PantheonLiveChallengeTarget -Key 'SeasonWeeklyRifleOffense') -eq 150 -and
+        (Get-PantheonLiveChallengeTarget -Key 'SeasonWeeklyBloodthirsty') -eq 1 -and   # "Kill 20 enemies in 5 seconds", once
         (ConvertTo-PantheonLiveChallengeName -Key 'SeasonDailyMadeUpAct') -eq 'Nightwave daily: Made Up Act' }
     $gi = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $gi -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode122',
@@ -11715,6 +11485,9 @@ public static class PortauTestGlyphs {
         # (2026-12-19, test speed) Until the pieces show (a second was short on a busy PC), and the picture up to 30 s.
         $ovUntil = [DateTime]::UtcNow.AddSeconds(20); do { Start-Sleep -Milliseconds 250 } while (-not ($ovB['RingsShown'] -and $ovB['LifeShown'] -and $ovB.JokerRect) -and [DateTime]::UtcNow -lt $ovUntil)
         Start-Sleep -Milliseconds 750
+        # (2026-12-27) Two of a vault's consoles; dated a minute on, for they go 1.2 s after their last look.
+        $ovB.VaultMarks = @{ w = 1920; h = 1080; list = @([pscustomobject]@{ X = 894.0; Y = 312.0; W = 62.0; H = 95.0; Lean = 0.03; Steps = '3rd'; Next = $true }, [pscustomobject]@{ X = 1475.0; Y = 313.0; W = 85.0; H = 80.0; Lean = -0.58; Steps = '1st, 2nd'; Next = $false }) }; $ovB.VaultMarksAt = [DateTime]::UtcNow.AddMinutes(1)
+        Start-Sleep -Milliseconds 250
         $ovB.Snap = $ovDir
         $ovUntil = [DateTime]::UtcNow.AddSeconds(30); while (-not $ovB['Snapped'] -and [DateTime]::UtcNow -lt $ovUntil) { Start-Sleep -Milliseconds 100 }
         $ovPics = @(& $ovPicNames $ovDir)
@@ -11744,7 +11517,31 @@ public static class PortauTestGlyphs {
     Test-Check 'Overlay (2026-12-15): run off the screen with every piece fed and the helper then busy, no piece tells a fault, each stays up and each is drawn' {
         if ($ovErrs.Count) { Write-Host ("    overlay faults: " + ($ovErrs -join ' || ')) }
         $ovErrs.Count -eq 0 -and $ovShown.rings -and $ovShown.life -and $ovShown.joker -and
-        @('boosts', 'boss', 'hex', 'joker', 'kills', 'life', 'panel', 'prizes', 'rain', 'relic', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+        @('boosts', 'boss', 'hex', 'joker', 'kills', 'life', 'panel', 'prizes', 'rain', 'relic', 'rings', 'toasts', 'vault-1', 'vault-2' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+    # (2026-12-28, the helper's memory) A boss's or Black Rain's ring is drawn anew each second; arc by arc in PowerShell that
+    # made 3 to 8 MB a drawing. Its place in the picture: middle at 34 and half the height, 24 out, the track 5 wide.
+    Test-Check 'Overlay (2026-12-28): the boss and Black Rain rings are drawn in their colours, cut in segments, dimmed when unsure, and hardly any memory is used for it' {
+        Add-Type -AssemblyName System.Drawing
+        if (-not ('Pantheon.OverlayRing' -as [type])) { Add-Type -Path (Join-Path $repoRoot 'helper\PantheonOverlayRing.cs') -ReferencedAssemblies System.Drawing }
+        $orF = New-Object System.Drawing.Font('Segoe UI', [single]14, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel); $orB = New-Object System.Drawing.Bitmap 260, 70; $orG = [System.Drawing.Graphics]::FromImage($orB)
+        try {
+            $orGold = [System.Drawing.Color]::FromArgb(255, 214, 170, 72); $orSee = @{}
+            $orDraw = { param($name, $data, $rain) $orG.Clear([System.Drawing.Color]::Black); [Pantheon.OverlayRing]::Paint($orG, 260, 70, 14.0, $data, $orGold, $rain, 'Boss', $orF, [string[]]@('a note'))
+                $orSee[$name] = @{ right = $orB.GetPixel(58, 34); left = $orB.GetPixel(10, 34); foot = $orB.GetPixel(34, 58); inner = $orB.GetPixel(50, 34); corner = $orB.GetPixel(0, 0) } }
+            & $orDraw 'boss' @{ pct = 50; title = 'Hokra Zef'; sub = 'up for 0:05' } $false
+            & $orDraw 'rain' @{ pct = 50 } $true
+            & $orDraw 'unsure' @{ pct = 50; state = 'stale' } $false
+            & $orDraw 'cut' @{ pct = 50; segments = 2; colour = @(200, 60, 60); inner = @{ pct = 100; segments = 1; colour = @(90, 150, 240) } } $false
+            $orMade = $null
+            if ([GC].GetMethod('GetAllocatedBytesForCurrentThread')) { $orData = @{ pct = 100; title = 'Hokra Zef' }; $orLines = [string[]]@('a note'); $orAt = [GC]::GetAllocatedBytesForCurrentThread(); foreach ($orN in 1..20) { [Pantheon.OverlayRing]::Paint($orG, 260, 70, 14.0, $orData, $orGold, $false, 'Boss', $orF, $orLines) }; $orMade = ([GC]::GetAllocatedBytesForCurrentThread() - $orAt) / 20 }
+            if ($null -ne $orMade) { Write-Host "    a ring's drawing makes $([int]$orMade) bytes" }
+            $b = $orSee.boss; $r = $orSee.rain; $u = $orSee.unsure; $c = $orSee.cut
+            $b.right.R -gt 180 -and $b.right.G -gt 170 -and $b.right.B -lt 110 -and $b.left.R -lt 130 -and $b.corner.R -eq 0 -and
+            $r.right.B -gt 200 -and $r.right.R -lt 130 -and $u.right.R -lt $b.right.R -and $u.right.R -gt $u.right.B -and
+            $c.right.R -gt 180 -and $c.right.G -lt 80 -and $c.left.R -lt 120 -and [Math]::Abs($c.foot.R - 22) -lt 12 -and $c.inner.B -gt 200 -and
+            ($null -eq $orMade -or $orMade -lt 60000)
+        } finally { $orG.Dispose(); $orB.Dispose(); $orF.Dispose() }
+    }
     # (2026-12-16) Blessings given or received, from the log, join the column for 3 hours (the account copy lags).
     $blL = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $blL -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -11829,6 +11626,13 @@ public static class PortauTestGlyphs {
         $prizeOk = $prizeOut.Count -gt 0 -and $prizeOut[-1] -match '^\d+ checks, 0 failed$'
         if (-not $prizeOk) { $prizeOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
         $prizeOk }
+    # (2026-12-27) The numbers under a Spy vault's code: their checks in one file too (tools/test-cloud.sh vault).
+    $vaultOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-VaultCode.ps1') 2>&1 | ForEach-Object { "$_" })
+    foreach ($vaultLine in @($vaultOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('Spy vault code (2026-12-27): ' + $vaultLine.Substring(5)) { $vaultLine.StartsWith('ok') } }
+    Test-Check 'Spy vault code (2026-12-27): their checks ran to their end, none failed' {
+        $vaultOk = $vaultOut.Count -gt 0 -and $vaultOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $vaultOk) { $vaultOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+        $vaultOk }
     # (2026-12-25) The player's own alerts: their checks in one file too (tools/test-cloud.sh alerts).
     $alertOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-Alerts.ps1') 2>&1 | ForEach-Object { "$_" })
     foreach ($alertLine in @($alertOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('Your alerts (2026-12-25): ' + $alertLine.Substring(5)) { $alertLine.StartsWith('ok') } }
@@ -12140,9 +11944,10 @@ public static class PortauTestGlyphs {
         $rgM2 = Invoke-PantheonGcAfterImport -State $rgM; $rgWhy = [string]$rgM.GcLast.why
         # An import's during a mission: made as before (and one asked for by both is an import's too).
         $rgI = & $rgNew @{ kind = 'mission'; state = 'playing'; startedAt = $rgNow - 60000 }
-        Set-PantheonGcDue -State $rgI; $rgI1 = Invoke-PantheonGcAfterImport -State $rgI
+        # (2026-12-28) but not before half a minute has gone, for the jobs that follow it.
+        Set-PantheonGcDue -State $rgI; $rgI.GcDueSince = $rgNow - 40000; $rgI1 = Invoke-PantheonGcAfterImport -State $rgI
         $rgB = & $rgNew @{ kind = 'mission'; state = 'playing'; startedAt = $rgNow - 60000 }
-        [void](Request-PantheonGcAfterEeRead -State $rgB -Result (& $rgRes $true 'whole')); Set-PantheonGcDue -State $rgB; $rgB1 = Invoke-PantheonGcAfterImport -State $rgB
+        [void](Request-PantheonGcAfterEeRead -State $rgB -Result (& $rgRes $true 'whole')); Set-PantheonGcDue -State $rgB; $rgB.GcDueSince = $rgNow - 40000; $rgB1 = Invoke-PantheonGcAfterImport -State $rgB
         $rgOk = $rgAsk -eq 'False,False,False,False,False,False,True,True' -and -not $rgM1 -and $rgMDue -and $rgM2 -and $rgWhy -eq 'eelog' -and [long]$rgM.GcDueAt -eq 0 -and
             $rgI1 -and [string]$rgI.GcLast.why -eq 'import' -and $rgB1 -and [string]$rgB.GcLast.why -eq 'import and eelog'
         if (-not $rgOk) { Write-Host "      asked: $rgAsk; in a mission: $rgM1 due $rgMDue, after: $rgM2 ($rgWhy); import: $rgI1 ($($rgI.GcLast.why)); both: $rgB1 ($($rgB.GcLast.why))" }
@@ -12197,6 +12002,31 @@ public static class PortauTestGlyphs {
             -not $gsM1 -and $gsDue -and $gsM2 -and $gsMWhy -eq 'start' -and $gsIdle -and $gsIdleWhy -eq 'idle' -and -not $gsI1 -and $gsI2 -and $gsI2Why -eq 'idle and start' -and -not $gsI3
         if (-not $gsOk) { Write-Host "      quiet's end: $gsQ ($gsQ3Why, since $gsQ5Since); why: $gsWhy; waits: $gsWait; over: $gsOver; no log: $gsNoLog; late: $gsLate; made: $gsM1 (due $gsDue), $gsM2 ($gsMWhy); idle: $gsIdle ($gsIdleWhy); mission: $gsI1, after: $gsI2 ($gsI2Why), again: $gsI3" }
         $gsOk
+    }
+    Test-Check 'Helper (2026-12-27, the helper''s memory): a collection packs everything together while nothing is played, and does not while something may be' {
+        $tcSaid = @(foreach ($tcCalm in $null, @{ on = $false }, @{ on = $true }) {
+            $tcState = [pscustomobject]@{ GcDueAt = [long]0; GcDueWhy = ''; GcLast = $null; Live = $null; LastRequestAt = [long]0; Perf = $null; Calm = $tcCalm }
+            Set-PantheonGcDue -State $tcState -Why 'climb'; [void](Invoke-PantheonGcAfterImport -State $tcState); "$($tcState.GcLast.tight) $($tcState.GcLast.why)" })
+        if (($tcSaid -join ',') -cne 'False climb,False climb,True climb') { throw ($tcSaid -join ',') }
+        $true
+    }
+    Test-Check 'Helper (2026-12-28, the memory in play): between two missions a collection waits for the jobs a mission''s end sets off, an import''s for half a minute at least and none longer than 2 minutes, then packs everything together; during a mission it does not' {
+        $gjNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $gjRun = [pscustomobject]@{ Handle = [pscustomobject]@{ IsCompleted = $false }; Box = @{} }; $gjDone = [pscustomobject]@{ Handle = [pscustomobject]@{ IsCompleted = $true }; Box = @{} }
+        $gjAct = { param($End) @{ kind = 'mission'; state = 'playing'; startedAt = $gjNow - 600000; outcome = $End } }
+        $gjTry = { param([string]$Why, [long]$Ago, $Act, [hashtable]$Jobs)
+            $st = [pscustomobject]@{ GcDueAt = [long]0; GcDueWhy = ''; GcDueSince = [long]0; GcLast = $null; LoadGameRunning = $false; LastRequestAt = [long]0; Perf = $null; Calm = @{ on = $false }
+                Live = [ordered]@{ logStartMs = [long]($gjNow - 900000); activity = $Act; level = $null }; AccountJob = $null; LedgerJob = $null; EeJob = $null; EeKindsJob = $null; WatchJob = $null; EventWatch = [pscustomobject]@{ job = $null }; Trail = $null }
+            foreach ($k in $Jobs.Keys) { if ($k -eq 'event') { $st.EventWatch.job = $Jobs[$k] } else { $st.$k = $Jobs[$k] } }
+            Set-PantheonGcDue -State $st -Why $Why; $st.GcDueSince = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $Ago
+            if (Invoke-PantheonGcAfterImport -State $st) { $(if ($st.GcLast.tight) { 'packed' } else { 'made' }) } else { 'waits' } }
+        $gjMap = { param([bool]$Making) [pscustomobject]@{ Box = @{ Wide = [pscustomobject]@{ Building = $Making } } } }
+        $gjLedger = [pscustomobject]@{ Handle = $gjDone.Handle; Box = @{ ledgerDue = $true } }
+        $gjSaid = @((& $gjTry 'import' 5000 $null @{}), (& $gjTry 'import' 40000 $null @{ AccountJob = $gjDone }), (& $gjTry 'import' 40000 $null @{ WatchJob = $gjRun }), (& $gjTry 'import' 40000 $null @{ AccountJob = $gjLedger }),
+            (& $gjTry 'climb' 5000 $null @{ event = $gjRun }), (& $gjTry 'climb' 5000 $null @{ event = $gjDone }), (& $gjTry 'import' 130000 $null @{ EeJob = $gjRun }),
+            (& $gjTry 'import' 40000 (& $gjAct $null) @{}), (& $gjTry 'import' 40000 (& $gjAct 'done') @{}), (& $gjTry 'climb' 130000 (& $gjAct $null) @{}),
+            (& $gjTry 'import' 40000 $null @{ Trail = (& $gjMap $true) }), (& $gjTry 'import' 40000 $null @{ Trail = (& $gjMap $false) })) -join ','   # the mission's map in the making, and made
+        if ($gjSaid -cne 'waits,packed,waits,waits,waits,packed,packed,made,packed,waits,waits,packed') { throw $gjSaid }
+        $true
     }
     Test-Check 'memory line (2026-12-23): a development build writes one line of figures every 10 minutes to dev-logwatch\memory.jsonl (the first 10 minutes after the start), numbers and cache names only, the file kept small; any other build writes none' {
         $dmNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -12283,6 +12113,12 @@ public static class PortauTestGlyphs {
         [void](Update-PantheonDevHeapCount -State $hcPlay -Dir $hcDir -NowMs 1800007 -GameRuns $true); [void](Update-PantheonDevHeapCount -State $hcPlay -Dir $hcDir -NowMs 9800007 -GameRuns $true); $hcSteps += [bool]$hcPlay.DevMemory.heap
         $hcLast = [IO.File]::ReadAllLines((Join-Path $hcDir 'heap.jsonl'))[-1] | ConvertFrom-Json; $hcLong = $hcLast.parts.PSObject.Properties['state Long']
         $hcSteps += "$($hcLast.why) $($hcLong.Value[2]) $([double]$hcLast.largeMb -ge 3) $([double]$hcLast.inUseMb -gt 3)"; $hcPlayOk = ($hcSteps -join ',') -ceq 'False,False,False,True,False,play 3 True True'
+        # (2026-12-28) between two missions with no activity at all, looked for every minute between two lines of figures
+        $hcMin = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'dev-heap-minute') }; StartedAt = [long]1000; Live = @{ activity = $null }; DevMemory = @{ dev = $true; at = [long]1799000; asked = [long]1799000; gameSeen = $true; gameAt = [long]5 } }
+        $hcWas = $env:PANTHEON_TEST_GAME_RUNNING; $env:PANTHEON_TEST_GAME_RUNNING = '1'
+        try { foreach ($ht in 1800000, 1800005) { [void](Write-PantheonDevMemoryLine -State $hcMin -NowMs $ht); $hcSteps += [bool]$hcMin.DevMemory['heap'] } } finally { $env:PANTHEON_TEST_GAME_RUNNING = $hcWas }
+        if ($hcMin.DevMemory['heap']) { $hcMin.DevMemory.heap.Stop = $true }
+        $hcPlayOk = $hcPlayOk -and ($hcSteps[-2..-1] -join ',') -ceq 'False,True'
         $hcBig = $hcDoc.parts.PSObject.Properties['state Big']; $hcSame = $hcDoc.parts.PSObject.Properties['state Same']
         $hcOk = $hcRestOk -and $hcPlayOk -and $hcFreed -and -not $hcNone -and -not $hcNoneBegun -and $hcBegun -and $hcWrote -and -not $hcAgain -and $hcDoc.error -eq '' -and $hcBig -and [double]$hcBig.Value[0] -ge 9.5 -and [double]$hcBig.Value[0] -lt 11 -and -not ($hcSame -and [double]$hcSame.Value[0] -gt 0.5) -and
             -not $hcText.Contains($hcSecret) -and $hcText -notmatch '[A-Za-z]:\\\\'
@@ -12307,7 +12143,7 @@ public static class PortauTestGlyphs {
         $lgGc = [pscustomobject]@{ Live = (& $lgLive ($lgNow - 20000) 0 0); LoadGameRunning = $true; GcDueAt = [long]0; GcLast = $null; Perf = $null }
         Set-PantheonGcDue -State $lgGc
         $lgG1 = Invoke-PantheonGcAfterImport -State $lgGc; $lgDue = [long]$lgGc.GcDueAt -gt 0
-        $lgGc.LoadGameRunning = $false
+        $lgGc.LoadGameRunning = $false; $lgGc.GcDueSince = $lgNow - 40000   # (an import's waits half a minute for the jobs after it)
         $lgG2 = Invoke-PantheonGcAfterImport -State $lgGc
         $lgSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'login-gate'); ConfigRoot = (Join-Path $scratch 'login-gate-config') }
         New-Item -ItemType Directory -Path $lgSet.DataRoot, $lgSet.ConfigRoot -Force | Out-Null
@@ -12517,13 +12353,17 @@ public static class PortauTestGlyphs {
             if (-not ($jmPlain -and $jmRan -ceq 'ran' -and $jmFault -match 'made-up fault' -and $jmCounted)) { Write-Host "    (job meter: plain $jmPlain, ran $jmRan, fault $jmFault, counted $($jmAll['made-up']))"; $false } else { $true }
         } finally { [AppDomain]::CurrentDomain.SetData('PantheonJobsMade', $jmHad) }
     }
-    Test-Check 'Helper (2026-12-26, the helper''s memory): once the helper is 250 MB over what the last collection left, ten minutes after it or more, one more is asked for; looked at once a minute, and not while one is due' {
+    Test-Check 'Helper (2026-12-26, the helper''s memory): once the helper is 250 MB over what the last collection left, ten minutes after it or more (three while the game is open), one more is asked for (100 MB while nothing is played); looked at once a minute, and not while one is due' {
         $gcState = [pscustomobject]@{ StartedAt = [long]0 }
         $gcAsk = { param($At, $Mb) Update-PantheonGcAfterClimb -State $gcState -NowMs $At -PrivateMb $Mb }
         $gcSaid = @((& $gcAsk 1000000 2000)); $gcState | Add-Member -NotePropertyName 'GcDueAt' -NotePropertyValue ([long]0); $gcState | Add-Member -NotePropertyName 'GcLast' -NotePropertyValue ([ordered]@{ at = [long]1000000; privateMbAfter = 600 })
         $gcSaid += (& $gcAsk 1590000 2000); $gcSaid += (& $gcAsk 1640000 2000); $gcSaid += (& $gcAsk 1700000 849); $gcSaid += (& $gcAsk 1760000 850); $gcSaid += (& $gcAsk 1820000 2000)
+        $gcState.GcDueAt = [long]0; $gcState | Add-Member -NotePropertyName 'Calm' -NotePropertyValue @{ on = $false }
+        $gcSaid += (& $gcAsk 1880000 700); $gcState.Calm.on = $true; $gcSaid += (& $gcAsk 1940000 699); $gcSaid += (& $gcAsk 2000000 700)
+        $gcState.GcDueAt = [long]0; $gcState.Calm.on = $false; $gcState.GcLast.at = [long]2000000; $gcState | Add-Member -NotePropertyName 'Live' -NotePropertyValue @{ activity = $null }
+        $gcSaid += (& $gcAsk 2120000 2000); $gcSaid += (& $gcAsk 2180000 849); $gcSaid += (& $gcAsk 2240000 850); $gcState.GcDueAt = [long]0; $gcState.Calm.on = $true; $gcSaid += (& $gcAsk 2300000 2000)
         $gcSaid = ($gcSaid -join ',') + " $($gcState.GcDueWhy)"
-        if ($gcSaid -cne 'False,False,False,False,True,False climb') { Write-Host "    (climb: $gcSaid)"; $false } else { $true }
+        if ($gcSaid -cne 'False,False,False,False,True,False,False,False,True,False,False,True,False climb') { Write-Host "    (climb: $gcSaid)"; $false } else { $true }
     }
     # (in a process of its own: the variable is the process's, and this run's helper, a runspace of it, reads it too)
     $wcMaxOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { " +
@@ -12593,6 +12433,13 @@ try {
     Test-Check "EE.log parse resumed (2026-12-18): through the helper's reader, on a log with drives on the Ringway, every reading after the first goes on from the last one's state, and saves the session a whole reading saves; each tells how the ledger went [$($rjWays -join ' ')] [$rjWhole] [$($rjLedger -join ' ')] [same $rjSame, copy $(if ($rjCopy) { @($rjCopy.levels) -join ',' } else { 'none' }), refused $rjRefused]" {
         $rjWays.Count -eq 5 -and $rjWays[0] -eq 'done/whole/whole/kept' -and @($rjWays[1..4] | Where-Object { $_ -ne 'done/part/resumed/kept' }).Count -eq 0 -and
             $rjWhole -eq 'whole/whole' -and $rjSame -and $rjLedger.Count -eq 5 -and @($rjLedger | Where-Object { $_ -eq 'none' }).Count -eq 0 -and $rjCopy -and (@($rjCopy.levels) -join ',') -ceq 'MadeUpLevelA,MadeUpLevelC' -and $rjRefused }
+    # (2026-12-27, the helper's memory) What the helper's loop does at every pass: a file of its own (tools/test-cloud.sh loop).
+    $lpOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-Loop.ps1') 2>&1 | ForEach-Object { "$_" })
+    foreach ($lpLine in @($lpOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('Helper loop: ' + $lpLine.Substring(5)) { $lpLine.StartsWith('ok') } }
+    Test-Check 'Helper loop: the checks ran to their end, none failed' {
+        $lpOk = $lpOut.Count -gt 0 -and $lpOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $lpOk) { $lpOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+        $lpOk }
     # (2026-12-27, memory in play) A log that only grew by lines no reader uses: a file of its own (tools/test-cloud.sh quietlog).
     $qlOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-QuietLog.ps1') 2>&1 | ForEach-Object { "$_" })
     foreach ($qlLine in @($qlOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('EE.log with nothing new: ' + $qlLine.Substring(5)) { $qlLine.StartsWith('ok') } }
@@ -12871,11 +12718,12 @@ try {
     $ic = & $mode 'MT_TERRITORY' @(
         '30.000 Script [Info]: TerritoryMission.lua: Charlie has is now under Enemy control'
         '31.000 Script [Info]: TerritoryMission.lua: Alpha has is now under Enemy control'
-        '40.000 Script [Info]: TerritoryMission.lua: Charlie has is now under Enemy control'
+        '40.000 Script [Info]: TerritoryMission.lua: Charlie is now under Tenno control'
+        '45.000 Script [Info]: TerritoryMission.lua: Charlie has is now under Enemy control'
         '90.000 Script [Info]: TerritoryMission.lua: Players won - rewarding items')
-    Test-Check 'Live modes (s59): Mirror Defense: waves once each, the targets moving, rewards; Interception: the points the enemy took, rounds won' {
+    Test-Check 'Live modes (s59): Mirror Defense: waves once each, the targets moving, rewards; Interception: the towers the squad holds (the log says Enemy for them), one lost, rounds won' {
         $mi.a.objective.mode -eq 'mirrordefense' -and $mi.d.wave -eq 2 -and $mi.d.targets -eq 2 -and $mi.d.moves -eq 1 -and $mi.d.rewards -eq 1 -and @($mi.ev | Where-Object { $_ -like 'Wave *' }).Count -eq 2 -and
-        $ic.a.objective.mode -eq 'interception' -and (@($ic.d.points) -join ',') -eq 'Charlie,Alpha' -and $ic.d.enemyTook -eq 3 -and $ic.d.rounds -eq 1 }
+        $ic.a.objective.mode -eq 'interception' -and (@($ic.d.points) -join ',') -eq 'Alpha,Charlie' -and $ic.d.enemyTook -eq 1 -and ($ic.notify -contains 'The enemy took Charlie') -and $ic.d.rounds -eq 1 }
     # (2026-12-15) The pollen Defense of Perita, in the lines of such a run (made-up times).
     $fl = & $mode 'MT_DEFENSE' @(
         '30.000 Script [Info]: HMFloraWaveDefend.lua: Defense wave: 1'
@@ -13724,6 +13572,20 @@ try {
         $talOk = $talOut.Count -gt 0 -and $talOut[-1] -match '^\d+ checks, 0 failed$'
         if (-not $talOk) { $talOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
         $talOk }
+    # (2026-12-28) What was said on the radio in a mission, and the lines picked to be told: the same way (test-cloud.sh radio).
+    $radOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-RadioLines.ps1') 2>&1 | ForEach-Object { "$_" })
+    foreach ($radLine in @($radOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check $radLine.Substring(5) { $radLine.StartsWith('ok') } }
+    Test-Check 'Radio lines (2026-12-28): the checks ran to their end, none failed' {
+        $radOk = $radOut.Count -gt 0 -and $radOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $radOk) { $radOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+        $radOk }
+    # (2026-12-28) The week's Archimedea setups, kept when their session goes: the same way (test-cloud.sh archimedea).
+    $awkOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-ArchimedeaWeeks.ps1') 2>&1 | ForEach-Object { "$_" })
+    foreach ($awkLine in @($awkOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check $awkLine.Substring(5) { $awkLine.StartsWith('ok') } }
+    Test-Check 'Archimedea weeks (2026-12-28): the checks ran to their end, none failed' {
+        $awkOk = $awkOut.Count -gt 0 -and $awkOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $awkOk) { $awkOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+        $awkOk }
     # (2026-12-25) Each game of Portau kept move by move, for its replay: the same way (test-cloud.sh portau).
     $pgOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-PortauGames.ps1') 2>&1 | ForEach-Object { "$_" })
     foreach ($pgLine in @($pgOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check $pgLine.Substring(5) { $pgLine.StartsWith('ok') } }
@@ -13850,7 +13712,7 @@ try {
     $lsNone = & $lsRun 0 1
     $lsSome = & $lsRun 0.4 19
     Test-Check "Log watcher (2026-12-19, the look waits): the live reader and the watcher stop between slices for a request waiting; each line still reaches the watcher once, in order, and the live state and the watcher's are the same ($($lsSome.stops) stops in $($lsSome.looks) looks, $($lsNone.looks) without)" {
-        $lsNone.lines -and $lsSome.lines -and $lsNone.stops -eq 0 -and $lsSome.stops -gt 5 -and $lsSome.looks -gt $lsNone.looks -and
+        $lsNone.lines -and $lsSome.lines -and $lsNone.stops -eq 0 -and $lsSome.stops -gt 5 -and   # (the looks themselves tell nothing: a busy PC needs more of them without a stop too)
         $lsSome.live -ceq $lsNone.live -and $lsSome.events -ceq $lsNone.events -and $lsSome.watch -ceq $lsNone.watch -and $lsNone.events.Length -gt 0 }
     } # Test-Block end
     if (Test-Block 'live') {
@@ -13935,6 +13797,9 @@ try {
         }
         $t.Look($true, 0, 0, 0, $false); $t.Look($true, 5, 0, 1000, $false)
         , $t }
+    $tlKeep = & (Get-Module Pantheon.Trail) { $now = [DateTimeOffset]::FromUnixTimeMilliseconds(1797500000000)
+        foreach ($n in 40, 420, 900) { Get-PantheonTrailKeepCount -Now $now -Rows @(for ($i = 0; $i -lt $n; $i++) { [pscustomobject]@{ startedAt = 1797500000000 - 600000 * $i } }) }; Get-PantheonTrailKeepCount -Now $now -Rows @(for ($i = 0; $i -lt 900; $i++) { [pscustomobject]@{ startedAt = 1797500000000 - 7200000 * $i } }) }
+    Test-Check 'map replays (2026-12-27): every mission of the last seven days keeps its map, up to 500; else the newest 300' { ($tlKeep -join ',') -eq '300,420,500,300' }
     $tlAt = [long]1797500000000
     $tlPlayWas = [AppDomain]::CurrentDomain.GetData('Pantheon.PlayAccount'); [AppDomain]::CurrentDomain.SetData('Pantheon.PlayAccount', '')
     $tlRows = foreach ($i in 0..2) { Save-PantheonTrailRecord -Settings $tsSet -Trip (& $tlMake) -Name 'Made-up Survival' -StartedAt ($tlAt + 100000 * $i) -Keep 3 -LayerKeep 1 }
@@ -13978,7 +13843,7 @@ try {
     # close to, yellow neither) The whole map of the wide looks (PantheonTrailWide.cs): five made-up tiles, the walk goes from
     # the first by a passage into the big one, close to a door below and nowhere near one above. The saved map is replaced by
     # the whole one: one panel, every look placed where it was taken, four doors in their colours, the path inside.
-    if (-not ('Pantheon.TrailWide' -as [type])) { Add-Type -LiteralPath (Join-Path $repoRoot 'helper\PantheonTrailWide.cs'), (Join-Path $repoRoot 'helper\PantheonTileLib.cs') -ReferencedAssemblies System.Drawing, System.Core }
+    if (-not ('Pantheon.TrailWide' -as [type])) { Add-Type -LiteralPath (Join-Path $repoRoot 'helper\PantheonTrailWide.cs'), (Join-Path $repoRoot 'helper\PantheonTileLib.cs'), (Join-Path $repoRoot 'helper\PantheonTileCommon.cs') -ReferencedAssemblies System.Drawing, System.Core }
     $twTrip = New-Object Pantheon.TrailMission; $twPage = $twTrip.Page('m'); $twWide = New-Object Pantheon.TrailWide; $twWide.EveryMs = 1; $twWide.Mission = 'made-up'; $twAt = [long]1797600000000
     $twPage.StartedMs = $twAt; $twRooms = @(@(0, 0, 200, 160), @(200, 68, 60, 24), @(260, -20, 200, 200), @(350, 180, 24, 60), @(400, -80, 24, 60)); $twRnd = New-Object System.Random 7
     $twShot = { param($x, $y, $yaw)
@@ -13998,7 +13863,7 @@ try {
     while (-not $twWide.Due($twAt + 9000000)) { Start-Sleep -Milliseconds 5 }
     $twTrip.Look($true, 0, 0, $twAt, $false); $twTrip.Look($true, 5, 0, ($twAt + 1000), $false)
     $twPlayWas = [AppDomain]::CurrentDomain.GetData('Pantheon.PlayAccount'); [AppDomain]::CurrentDomain.SetData('Pantheon.PlayAccount', '')
-    $twRow = Save-PantheonTrailRecord -Settings $tsSet -Trip $twTrip -Name 'Made-up Rescue' -StartedAt $twAt -Wide $twWide -TileSet 'ZarimanMadeUp' -ClockOff 400 -Events @(@{ at = ($twAt + 900); kind = 'objective'; text = 'Made up'; pos = @(1, 2, 3) }, @{ at = 0; text = 'no time' }, @{ at = ($twAt + 950); kind = 'down'; text = 'Made up too'; who = 'companion'; owner = 'mate' }) -Health @(@{ key = 'target'; name = 'Defense target'; unit = 'health'; max = 1000; points = @(@{ at = ($twAt + 100); until = ($twAt + 300); value = 1000 }, @{ at = ($twAt + 400); until = ($twAt + 400); value = 412.5 }) }) -Places @($twPlaces | Select-Object -First 9 | ForEach-Object { @{ at = $_[0]; pos = @((2 * $_[1] - 30), 0, (2 * $_[2] + 70)) } })
+    $twRow = Save-PantheonTrailRecord -Settings $tsSet -Trip $twTrip -Name 'Made-up Rescue' -StartedAt $twAt -Wide $twWide -TileSet 'ZarimanMadeUp' -ClockOff 400 -Events @(@{ at = ($twAt + 900); kind = 'objective'; text = 'Made up'; pos = @(1, 2, 3) }, @{ at = 0; text = 'no time' }, @{ at = ($twAt + 950); kind = 'down'; text = 'Made up too'; who = 'companion'; owner = 'mate' }) -Health @(@{ key = 'target'; name = 'Defense target'; unit = 'health'; max = 1000; points = @(@{ at = ($twAt + 100); until = ($twAt + 300); value = 1000 }, @{ at = ($twAt + 400); until = ($twAt + 400); value = 412.5 }) }) -Places @($twPlaces | Select-Object -First 9 | ForEach-Object { @{ at = $_[0]; pos = @((2 * $_[1] - 30), 0, (70 - 2 * $_[2])) } })
     $twEnd = [DateTime]::UtcNow.AddSeconds(120); while ($twWide.Building -and [DateTime]::UtcNow -lt $twEnd) { Start-Sleep -Milliseconds 50 }
     $twDir = Get-PantheonTrailFolder -Settings $tsSet -Play; $twPath = [IO.File]::ReadAllText((Join-Path $twDir "$twAt.path.json")) | ConvertFrom-Json
     $twPic = New-Object System.Drawing.Bitmap((Join-Path $twDir "$twAt.map.png")); $twSize = "$($twPic.Width)x$($twPic.Height)"; $twPic.Dispose(); $twLeft = @(Get-ChildItem -LiteralPath $twDir -Filter '*.new').Count
@@ -14126,6 +13991,8 @@ try {
         $twRooms = @(@(200, -230, 220, 180), @(210, 80, 200, 200), @(-330, -200, 200, 170), @(-320, 90, 210, 190)); for ($i = 0; $i -lt 6; $i++) { $c = & $twShot (20 * $i - 40) (4 * $i) (5 * $i); $l = [Pantheon.TrailWide]::Take($c, ($twAt + 900000 + 2500 * $i)); $c.Dispose(); $l.Page = 9; $l.Level = 1; $l.Posed = $true; $l.Nx = 10 * $i; $l.Ny = 2 * $i; $l.Nyaw = 5 * $i; $w.Add($l) }
         $made = $w.Build($null); $js = ''; $b = $w.Picture(800, $false, [ref]$js); if ($b) { $b.Dispose() }; "$made $(@(($js | ConvertFrom-Json).panels).Count) $(@($w.Looks | Where-Object { $_.Page -eq 9 -and $_.Map -ge 0 }).Count) $(& $tmMaps $w)" }
     $tmBoth = & $tmTorn $true; $tmOnly = & $tmTorn $false; $twRooms = $tmHave
+    # (for the check of what a finished map lets go, below: counted here, right after a map, as the steps between make plans by hand)
+    $frRoom = [Pantheon.TrailWide].Assembly.GetType('Pantheon.MapRoom'); $frLeft = @(foreach ($n in 'sets', 'free') { $frRoom.GetField($n, [Reflection.BindingFlags]'NonPublic, Static').GetValue($null).Count }) -join ','
     Test-Check 'Map (2026-12-26): lines the way never comes near are not drawn as rooms beside a real map; a mission that has nothing else still shows them' {
         $ok = $tmBoth -eq 'True 1 6 2' -and $tmOnly -eq 'True 1 6 1'; if (-not $ok) { Write-Host "    beside a map $tmBoth, alone $tmOnly" }; $ok }
     $tzOff = { param($a, $m) $v = (($a % $m) + $m) % $m; [math]::Min($v, $m - $v) }
@@ -14198,9 +14065,9 @@ try {
         $rn = New-Object System.Random($n)
         for ($q = 0; $q -lt 60; $q++) { $v = $rn.Next(30, 75); $br = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb($v, $v, $v)); $g.FillEllipse($br, $rn.Next(-100, 1900), $rn.Next(-100, 1000), $rn.Next(60, 300), $rn.Next(60, 300)); $br.Dispose() }
         $x = 60 + 2.0 * $n; $y = 50 + 0.8 * $n; $turn = 10 + 1.5 * $n
-        if ($mini) { $sx = 154 * $size; $sy = 95.5 * $size; $k = $size; $fall = 0.055 } else { $sx = 1248; $sy = 539; $k = 2.0; $fall = 0.0 }
-        if ($mini) { $w = 120 * $size; $h = 64 * $size; $g.SetClip((New-Object System.Drawing.RectangleF ([single]($sx - $w)), ([single]($sy - $h)), ([single](2 * $w)), ([single](2 * $h)))) }
-        $mx = New-Object System.Drawing.Drawing2D.Matrix(1, [single]$fall, 0, 1, [single]$sx, [single]$sy); $mx.Rotate([single]$turn); $mx.Scale([single]$k, [single]$k); $mx.Translate([single](-$x), [single](-$y)); $g.Transform = $mx
+        $hud = [Pantheon.HudPlace]::Of(1920, 1080); $kx = 1.0; if ($mini) { $kx = $hud.Scale; $sx = $hud.X(154 * $size); $sy = 95.5 * $size; $k = $size; $fall = 0.055 } else { $sx = 1344; $sy = 539; $k = 2.0; $fall = 0.0 }
+        if ($mini) { $w = 120 * $size * $kx; $h = 64 * $size; $g.SetClip((New-Object System.Drawing.RectangleF ([single]($sx - $w)), ([single]($sy - $h)), ([single](2 * $w)), ([single](2 * $h)))) }
+        $mx = New-Object System.Drawing.Drawing2D.Matrix([single]$kx, [single]$fall, 0, 1, [single]$sx, [single]$sy); $mx.Rotate([single]$turn); $mx.Scale([single]$k, [single]$k); $mx.Translate([single](-$x), [single](-$y)); $g.Transform = $mx
         $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(205, 210, 215)), ([single]$(if ($mini) { 1.3 / $size } else { 1.1 }))
         foreach ($r in @(@(0, 0, 130, 100), @(130, 38, 40, 16), @(170, 0, 120, 130), @(20, 20, 22, 16), @(90, 60, 18, 26), @(200, 30, 26, 14), @(250, 80, 20, 30), @(60, -50, 16, 50), @(10, -110, 130, 60), @(40, 100, 14, 40), @(0, 140, 150, 70), @(60, 160, 24, 30))) { $g.DrawRectangle($pen, [single]$r[0], [single]$r[1], [single]$r[2], [single]$r[3]) }
         $g.DrawEllipse($pen, 60, 10, 24, 20); $g.DrawEllipse($pen, 215, 85, 18, 24); $g.ResetTransform(); $g.ResetClip()
@@ -14211,7 +14078,7 @@ try {
     $env:PANTHEON_TRAIL_FRAMES = $mmDir; $env:PANTHEON_TRAIL_WHOLE = '1'; $mmSaw = New-Object System.Collections.ArrayList; $mmOut = [hashtable]::Synchronized(@{}); $mmLine = @()
     try {
         $ckDir = $mmDir + '-corner'; $rd = Start-PantheonTrailReader -CornerKeep @{ module = (Join-Path $repoRoot 'tools\Pantheon.CornerKeep.psm1'); root = $ckDir }; $bx = $rd.Box; $bx.Rate = 1000; $bx.Mission = 'made-up'; $bx.Level = 1; $bx.Out = $mmOut; $bx.On = $true
-        $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not $bx.FramesDone -and -not $bx.Ended -and $sw.Elapsed.TotalSeconds -lt 60) { $on = [bool]$bx.Corner; if ($mmSaw.Count -eq 0 -or $mmSaw[$mmSaw.Count - 1] -ne $on) { [void]$mmSaw.Add($on) }; if ($on -and $mmOut['Trail'] -and [double]$mmOut.Trail.thin -lt 1) { $mmLine = @($mmOut.Trail.points); $mmAt = $mmOut.Trail.arrow }; Start-Sleep -Milliseconds 3 }
+        $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not $bx.FramesDone -and -not $bx.Ended -and $sw.Elapsed.TotalSeconds -lt 60) { $on = [bool]$bx.Corner; if ($mmSaw.Count -eq 0 -or $mmSaw[$mmSaw.Count - 1] -ne $on) { [void]$mmSaw.Add($on) }; if ($on -and $mmOut['Trail'] -and [double]$mmOut.Trail.thin -lt 1) { $mmLine = @($mmOut.Trail.points); $mmAt = $mmOut.Trail.arrow; $mmEdge = $mmOut.Trail.edge }; Start-Sleep -Milliseconds 3 }
         $mm = @{ err = [string]$bx.Error; big = $bx.Trip; small = $bx.Other; end = [bool]$bx.Corner }; if ($mm.big.Corner) { $mm.big = $bx.Other; $mm.small = $bx.Trip }
     } finally { Stop-PantheonTrailReader -Reader $rd; Remove-Item Env:PANTHEON_TRAIL_FRAMES, Env:PANTHEON_TRAIL_WHOLE; Remove-Item -LiteralPath $mmDir -Recurse -Force }
     Test-Check 'Movement trail (2026-12-25): the corner minimap is found by its arrow (not by the letters written there), straightened and followed on a map of its own, and the big map goes on with its own when it is back' {
@@ -14220,9 +14087,55 @@ try {
         # looks alone passed a line that went on from a wrong place.)
         $bp = $mm.big.Current; $r = 10 * [math]::PI / 180; $end = [math]::Sqrt([math]::Pow($bp.X - (102 * [math]::Cos($r) - 40.8 * [math]::Sin($r)), 2) + [math]::Pow($bp.Y - (102 * [math]::Sin($r) + 40.8 * [math]::Cos($r)), 2))
         # (the made-up walk goes 2.15 map px a look: on the minimap 1.2 screen px each, at the look the line was taken)
-        $ok = -not $mm.err -and ($mmSaw -join ',') -eq 'False,True,False' -and -not $mm.end -and $mm.small.Corner -and $mm.small.Fixed -ge 18 -and $mm.big.Fixed -ge 17 -and $mm.small.Pages.Count -eq 1 -and $mm.big.Pages.Count -eq 1 -and $end -le 6 -and $far -eq 0 -and $len -gt 10 -and [math]::Abs($mmAt[0] - 185) -le 2 -and [math]::Abs($mmAt[1] - 115) -le 2
+        $ok = -not $mm.err -and ($mmSaw -join ',') -eq 'False,True,False' -and -not $mm.end -and $mm.small.Corner -and $mm.small.Fixed -ge 18 -and $mm.big.Fixed -ge 17 -and $mm.small.Pages.Count -eq 1 -and $mm.big.Pages.Count -eq 1 -and $end -le 6 -and $far -eq 0 -and $len -gt 10 -and [math]::Abs($mmAt[0] - [Pantheon.HudPlace]::Of(1920, 1080).X(184.8)) -le 2 -and [math]::Abs($mmAt[1] - 115) -le 2
         if (-not $ok) { Write-Host "    $($mmSaw -join ',') big $($mm.big.Fixed)/$($mm.big.Looks) pages $($mm.big.Pages.Count) last $([math]::Round($end, 1)) px off, small $($mm.small.Fixed)/$($mm.small.Looks) pages $($mm.small.Pages.Count), outside $far, line $(@($mmLine).Count) long $len, at $($mmAt -join ',') $($mm.err)" }
         $ok }
+    # (2026-12-28) The overlay and the trail's reader started ahead, on a thread of its own, as before the first mission: the loop's
+    # own thread then only takes them. Neither shows or looks at anything here (nothing is queued, the reader is not switched on).
+    Test-Check 'Code for missions (2026-12-28): the overlay and the map reader started ahead come up, are taken at once and stop when asked' {
+        $h = @(Get-Module Pantheon.Helper)[0]
+        $r = & $h { param($Root)
+            $keptJob = $script:CodeAhead; $keptMade = $script:MadeAhead; $o = $null; $t = $null
+            try {
+                $parts = [ordered]@{ overlay = $script:PlayCode.overlay; trailReader = $script:PlayCode.trailReader }; $script:MadeAhead = [hashtable]::Synchronized(@{})
+                $box = [hashtable]::Synchronized(@{ done = @{ overlay = $false; trailReader = $false }; said = (New-Object System.Collections.ArrayList); made = $script:MadeAhead; cornerKeep = $null })
+                $w = [Diagnostics.Stopwatch]::StartNew(); $shell = [powershell]::Create(); [void]$shell.AddScript($script:AddPlayCode.ToString()).AddArgument($Root).AddArgument($parts).AddArgument($box)
+                $script:CodeAhead = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+                while (-not $box.done.trailReader -and $w.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 50 }
+                $ahead = $w.ElapsedMilliseconds; $w.Restart(); $o = Open-PantheonOverlay; $t = Receive-PantheonMadeAhead -Part 'trailReader'; $took = $w.ElapsedMilliseconds
+                @{ up = [bool]($o -and $o.Box.Ready -and -not $o.Box.Ended -and $t -and $t.Box.Ready -and -not $t.Box.Ended); left = $script:MadeAhead.Count; said = ($box.said -join '; '); ahead = $ahead; took = $took; o = $o; t = $t }
+            } finally {
+                if ($t) { Stop-PantheonTrailReader -Reader $t }; if ($o) { Stop-PantheonOverlay -Overlay $o }
+                $script:CodeAhead = $keptJob; $script:MadeAhead = $keptMade
+            } } (Join-Path $repoRoot 'helper')
+        $ok = $r.up -and $r.left -eq 0 -and -not $r.said -and $r.took -lt 1000 -and $r.o.Box.Ended -and $r.t.Box.Ended
+        Write-Host "    ready after $($r.ahead) ms beside the loop, taken in $($r.took) ms"
+        if (-not $ok) { Write-Host "    up $($r.up), left $($r.left), ended $($r.o.Box.Ended)/$($r.t.Box.Ended) $($r.said)" }
+        $ok }
+    # (2026-12-27, the owner: "The trail needs to work for the small map too, but never exceed the boundaries of the small map")
+    # Lines and the band drawn along and across the box's edges, as wide as the overlay draws them, on pictures of five shapes and
+    # sizes, the box at three of the game's own sizes, and the arrow read up to 3 pixels off as it swings: no pixel outside the box,
+    # though the same line uncut goes outside.
+    if (-not ('PantheonTestBox' -as [type])) { Add-Type -TypeDefinition 'public static class PantheonTestBox { public static int[] Count(int[] px, int n, int none, double[] c) { int inside = 0, outside = 0; for (int i = 0; i < px.Length; i++) { if (px[i] == none) continue; double x = i % n - n / 2, y = i / n - n / 2; bool ok = true; for (int q = 0; q < 4 && ok; q++) { int r = (q + 1) % 4; ok = (c[2 * r] - c[2 * q]) * (y - c[2 * q + 1]) - (c[2 * r + 1] - c[2 * q + 1]) * (x - c[2 * q]) >= 0; } if (ok) inside++; else outside++; } return new[] { inside, outside }; } }' }
+    Test-Check 'Movement trail (2026-12-27): on the corner minimap no pixel of the trail is drawn outside the box, at any window size, and the reader and the overlay hand the edge on' {
+        $back = [System.Drawing.Color]::FromArgb(1, 2, 3); $said = @(); $flat = New-Object 'System.Collections.Generic.List[double[]]'; $box = @(33.5, 25.4, 269.7, 40.6, 267.9, 163.4, 33.5, 152.4)
+        # The reader's own offsets (the box laid straight, twice its size): along all four edges, then from side to side.
+        foreach ($p in @(@(-237, -123), @(0, -123), @(237, -123), @(237, 0), @(237, 123), @(0, 123), @(-237, 123), @(-237, 0), @(-120, -123), @(0, 123), @(120, -123), @(237, 60))) { $flat.Add([double[]]@($p[0], $p[1], 0)) }
+        foreach ($shape in @(@(1920, 1080), @(2560, 1080), @(1280, 720), @(2560, 1440), @(3840, 2160))) { foreach ($size in 0.85, 1.2, 1.5) { foreach ($off in @(@(0, 0), @(2.1, 2.1), @(-2.1, -2.1), @(0.6, -2.8))) {
+            $hud = [Pantheon.HudPlace]::Of($shape[0], $shape[1]); $s = $shape[1] / 1080.0; $z = $size / 1.2 * $s; $at = [Pantheon.MiniMap]::At($hud.X(154 * $size) * $s + $off[0] * $z, 95.5 * $size * $s + $off[1] * $z, $shape[1], $hud.Scale, $hud.Shift); if (-not $at) { $said += 'no place'; continue }
+            $true4 = [double[]]@(for ($i = 0; $i -lt 8; $i += 2) { $hud.X($box[$i] * $size) * $s - [math]::Round($at.X); $box[$i + 1] * $size * $s - [math]::Round($at.Y) })
+            $line = [Pantheon.MiniMap]::Line($flat, $at); $band = [Pantheon.MiniMap]::Band([single[]]@($flat | ForEach-Object { $_[0]; $_[1] }), $at); $n = 2 * [int]($shape[1] * 0.3); $none = $back.ToArgb()
+            $saw = @(foreach ($cut in $null, $at.Edge) {
+                $b = New-Object System.Drawing.Bitmap($n, $n, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear($back)
+                [Pantheon.TrailDraw]::Paint($g, $n, $back, [object[]]$line.ToArray(), $band, 'cyan', 10, ($s * 0.5), $cut); $g.Dispose()
+                $d = $b.LockBits((New-Object System.Drawing.Rectangle 0, 0, $n, $n), 'ReadOnly', 'Format32bppArgb'); $px = New-Object int[] ($n * $n); [System.Runtime.InteropServices.Marshal]::Copy($d.Scan0, $px, 0, $px.Length); $b.UnlockBits($d); $b.Dispose()
+                [PantheonTestBox]::Count($px, $n, $none, $true4) })
+            # in, out uncut; in, out cut
+            if ($line.Count -ne 12 -or $saw[1] -lt 50 -or $saw[3] -ne 0 -or $saw[2] -lt 0.5 * $saw[0]) { $said += "$($shape -join 'x') $size $($off -join '/'): points $($line.Count), $($saw -join ' ')" }
+        } } }
+        $ov = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1')); $wide = [Pantheon.HudPlace]::Of(1920, 1080).Scale * 1.2 * (267.9 - 33.5)
+        $ok = -not $said -and @($mmEdge).Count -eq 8 -and [math]::Abs($mmEdge[4] - $mmEdge[6] - $wide) -le 10 -and $ov -match 'TrailDraw\]::Paint\(.*\$trailBox\.edge\)'
+        if (-not $ok) { Write-Host "    $($said -join '; ') edge $($mmEdge -join ',')" }; $ok }
     # (2026-12-26) The same reader with no minimap in the corner: the big map, 10 seconds without any map, the big map again
     # (the frames' own times). One picture of the corner, from 8 seconds in, written once the map was back; none of a mission that
     # ends without it.
@@ -14244,10 +14157,9 @@ try {
     # (2026-12-26, memory) The arrow's finder works in arrays it keeps, longer than a smaller picture needs: a large picture between
     # two looks at a small one changes nothing. What a finished map was made in is let go of once it is made.
     Test-Check 'Movement trail (2026-12-26, memory): the corner arrow is found the same after a larger picture went through the same arrays, and nothing of what the maps above were made in is kept' {
-        $frFind = { param($pic, $rows) $a = [Pantheon.MiniMap]::SearchArea($rows); $c = $pic.Clone($a, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); try { $f = [Pantheon.MiniMap]::Find($c, $a.X, $a.Y, $rows); $(if ($f) { '{0:R},{1:R},{2:R},{3:R}' -f $f.X, $f.Y, $f.K, [Pantheon.MiniMap]::LastFit } else { 'none' }) } finally { $c.Dispose() } }
+        $frFind = { param($pic, $rows) $a = [Pantheon.MiniMap]::SearchArea($rows); $c = $pic.Clone($a, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); try { $z = [Pantheon.HudPlace]::Of($pic.Width, $pic.Height); $f = [Pantheon.MiniMap]::Find($c, $a.X, $a.Y, $rows, $z.Scale, $z.Shift); $(if ($f) { '{0:R},{1:R},{2:R},{3:R}' -f $f.X, $f.Y, $f.K, [Pantheon.MiniMap]::LastFit } else { 'none' }) } finally { $c.Dispose() } }
         $frMini = & $mmDraw 20 $true 1.2; $frLarge = New-Object System.Drawing.Bitmap(3840, 2160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $frG = [System.Drawing.Graphics]::FromImage($frLarge); $frG.Clear([System.Drawing.Color]::White); $frG.Dispose()
         $fr = @((& $frFind $frMini 1080), (& $frFind $frLarge 2160), (& $frFind $frMini 1080)); $frMini.Dispose(); $frLarge.Dispose()
-        $frRoom = [Pantheon.TrailWide].Assembly.GetType('Pantheon.MapRoom'); $frLeft = @(foreach ($n in 'sets', 'free') { $frRoom.GetField($n, [Reflection.BindingFlags]'NonPublic, Static').GetValue($null).Count }) -join ','
         $ok = $fr[0] -ne 'none' -and $fr[0] -ceq $fr[2] -and $fr[1] -eq 'none' -and $frLeft -eq '0,0'; if (-not $ok) { Write-Host "    $($fr -join ' | '); left $frLeft" }; $ok }
     # (2026-12-25) The corner's own pictures, in development builds only: that walk left one from before the minimap was
     # followed and one while it was, named for where it was; and the rules: 4 of a kind a mission, 15 s apart; old ones by age.
@@ -14263,7 +14175,8 @@ try {
             [IO.File]::WriteAllText((Join-Path $ckDir "$($t - 4 * 86400000)-away.png"), 'x'); [IO.File]::WriteAllText((Join-Path $ckDir 'other.txt'), 'x'); $old = Clear-PantheonCornerKeep -Root $ckDir -OlderThanDays 3
             $all = Clear-PantheonCornerKeep -Root $ckDir; $left = @(Get-ChildItem -LiteralPath $ckDir | ForEach-Object Name) -join ','; $pic.Dispose()
             $got = "$size $($walk.Count) $($walk[0].Name -like '*-near.png') $($walk[-1].Name -replace '^\d+-') | $($due -join '') $($names[0] -replace '^\d+-') $($names[-1] -replace '^\d+-') $old $all $left"
-            $ok = $got -match '^480x300 2 True 18[3-7]_11[3-7]_1[12]\d\.png \| 10111011 near\.png 185_115_120\.png 1 5 other\.txt$'; if (-not $ok) { Write-Host "    $got" }; $ok
+            # (the arrow stands where the made-up picture's shape puts it: Pantheon.HudPlace, 2026-12-27)
+            $ok = $got -match '^480x300 2 True (\d+)_11[3-7]_1[12]\d\.png \| 10111011 near\.png 185_115_120\.png 1 5 other\.txt$' -and [math]::Abs([int]$Matches[1] - [Pantheon.HudPlace]::Of(1920, 1080).X(185)) -le 3; if (-not $ok) { Write-Host "    $got" }; $ok
         } finally { Remove-Module $ckm; if (Test-Path -LiteralPath $ckDir) { Remove-Item -LiteralPath $ckDir -Recurse -Force } } }
     # (2026-12-26) Nothing like the arrow seen: never before the big map was followed on this level (0), nor in its first 8
     # seconds away; one is held until the map is back, and dropped with the mission.
@@ -14607,7 +14520,7 @@ try {
             $whole = [IO.File]::ReadAllText($pf); [IO.File]::WriteAllText($pf, $whole.Substring(0, [int]($whole.Length / 2)))   # cut short
             $cutBytes = [IO.File]::ReadAllText($pf)
             $e4 = ''; try { [void](Add-PantheonVendorPrice -Settings $s4 -Vendor 'Another Keeper' -Reading (& $reading 0).reading -AtMs ($mon + 1000)) } catch { $e4 = $_.Exception.Message }
-            $aside = @(Get-ChildItem -LiteralPath $dir -Filter 'prices.damaged-*.json')
+            $aside = @(Get-ChildItem -LiteralPath $dir -Filter 'prices.json.unreadable-*')
             $keptAside = $aside.Count -eq 1 -and [IO.File]::ReadAllText($aside[0].FullName) -eq $cutBytes
             $nowRows = @(([IO.File]::ReadAllText($pf) | ConvertFrom-Json).rows).Count
             # held by another program: the write throws and the file is as it was
@@ -15578,6 +15491,19 @@ try {
     $mbLines.Reverse(); $mbLines[0] = (& $mbLine 2 5 'B'); $mbLines[1] = (& $mbLine 1 5 'A'); & $mbAsk 'the same start, the other way round'
     $mbLines.Clear(); & $mbAsk 'no line'
     $mbNoCode = & $ajMod { param($set, $key, $path, $line) [IO.File]::WriteAllText($path, $line + "`n", $script:EeUtf8); $k = $script:EeMissionRows; $a = [Convert]::ToBase64String((Get-PantheonMissionsBody -Settings $set -Key $key)); $script:EeMissionRows = $false; try { $a -ceq [Convert]::ToBase64String((Get-PantheonMissionsBody -Settings $set -Key $key)) -and $a.Length -gt 40 } finally { $script:EeMissionRows = $k } } $ajSet $ajKey $ajPath (& $mbLine 1 5 'A')
+    # (2026-12-27) After a start the rows are made ahead in pieces: the page's first ask then makes none, and its answer is the same.
+    $mbLines.Clear(); for ($i = 0; $i -lt 60; $i++) { $mbLines.Add((& $mbLine $i (1795412081000 + $i * 60000) "Made-up ahead $i")) }
+    [IO.File]::WriteAllLines($ajPath, $mbLines, $mbU8); [IO.File]::SetLastWriteTimeUtc($ajPath, [DateTime]::UtcNow.AddMinutes(1))
+    $mbAhead = & $ajMod {
+        param($set, $key)
+        $script:EeMissionRows = $null; $made = $script:EeJsonStats.made; $turns = 1
+        while (-not (Update-PantheonMissionRowsAhead -Settings $set -Ms 1) -and $turns -lt 200) { $turns++ }
+        $ahead = $script:EeJsonStats.made - $made; $b = Get-PantheonMissionsBody -Settings $set -Key $key
+        "$($turns -gt 1) $ahead $($script:EeJsonStats.made - $made) $([Convert]::ToBase64String($b) -ceq [Convert]::ToBase64String($script:EeUtf8.GetBytes((([ordered]@{ missions = @(Get-PantheonMissions -Settings $set -Key $key) }) | ConvertTo-Json -Compress -Depth 10))))"
+    } $ajSet $ajKey
+    Test-Check 'The page''s answers (2026-12-27): after a start the missions are made ready ahead, a piece at a time; the page''s first ask makes none and its answer is the same' {
+        if ($mbAhead -cne 'True 60 60 True') { throw $mbAhead }
+        $true }
     Test-Check 'The page''s answers (2026-12-25, the helper''s memory): the mission ledger''s answer made from rows kept as bytes is ConvertTo-Json''s to the byte, for all rows, 1 and 50, after each change to the ledger; a line met before is not made again; without the compiled step the answer is the same' {
         $mbGot = @($mbOut.Keys | ForEach-Object { $_ + ': ' + $mbOut[$_] }) -join '; '
         if ($mbGot -cne 'first: True 300; again: True 0; a line added: True 1; a line changed: True 1; a line removed: True 0; letters past ASCII: True 1; lines that are no row: True 2; the same start, and a line twice: True 2; the same start, the other way round: True 0; no line: True 0' -or -not $mbNoCode) { throw "$mbGot; without the step: $mbNoCode" }
@@ -17043,6 +16969,12 @@ try {
         $ruOk = $ruOut.Count -gt 0 -and $ruOut[-1] -match '^\d+ checks, 0 failed$'
         if (-not $ruOk) { $ruOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
         $ruOk }
+    # (2026-12-27) The player's saved files held open or damaged: one file of checks again (tools/test-cloud.sh saved).
+    $svOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-SavedFiles.ps1') 2>&1 | ForEach-Object { "$_" })
+    Test-Check 'Saved files (2026-12-27): held open or damaged, no goal, view, tick, alert, friend''s file or import log is lost, and a migration cut off starts from the good copies' {
+        $svOk = $svOut.Count -gt 0 -and $svOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $svOk) { $svOut | Where-Object { $_ -notlike 'ok *' } | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" } }
+        $svOk }
     Test-Check 'Mods ranked up (2026-12-25): two real imports one after the other write the rank-up, which the page may read and the account''s events hold once' {
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.Events.psm1') -DisableNameChecking
         $ruSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'rankups') }
@@ -19168,11 +19100,12 @@ try {
         $refused = Invoke-TestRequest -Path '/api/cephalon/test' -Method 'POST' -Headers $auth -Body '{}'
         $bad1 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"cephalon":"maybe"}'
         $bad2 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"cephalonModel":"a model; rm"}'
+        $bad3 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"metisBasic":"maybe"}'
         $was = $env:PANTHEON_OLLAMA
         $env:PANTHEON_OLLAMA = 'http://example.com:80'; $far = Get-PantheonCephalonServer
         $env:PANTHEON_OLLAMA = 'off'; $none = Get-PantheonCephalonServer
         $env:PANTHEON_OLLAMA = $was
-        $s.cephalon -eq 'off' -and $s.cephalonModel -eq '' -and $off.setting -eq 'off' -and @($off.PSObject.Properties.Name).Count -eq 1 -and $refused.Status -eq 403 -and $bad1.Status -eq 400 -and $bad2.Status -eq 400 -and
+        $s.cephalon -eq 'off' -and $s.metisBasic -eq 'on' -and $bad3.Status -eq 400 -and $s.cephalonModel -eq '' -and $off.setting -eq 'off' -and @($off.PSObject.Properties.Name).Count -eq 1 -and $refused.Status -eq 403 -and $bad1.Status -eq 400 -and $bad2.Status -eq 400 -and
             $far -eq 'http://127.0.0.1:11434' -and $null -eq $none -and (Get-PantheonCephalonServer) -eq $was -and
             (Invoke-TestRequest -Path '/api/cephalon').Status -eq 401 -and (Invoke-TestRequest -Path '/api/cephalon' -Method 'POST' -Headers $auth).Status -eq 405
     }
@@ -19364,7 +19297,7 @@ try {
     $sbFix = Join-Path $repoRoot 'tests\fixtures\shopbuild'
     $sbWork = Join-Path $scratch 'shopbuild'
     New-Item -ItemType Directory -Path (Join-Path $sbWork 'helper') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.ShopBuilder.ps1'), (Join-Path $repoRoot 'helper\Pantheon.WareCategory.ps1') -Destination (Join-Path $sbWork 'helper')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.ShopBuilder.ps1'), (Join-Path $repoRoot 'helper\Pantheon.WareCategory.ps1'), (Join-Path $repoRoot 'helper\Pantheon.WebRead.psm1') -Destination (Join-Path $sbWork 'helper')
     # (normalise) The builder spells currencies by the shared vocabulary: Pantheon.Vocab.psm1 beside it, and the
     # vocabulary where it looks for it (..\app\data\vocab.json), as in an installed copy.
     Copy-Item -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Vocab.psm1') -Destination (Join-Path $sbWork 'helper')
@@ -19851,7 +19784,7 @@ try {
     # (2026-12-19, polish pass 4.2) Heimdall's mission card: "Stayed 1 min 20 s", not "Stayed 1:20" (heimdall.tests.js).
     Test-Check 'polish pass 4.2: Heimdall gives a stay its unit' {
         $ppH = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))
-        $ppH.Contains('function heimdallSpanWords(ms) {') -and $ppH.Contains("'Running for ') + heimdallSpanWords(end - a.startedAt)")
+        $ppH.Contains('function heimdallSpanWords(ms) {') -and $ppH.Contains("'Running for ') + heimdallSpanWords(end - a.startedAt - (a.pausedMs || 0))")
     }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
@@ -20554,8 +20487,12 @@ if (-not $still) { Write-Host 'written' }
 [IO.File]::WriteAllText($Out, "$before|$during|$m|$began|$still")
 '@
             [IO.File]::WriteAllText((Join-Path $cw 'try.ps1'), $code)
-            $p = Start-Process powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f (Join-Path $cw 'try.ps1'), (Join-Path $repoRoot 'helper\PantheonWindow.cs'), (Join-Path $cw 'out.txt')) -WindowStyle Minimized -PassThru
-            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the console stood still' }
+            # (7: minimized, and the window in front stays there; Start-Process's own Minimized took the front in a real run.)
+            [void](New-Object -ComObject WScript.Shell).Run(('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f (Join-Path $cw 'try.ps1'), (Join-Path $repoRoot 'helper\PantheonWindow.cs'), (Join-Path $cw 'out.txt')), 7, $false)
+            $left = { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { [string]$_.CommandLine -like ('*' + (Split-Path $cw -Leaf) + '*') }) }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            do { Start-Sleep -Milliseconds 300; $still = & $left } while ((-not [IO.File]::Exists((Join-Path $cw 'out.txt')) -or $still.Count) -and $clock.Elapsed.TotalSeconds -lt 60)
+            if ($still.Count) { foreach ($q in $still) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }; throw 'the console stood still' }
             $o = [IO.File]::ReadAllText((Join-Path $cw 'out.txt')).Split('|')
             Write-Host "     (console modes $($o[0..2] -join ', '); a selection was begun: $($o[3]))"
             ([int]$o[0] -band 0x40) -and -not ([int]$o[1] -band 0x40) -and ([int]$o[2] -band 0x40) -and $o[4] -eq 'False'
@@ -20577,7 +20514,17 @@ function Start-PantheonHelper {
     return 0
 }
 '@)
-            $go = { $saw = Join-Path $nc 'helper\saw.txt'; Remove-Item -LiteralPath $saw -ErrorAction SilentlyContinue; $p = Start-Process -FilePath (Join-Path $nc 'Start-Pantheon.cmd') -WindowStyle Minimized -PassThru; if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the starter did not end' }; [IO.File]::ReadAllText($saw) }
+            # (2026-12-27) Started as the updater starts Pantheon (7: minimized, the window in front stays there). Start-Process
+            # -WindowStyle Minimized took the front, from the game too. Run gives no process: those of this folder are looked for.
+            $go = {
+                $saw = Join-Path $nc 'helper\saw.txt'; Remove-Item -LiteralPath $saw -ErrorAction SilentlyContinue
+                $left = { @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe' OR Name='powershell.exe'" | Where-Object { [string]$_.CommandLine -like ('*' + (Split-Path $nc -Leaf) + '*') }) }
+                [void](New-Object -ComObject WScript.Shell).Run('"' + (Join-Path $nc 'Start-Pantheon.cmd') + '"', 7, $false)
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                do { Start-Sleep -Milliseconds 300; $still = & $left } while ((-not [IO.File]::Exists($saw) -or $still.Count) -and $clock.Elapsed.TotalSeconds -lt 60)
+                if ($still.Count) { foreach ($q in $still) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }; throw 'the starter did not end' }
+                [IO.File]::ReadAllText($saw)
+            }
             $real = & $go; $env:PANTHEON_QUIET_START = 'shown'; $quiet = & $go; $env:PANTHEON_QUIET_START = $null; $env:PANTHEON_NO_BROWSER = '1'; $stand = & $go
             Write-Host "     (console seen, note there, note in front; then after it went: $real; quiet $quiet; stand-in $stand)"
             $real -ceq 'False,True,False|False,False,False' -and $quiet -ceq 'False,False,False|False,False,False' -and $stand -match '^\w+,False,False\|'
@@ -20651,6 +20598,21 @@ function Start-PantheonHelper {
         (Get-PantheonAppName -Settings ([pscustomobject]@{ RepoRoot = $repoRoot })) -eq 'Pantheon (dev build)' -and
         (Get-PantheonAppName -Settings $instSettings) -eq 'Pantheon' -and (Get-PantheonLauncher -Settings $instSettings) -eq (Join-Path $inst 'Start-Pantheon.cmd') -and
         (Get-PantheonLauncher -Settings ([pscustomobject]@{ RepoRoot = $repoRoot })) -eq $launcher
+    }
+    Test-Check 'Pantheon updates: once an unpacked copy is updated, its shortcuts start the installed one, a taskbar pin too, and no other shortcut is touched' {
+        $mvRoot = Join-Path $scratch 'moved links'; $mvWas = @($env:PANTHEON_SHORTCUT_DESKTOP, $env:PANTHEON_SHORTCUT_STARTMENU, $env:PANTHEON_SHORTCUT_TASKBAR)
+        $mvSet = [pscustomobject]@{ RepoRoot = (Join-Path $mvRoot 'unzipped') }; $mvNew = Join-Path $mvRoot 'install\Start-Pantheon.cmd'
+        try {
+            foreach ($d in 'desk', 'start', 'bar') { New-Item -ItemType Directory -Path (Join-Path $mvRoot $d) -Force | Out-Null }
+            $env:PANTHEON_SHORTCUT_DESKTOP = Join-Path $mvRoot 'desk'; $env:PANTHEON_SHORTCUT_STARTMENU = Join-Path $mvRoot 'start'; $env:PANTHEON_SHORTCUT_TASKBAR = Join-Path $mvRoot 'bar'
+            foreach ($f in 'desk\Pantheon.lnk', 'start\Pantheon.lnk', 'bar\Pantheon.lnk', 'desk\Other.lnk') {
+                $l = $wsh.CreateShortcut((Join-Path $mvRoot $f)); $l.TargetPath = (Join-Path $env:SystemRoot 'System32\cmd.exe')
+                $l.Arguments = '/c "' + $(if ($f -like '*Other*') { 'Q:\other\Start-Pantheon.cmd' } else { Join-Path $mvSet.RepoRoot 'Start-Pantheon.cmd' }) + '"'; $l.Save()
+            }
+            $mvN = Move-PantheonShortcuts -Settings $mvSet -Launcher $mvNew
+            $mvTo = @(foreach ($f in 'desk\Pantheon.lnk', 'start\Pantheon.lnk', 'bar\Pantheon.lnk') { $wsh.CreateShortcut((Join-Path $mvRoot $f)).Arguments })
+            $mvN -eq 3 -and @($mvTo | Where-Object { $_ -ceq ('/c "' + $mvNew + '"') }).Count -eq 3 -and $wsh.CreateShortcut((Join-Path $mvRoot 'desk\Other.lnk')).Arguments -ceq '/c "Q:\other\Start-Pantheon.cmd"'
+        } finally { $env:PANTHEON_SHORTCUT_DESKTOP, $env:PANTHEON_SHORTCUT_STARTMENU, $env:PANTHEON_SHORTCUT_TASKBAR = $mvWas }
     }
     Test-Check 'Session 6: choosing an icon re-points every Pantheon shortcut (a taskbar pin too) and no other; an unknown icon is refused' {
         $set = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"icon":"disc"}'
@@ -23080,9 +23042,9 @@ Start-Sleep -Seconds 120
     # module's version reading and its developer-folder rule hold.
     Test-Check 'Pantheon updates: /api/appupdate needs the token' { (Invoke-TestRequest -Path '/api/appupdate').Status -eq 401 }
     $upd = Invoke-TestRequest -Path '/api/appupdate' -Headers $auth
-    Test-Check 'Pantheon updates: /api/appupdate answers this version and the switches (look on, install off)' {
+    Test-Check 'Pantheon updates: /api/appupdate answers this version and the switches (both on at first)' {
         $j = $upd.Body | ConvertFrom-Json
-        $upd.Status -eq 200 -and $j.current -eq (Get-Content (Join-Path $repoRoot 'version.json') -Raw | ConvertFrom-Json).version -and $j.check -eq 'on' -and $j.auto -eq 'off' -and $j.developer -eq $true }
+        $upd.Status -eq 200 -and $j.current -eq (Get-Content (Join-Path $repoRoot 'version.json') -Raw | ConvertFrom-Json).version -and $j.check -eq 'on' -and $j.auto -eq 'on' -and $j.developer -eq $true }
     Test-Check 'Pantheon updates: looking is refused while PANTHEON_APPUPDATE is off (no request to GitHub in a test run)' { (Invoke-TestRequest -Path '/api/appupdate/check' -Method 'POST' -Headers $auth).Status -eq 409 }
     Test-Check 'Pantheon updates: versions read and compare ("v0.0.7" > "0.0.6"; "next" is not one)' {
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.AppUpdate.psm1') -Force
@@ -23133,6 +23095,14 @@ Start-Sleep -Seconds 120
         if (-not $umOk) { $umOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
         $umOk }
 
+    # (2026-12-28) Older versions taken off the PC after an update, and only the new one started (test-cloud.sh oldcopies).
+    $ocOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-OldCopies.ps1') 2>&1 | ForEach-Object { "$_" })
+    foreach ($ocLine in @($ocOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('Older versions: ' + $ocLine.Substring(5)) { $ocLine.StartsWith('ok') } }
+    Test-Check 'Older versions: the checks ran to their end, none failed' {
+        $ocOk = $ocOut.Count -gt 0 -and $ocOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $ocOk) { $ocOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+        $ocOk }
+
     # (2026-12-26) Failed steps kept in a file, a crashed page loaded again, a live service that never answers (test-cloud.sh problems).
     $pbOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Test-Problems.ps1') 2>&1 | ForEach-Object { "$_" })
     foreach ($pbLine in @($pbOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('Failed steps: ' + $pbLine.Substring(5)) { $pbLine.StartsWith('ok') } }
@@ -23140,6 +23110,15 @@ Start-Sleep -Seconds 120
         $pbOk = $pbOut.Count -gt 0 -and $pbOut[-1] -match '^\d+ checks, 0 failed$'
         if (-not $pbOk) { $pbOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
         $pbOk }
+    # (2026-12-27) A stalling internet, a full disk, stops by force (test-cloud.sh badconditions).
+    # (A security program took this script away once: then the check below fails and says so, and the run goes on.)
+    $bcFile = Join-Path $repoRoot 'tools\Test-BadConditions.ps1'
+    $bcOut = @(try { powershell -NoProfile -ExecutionPolicy Bypass -File $bcFile 2>&1 | ForEach-Object { "$_" } } catch { "could not be run: $($_.Exception.Message)" })
+    foreach ($bcLine in @($bcOut | Where-Object { $_ -match '^(ok  |FAIL) ' })) { Test-Check ('Bad conditions: ' + $bcLine.Substring(5)) { $bcLine.StartsWith('ok') } }
+    Test-Check 'Bad conditions: the checks ran to their end, none failed' {
+        $bcOk = $bcOut.Count -gt 0 -and $bcOut[-1] -match '^\d+ checks, 0 failed$'
+        if (-not $bcOk) { $bcOut | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+        $bcOk }
     # (2026-12-26) Error reports: on since 0.1.95 but nothing sent before the notice is answered, the routes, and the rules of what goes (test-cloud.sh errors).
     $erGet = Invoke-TestRequest -Path '/api/errors/share' -Headers $auth; $erBad = Invoke-TestRequest -Path '/api/errors/share' -Method 'POST' -Headers $auth -Body '{"send":true}'; $erNoToken = Invoke-TestRequest -Path '/api/errors/share'
     $erSet = @(foreach ($erV in 'off', 'perhaps', 'on') { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body ('{"errorShare":"' + $erV + '"}')).Status; [string]((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.errorShare })
@@ -24180,11 +24159,11 @@ Start-Sleep -Seconds 120
         if (-not $nkOk) { Write-Host "    (stand-in names: repaired $nkRepaired; imported again $nkAgain)" }
         $nkOk
     }
-    Test-Check 'one-step writers, the other six (after 0.1.92): the catalogue, the prices, the mastery rule, the migrations, the site browser''s lists and the tiles put a file in place with a good copy always there for a reader (the file, or its .prev in the rare moment Windows shows neither the old file nor the new), the copy before kept as .prev; a file held for a moment is waited for; one held on is refused with the file and its .prev as they were; a write with the file gone keeps the .prev' {
+    Test-Check 'one-step writers, the other five (after 0.1.92): the catalogue, the prices, the mastery rule, the migrations and the site browser''s lists put a file in place with a good copy always there for a reader (the file, or its .prev in the rare moment Windows shows neither the old file nor the new), the copy before kept as .prev; a file held for a moment is waited for; one held on is refused with the file and its .prev as they were; a write with the file gone keeps the .prev' {
         $osRoot = Join-Path $scratch 'one-step-six'; New-Item -ItemType Directory -Path $osRoot -Force | Out-Null
         $osBad = New-Object System.Collections.ArrayList
         foreach ($k in @(@('Catalogue', 'Move-PantheonCatalogueOneStep'), @('Market', 'Move-PantheonMarketOneStep'), @('Mastery', 'Move-PantheonMasteryOneStep'), @('Migrate', 'Move-PantheonMigrateOneStep'),
-                         @('SiteBrowser', 'Move-PantheonSiteBrowserOneStep'), @('Tiles', 'Move-PantheonTilesOneStep'))) {
+                         @('SiteBrowser', 'Move-PantheonSiteBrowserOneStep'))) {
             $osMod = Import-Module (Join-Path $repoRoot ('helper\Pantheon.' + $k[0] + '.psm1')) -DisableNameChecking -PassThru | Where-Object { $_.Name -eq ('Pantheon.' + $k[0]) } | Select-Object -First 1
             if ($k[0] -eq 'Migrate') { $osMig = $osMod }
             $osP = Join-Path $osRoot ($k[0] + '.json')
@@ -24193,7 +24172,7 @@ Start-Sleep -Seconds 120
             $osFirstOk = $osFirst -eq 'ok' -and [IO.File]::ReadAllText($osP) -ceq 'one' -and -not [IO.File]::Exists($osP + '.prev')
             # (2026-12-27) Windows' replacing move is not always one step: measured on a PC with a virus scanner, 7 of about
             # 81,600 writes left no file for a moment (code 2, back within 19 ms). The readers of these files take the .prev
-            # then (the tiles' atlas has none: it is looked for again at the next ask), so: never without the .prev beside it, back within a second, and rare (File.Replace did it at nearly every write).
+            # then, so: never without the .prev beside it, back within a second, and rare (File.Replace did it at nearly every write).
             $osBox = [hashtable]::Synchronized(@{ stop = $false; looks = 0; missing = 0; bare = 0; gaps = 0; longest = 0 })
             $osPs = [PowerShell]::Create()
             [void]$osPs.AddScript({

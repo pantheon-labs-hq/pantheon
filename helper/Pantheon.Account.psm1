@@ -13,6 +13,7 @@
 # in the open-source WFHelper project (MIT), services/alecaFrameInventory.ts. Credit: AlecaFrame, WFHelper.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # a written file put on the disk itself; how many damaged copies stay
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Faults.psm1')   # (2026-12-26) a failure that stops nothing is told, not swallowed
 
 $script:AccUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -332,6 +333,25 @@ function Get-PantheonInventorySummary {
     return $sum
 }
 
+function Read-PantheonImportLog {
+    # (2026-12-27) A log the import adds to (infusions.json, feedings.json) as a list of its entries. One that is damaged is
+    # kept aside (<name>.unreadable-<ms>) and the copy from before its last save put in its place, or none when that does not
+    # read either. It used to throw here, so the import was undone, and so was every one after it: the account stood still.
+    param([string]$Path, $Serializer)
+    $out = New-Object System.Collections.ArrayList
+    foreach ($try in 1, 2) {
+        $text = Read-PantheonFileSteady -Path $Path
+        if ($null -eq $text) { break }
+        $list = $null; try { $list = $Serializer.DeserializeObject($text) } catch { }
+        if ($list -is [array]) { foreach ($e in $list) { [void]$out.Add($e) }; break }
+        [System.IO.File]::Copy($Path, $Path + '.unreadable-' + (Get-PantheonNowMsA), $true)
+        Limit-PantheonAsideFiles -Path $Path
+        if ($try -eq 1 -and [System.IO.File]::Exists($Path + '.prev')) { [System.IO.File]::Copy($Path + '.prev', $Path, $true) } else { [System.IO.File]::Delete($Path); break }
+        Add-PantheonAccountNote ([System.IO.Path]::GetFileName($Path) + ' could not be read: it is kept aside, and Pantheon goes on from the copy before it')
+    }
+    return , $out
+}
+
 function Get-PantheonAccountsRoot { param($Settings) return (Join-Path $Settings.DataRoot 'accounts') }
 
 function Get-PantheonBytesMark {
@@ -493,9 +513,14 @@ function Read-PantheonOldSummary {
     # for ConvertFrom-Json and a walk of its properties). Anything else is read as before, so every summary gives
     # what it gave: two keys differing only in case made ConvertFrom-Json fail, which reads as no previous summary
     # (a first import), and so it still does here.
-    param([string]$Path, $Serializer)
+    # (2026-12-27) A summary that is damaged (cut short, or zeros after a power cut) gives its .prev; one held open by another
+    # program makes the import wait for its next try. Both were taken for no summary: a first import, its history record
+    # listing the whole account as gained.
+    param([string]$Path, $Serializer, [switch]$NoPrev)
     $old = @{}
-    $text = $null; try { $text = Read-PantheonFileSteady -Path $Path } catch { return @{ values = $old; had = $false } }
+    $text = $null
+    try { $text = Read-PantheonFileSteady -Path $Path }
+    catch { if ($NoPrev) { return @{ values = $old; had = $false } }; throw 'PantheonAccountsBusy: the account''s summary.json is open in another program' }
     if ($null -eq $text) { return @{ values = $old; had = $false } }
     $read = $null; try { $read = $Serializer.DeserializeObject($text) } catch { $read = $null }
     if ($read -is [System.Collections.Generic.Dictionary[string, object]]) {
@@ -514,6 +539,7 @@ function Read-PantheonOldSummary {
         }
     }
     $oldSummary = $null; try { $oldSummary = $text | ConvertFrom-Json } catch { $oldSummary = $null }
+    if (-not $oldSummary -and $null -eq $read -and -not $NoPrev) { return (Read-PantheonOldSummary -Path ($Path + '.prev') -Serializer $Serializer -NoPrev) }
     if ($oldSummary) { foreach ($p in $oldSummary.PSObject.Properties) { $old[$p.Name] = [long]$p.Value } }
     return @{ values = $old; had = [bool]$oldSummary }
 }
@@ -547,8 +573,7 @@ function Move-PantheonJsonByCopy {
         throw
     }
 }
-# Follow-up, not done (2026-12-23): .part files a stopped run left (<name>.<12 hex>.part) are not cleaned at start; each
-# stop can leave one beside the file it was writing.
+# (.part files a stopped run left go at a later start: Remove-PantheonLeftovers in Pantheon.Storage.)
 
 function Write-PantheonJsonFile {
     # Writes via a .part file then puts it in place, keeping the file it replaces as .prev.
@@ -564,6 +589,7 @@ function Write-PantheonJsonFile {
     $had = [System.IO.File]::Exists($Path)
     try {
         [System.IO.File]::WriteAllText($part, $Json, $script:AccUtf8)
+        Write-PantheonFileThrough -Path $part   # on the disk itself before the old file is given up (Pantheon.FilePlace)
         # (2026-12-23) A read-only file or .prev is made writable first (the old Remove-Item -Force coped with it).
         foreach ($ro in $Path, ($Path + '.prev')) { try { if ([System.IO.File]::Exists($ro) -and ([System.IO.File]::GetAttributes($ro) -band [IO.FileAttributes]::ReadOnly)) { [System.IO.File]::SetAttributes($ro, ([System.IO.File]::GetAttributes($ro) -band (-bnot [IO.FileAttributes]::ReadOnly))) } } catch { } }
         $tries = $(if (Test-PantheonShortWaits) { $script:JsonWriteTriesShort } else { $script:JsonWriteTries })
@@ -814,7 +840,7 @@ function Save-PantheonAccountList {
         # (2026-12-23) A list that could not be read is kept aside (accounts.json.unreadable-<ms>), not made the .prev
         # over a good one: the .prev stays what it was.
         if (-not (Test-PantheonAccountListReadable -Path $listPath)) {
-            try { [IO.File]::Move($listPath, $listPath + '.unreadable-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { }
+            try { [IO.File]::Move($listPath, $listPath + '.unreadable-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()); Limit-PantheonAsideFiles -Path $listPath } catch { }
         }
         Write-PantheonJsonFile -Path $listPath -Json (([ordered]@{ accounts = @($Accounts) }) | ConvertTo-Json -Depth 4)
     }
@@ -1565,11 +1591,7 @@ function Import-PantheonInventoryNow {
     foreach ($k in @($delta.Keys)) { if ($k -like 'helminth|*') { $hmChanges[$k] = $delta[$k] } }
     if ($hmChanges.Contains('helminth|InvigorationsApplied') -or $invigorated.Count -gt 0) {
         $logPath = Join-Path $dir 'infusions.json'
-        $log = New-Object System.Collections.ArrayList
-        if (Test-Path -LiteralPath $logPath) {
-            $prev = $serializer.DeserializeObject([System.IO.File]::ReadAllText($logPath, $script:AccUtf8))
-            if ($prev -is [System.Collections.IEnumerable] -and -not ($prev -is [string]) -and -not ($prev -is [System.Collections.IDictionary])) { foreach ($e in $prev) { [void]$log.Add($e) } }
-        }
+        $log = Read-PantheonImportLog -Path $logPath -Serializer $serializer
         # (2026-12-23) not appended twice for the same snapshot (a run stopped after writing it, before summary.json)
         $logEntry = [ordered]@{ at = $now; sourceTime = $snapTime; changes = $hmChanges; invigorated = $invigorated }
         if (-not (Test-PantheonSameLogEntry -Log $log -Entry $logEntry -Serializer $serializer)) {
@@ -1587,11 +1609,7 @@ function Import-PantheonInventoryNow {
         foreach ($k in @($delta.Keys)) { if ($k -like 'helminth|*' -or $k -like 'MiscItems|*' -or $k -like 'Recipes|*' -or $k -like 'RawUpgrades|*' -or $k -like 'Consumables|*' -or $k -like 'cur:*') { $feedChanges[$k] = $delta[$k] } }
         foreach ($k in @($feedExtra.Keys)) { $feedChanges[$k] = $feedExtra[$k] }
         $feedPath = Join-Path $dir 'feedings.json'
-        $feedLog = New-Object System.Collections.ArrayList
-        if (Test-Path -LiteralPath $feedPath) {
-            $prev = $serializer.DeserializeObject([System.IO.File]::ReadAllText($feedPath, $script:AccUtf8))
-            if ($prev -is [System.Collections.IEnumerable] -and -not ($prev -is [string]) -and -not ($prev -is [System.Collections.IDictionary])) { foreach ($e in $prev) { [void]$feedLog.Add($e) } }
-        }
+        $feedLog = Read-PantheonImportLog -Path $feedPath -Serializer $serializer
         $feedEntry = [ordered]@{ at = $now; sourceTime = $snapTime; known = $feedKnown; changes = $feedChanges; invigorated = $invigorated }
         if (-not (Test-PantheonSameLogEntry -Log $feedLog -Entry $feedEntry -Serializer $serializer)) {   # (2026-12-23) as the infusion log
             [void]$feedLog.Add($feedEntry)

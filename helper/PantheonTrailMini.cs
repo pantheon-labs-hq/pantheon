@@ -11,6 +11,8 @@
 // see-through map in the middle of the screen, with lines a pixel wide, so it is laid straight at twice its size: then its
 // lines are as wide as that map's and the same reader follows them. How many metres a pixel is differs from the big map and
 // has not been measured, so the two never share a map.
+// (2026-12-27) All that was on a 21:9 picture. On a narrower one the game draws its display nearer to the edge and closer together
+// (HudPlace in PantheonVision.cs): wide and shift say how, a place x then being x * wide + shift.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -19,16 +21,39 @@ using System.Runtime.InteropServices;
 
 namespace Pantheon
 {
-    // Where the minimap's arrow is: screen pixels in the game's picture, and K, screen pixels per pixel of the measured box.
+    // Where the minimap's arrow is: screen pixels in the game's picture, K, screen pixels per pixel of the measured box, and Wide, how much narrower than high it is drawn.
     public class MiniSpot
     {
-        public double X, Y, K;
-        public Rectangle Box { get { double w = MiniMap.HalfW * K, h = (MiniMap.HalfH + MiniMap.HalfW * MiniMap.Fall) * K; return Rectangle.FromLTRB((int)(X - w) - 2, (int)(Y - h) - 2, (int)(X + w) + 3, (int)(Y + h) + 3); } }
+        public double X, Y, K, Wide = 1;
+        public Rectangle Box { get { double w = MiniMap.HalfW * K * Wide, h = (MiniMap.HalfH + MiniMap.HalfW * MiniMap.Fall) * K; return Rectangle.FromLTRB((int)(X - w) - 2, (int)(Y - h) - 2, (int)(X + w) + 3, (int)(Y + h) + 3); } }
+        // (2026-12-27, the owner: the trail must "never exceed the boundaries of the small map") The box's four corners, as x, y from
+        // the arrow's pixel. Not measured from the arrow: the middle of its white swings some 3 pixels round the point it turns
+        // on, while the box stays where it is. So from the corner of the picture by the size alone (Left: how far the display is moved
+        // at this shape), and that much inside. TrailDraw.Paint cuts off there whatever it draws; Line and Band keep only the middle of a stroke in.
+        public double Left;
+        public float[] Edge
+        {
+            get
+            {
+                var o = new float[8]; double x = Math.Round(X), y = Math.Round(Y), near = 1 + MiniMap.Unsure, far = 1 - MiniMap.Unsure;
+                for (int i = 0; i < 4; i++)
+                {
+                    bool right = i == 1 || i == 2, low = i >= 2;
+                    o[2 * i] = (float)(MiniMap.Corners[2 * i] * K * Wide * (right ? far : near) + Left + (right ? -1 : 1) - x);
+                    o[2 * i + 1] = (float)(MiniMap.Corners[2 * i + 1] * K * (low ? far : near) + (low ? -1 : 1) - y);
+                }
+                return o;
+            }
+        }
     }
 
     public static class MiniMap
     {
         public const double HalfW = 119, HalfH = 62, Fall = 0.055;            // the box less its edge, from the arrow; the fall of its rows
+        // The box's corners at 1080 rows and the measured size, from the picture's: left top, right top, right bottom, left bottom. Of
+        // two pictures (21:9 and 16:9) always the one further in; they differ by up to 5. Unsure: how far the size may be off.
+        public static readonly double[] Corners = { 33.5, 25.4, 269.7, 40.6, 267.9, 163.4, 33.5, 152.4 };
+        public const double Unsure = 0.015;
         public const double ArrowX = 154, ArrowY = 95.5;                      // the arrow at 1080 rows and the measured size
         public const double Smallest = 0.75, Largest = 1.6, OffRay = 0.05;    // sizes looked for; how far the two places' sizes may differ
 
@@ -43,7 +68,8 @@ namespace Pantheon
         // most of its outline (0.66 on the measured one; a square's half, a disc's two fifths; nothing else in 97 real pictures came near). The large map's arrow test
         // (PantheonVision.cs) needs more pixels than the 11 this one is across.
         public static double TriangleMin = 0.58;
-        public static MiniSpot Find(Bitmap crop, int cropX, int cropY, int height)
+        public static MiniSpot Find(Bitmap crop, int cropX, int cropY, int height) { return Find(crop, cropX, cropY, height, 1, 0); }
+        public static MiniSpot Find(Bitmap crop, int cropX, int cropY, int height, double wide, double shift)
         {
             int w = crop.Width, h = crop.Height; var d = crop.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb); byte[] px; int st = d.Stride;
             try { px = Room(ref pixels, st * h); Marshal.Copy(d.Scan0, px, 0, st * h); } finally { crop.UnlockBits(d); }
@@ -57,7 +83,7 @@ namespace Pantheon
             foreach (var q in Shapes(thick, w, h))
             {
                 double sx = 0, sy = 0; for (int i = q.From; i < q.From + q.Count; i++) { int c = found[i]; sx += c % w; sy += c / w; }
-                var at = At(cropX + sx / q.Count, cropY + sy / q.Count, height); if (at == null) continue;
+                var at = At(cropX + sx / q.Count, cropY + sy / q.Count, height, wide, shift); if (at == null) continue;
                 int ww = q.B[2] - q.B[0] + 1, hh = q.B[3] - q.B[1] + 1; double big = Math.Max(ww, hh); if (big < 8 * at.K || big > 17 * at.K || Math.Min(ww, hh) < 7 * at.K || q.Count < 30 * at.K * at.K) continue;
                 double hull, tri; Triangle(q, w, out hull, out tri); if (hull <= 0 || q.Count < 0.6 * hull) continue;
                 good.Add(q.B); fits.Add(tri / hull); spots.Add(at);
@@ -108,11 +134,12 @@ namespace Pantheon
         static int Cross(int[] a, int[] b, int[] c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
 
         // An arrow found at x, y of the game's picture (height rows): the spot, or null where the minimap's cannot be.
-        public static MiniSpot At(double x, double y, int height)
+        public static MiniSpot At(double x, double y, int height) { return At(x, y, height, 1, 0); }
+        public static MiniSpot At(double x, double y, int height, double wide, double shift)
         {
-            double s = height / 1080.0, kx = x / (ArrowX * s), ky = y / (ArrowY * s), k = (kx + ky) / 2;
+            double s = height / 1080.0, kx = (x / s - shift) / wide / ArrowX, ky = y / (ArrowY * s), k = (kx + ky) / 2;
             if (k < Smallest || k > Largest || Math.Abs(kx - ky) > OffRay * k) return null;
-            return new MiniSpot { X = x, Y = y, K = k * s };
+            return new MiniSpot { X = x, Y = y, K = k * s, Wide = wide, Left = shift * s };
         }
 
         // (2026-12-25, memory) The arrays a look is worked out in, one set for each thread, used again at the next look: the
@@ -135,7 +162,7 @@ namespace Pantheon
                 {
                     int q = j * stride + i * 3; double u = (i - size / 2) / 2.0; o[q] = 255; o[q + 1] = 0; o[q + 2] = 255;
                     if (Math.Abs(u) > HalfW || Math.Abs(v) > HalfH) continue;
-                    double x = at.X + at.K * u - cropX, y = at.Y + at.K * (v + Fall * u) - cropY; int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y);
+                    double x = at.X + at.K * at.Wide * u - cropX, y = at.Y + at.K * (v + Fall * u) - cropY; int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y);
                     if (x0 < 0 || y0 < 0 || x0 + 1 >= w || y0 + 1 >= h) continue;
                     double fx = x - x0, fy = y - y0; int a = y0 * st + x0 * 3, b = a + st;
                     for (int c = 0; c < 3; c++) o[q + c] = (byte)((px[a + c] * (1 - fx) + px[a + 3 + c] * fx) * (1 - fy) + (px[b + c] * (1 - fx) + px[b + 3 + c] * fx) * fy + 0.5);
@@ -153,7 +180,7 @@ namespace Pantheon
 
         static bool ToScreen(double x, double y, MiniSpot at, out double sx, out double sy)
         {
-            double u = x / 2, v = y / 2; sx = at.K * u; sy = at.K * (v + Fall * u); return Math.Abs(u) <= HalfW && Math.Abs(v) <= HalfH;
+            double u = x / 2, v = y / 2; sx = at.K * at.Wide * u; sy = at.K * (v + Fall * u); return Math.Abs(u) <= HalfW && Math.Abs(v) <= HalfH;
         }
         // The line as the reader gives it (offsets from the arrow in the straight picture and ages, oldest first), as offsets on
         // the screen: only its newest part, from where it last came into the box.
@@ -192,7 +219,7 @@ namespace Pantheon
             seen.Add(s); if (seen.Count < Wanted) return;
             // The middle one across and down: the scene behind moves an arrow's edge by a pixel now and then.
             var xs = new List<double>(); var ys = new List<double>(); var ks = new List<double>(); foreach (var q in seen) { xs.Add(q.X); ys.Add(q.Y); ks.Add(q.K); } xs.Sort(); ys.Sort(); ks.Sort();
-            int m = seen.Count / 2; Spot = new MiniSpot { X = xs[m], Y = ys[m], K = ks[m] }; Corner = true; missed = 0; seen.Clear(); Changes++;
+            int m = seen.Count / 2; Spot = new MiniSpot { X = xs[m], Y = ys[m], K = ks[m], Wide = s.Wide, Left = s.Left }; Corner = true; missed = 0; seen.Clear(); Changes++;
         }
     }
 }

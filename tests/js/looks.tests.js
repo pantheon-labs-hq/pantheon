@@ -43,7 +43,7 @@
     const c = L.readConfig({ pricol: { t1: -16711936, t0: -1, en: -16776961, junk: 5, m1: 'x' }, attcol: [], syancol: {}, sigcol: { t3: -16777216 }, eyecol: null }, 0, { nameOf });
     const b = c.colours;
     return b.map(x => x.key).join() === 'pricol,sigcol' && b[0].label === 'Main' && b[0].slots.map(s => s.key + '=' + s.hex).join() === 't0=#FFFFFF,t1=#00FF00,en=#0000FF' &&
-      b[0].slots[2].label === 'Energy' && b[1].slots[0].label === 'Quaternary' && c.parts.length === 0 && c.unknown === 0 && !c.empty;
+      b[0].slots[2].label === 'Energy' && b[1].slots[0].label === 'Accents' && c.parts.length === 0 && c.unknown === 0 && !c.empty;
   });
 
   T('Looks: an item with no configs, with only empty configs, and anything malformed: drawn as none, never thrown', () => {
@@ -95,11 +95,11 @@
 
   // (2026-12-20) Where a part sits, from its game path's folders and its English name (made-up paths in the game's folders).
   const S = '/Lotus/Upgrades/Skins/';
-  T('Looks: a part is placed by its own path and name: armour by "Chest"/"Leg"/"Arm" or a set\'s last letter C/L/A, its side by "Left"/"Right" or by place 1/9 for arms; legs never called left or right without a name saying so', () => {
+  T('Looks: a part is placed by its own path and name: armour by "Chest"/"Leg"/"Arm" or a set\'s last letter C/L/A, its side by "Left"/"Right" or by place, 1/9 for arms and 2/10 for legs', () => {
     const at = (p, place, kind, name) => { const r = L.placeOf(S + p, place, kind, name); return r.area + ':' + r.label; };
     return at('Armor/MadeUpSet/MadeUpSetC', 8, 'F') === 'chest:Chest armour' &&
       at('Armor/MadeUpSet/MadeUpSetCArmor', 8, 'F') === 'chest:Chest armour' &&
-      at('Armor/MadeUpSet/MadeUpSetL', 2, 'F') === 'lleg:Leg armour' && at('Armor/MadeUpSet/MadeUpSetL', 10, 'F') === 'rleg:Leg armour' &&
+      at('Armor/MadeUpSet/MadeUpSetL', 2, 'F') === 'lleg:Left leg armour' && at('Armor/MadeUpSet/MadeUpSetL', 10, 'F') === 'rleg:Right leg armour' &&
       at('Armor/MadeUpSet/MadeUpSetA', 1, 'F') === 'larm:Left arm armour' && at('Armor/MadeUpSet/MadeUpSetA', 9, 'F') === 'rarm:Right arm armour' &&
       at('Armor/Defaults/MadeUpPrimeArmArmor', 9, 'F') === 'rarm:Right arm armour' &&
       at('Armor/Defaults/MadeUpArmLeftArmor', 9, 'F') === 'larm:Left arm armour' &&

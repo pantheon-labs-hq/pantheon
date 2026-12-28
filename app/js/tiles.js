@@ -5,6 +5,8 @@
 // (helper/PantheonTileLib.cs): /api/tiles (every tile's facts; with ?since= only when it changed), /api/tiles/pictures?place= (a place's drawings).
 // While it is open the page looks every few seconds whether a mission changed the library, and shows what is new by itself.
 // A click on a tile opens it large (tileOpen), its lines drawn as curves that stay sharp however close you look.
+// (2026-12-27) Rooms the player hasn't mapped come from the common tiles (helper/Pantheon.TileSync.psm1): the tile has
+// "common", how many networks agreed on it, and "reviewed", that Pantheon's maker checked it. The card says so.
 // Pure rules: engine/tiles.js. Uses the page's shared helpers (el, api).
 'use strict';
 
@@ -22,7 +24,8 @@ async function loadTiles() {
       if (r.same) return !!was;
       for (const [place, p] of tilesPage.pictures) if (!(p instanceof Promise)) tilesPage.older.set(place, p);
       tilesPage.pictures.clear();   // a mission made some sharper
-      tilesPage.tiles = r.tiles || []; tilesPage.stamp = r.stamp || '';
+      tilesPage.tiles = r.tiles || []; tilesPage.stamp = r.stamp || ''; tileTagsCommon(r);
+      await tileTagsLoad();   // (what happens in them, learned with the library: tile-tags.js)
       return true;
     } catch (e) {
       tilesPage.fails++;
@@ -37,6 +40,7 @@ async function loadTiles() {
 
 // An open page's look at the library, until another page is opened.
 function tilesTick() {
+  if (document.getElementById('tileFixBody')) return null;   // (the tab Correct tiles: it reads the library after each change)
   if (!document.getElementById('tilesBody')) { if (tilesPage.timer) tilesPage.timer.stop(); tilesPage.timer = null; return null; }
   if (Date.now() - tilesPage.at < Math.min(12, tilesPage.fails * 3) * TILES_AGAIN) return null;   // the helper does not answer: ever less often, a minute at most
   return loadTiles().then(news => { if (news) redrawTiles(); });
@@ -65,7 +69,9 @@ function tileDrawing(tile, picture) {
 }
 
 function tileFacts(tile) {
-  return [PantheonFormat.plural((tile.doors || []).length, 'known door'), 'seen in ' + PantheonFormat.plural(tile.missions, 'mission'), tile.full ? 'fully scanned' : 'sharpness ' + tile.sharp + '%'].join(' \u00b7 ');
+  const doors = PantheonFormat.plural((tile.doors || []).length, 'known door');
+  if (PantheonTiles.isCommon(tile)) return [tileTagsShape(tile), doors, PantheonTiles.commonFrom(tile)].filter(Boolean).join(' \u00b7 ');
+  return [tileTagsShape(tile), doors, 'seen in ' + PantheonFormat.plural(tile.missions, 'mission'), tile.full ? 'fully scanned' : 'sharpness ' + tile.sharp + '%', tileFixReviewed(tile.ref) ? 'reviewed' : ''].filter(Boolean).join(' \u00b7 ');
 }
 function tileMaybe(tile) { return 'Could be: ' + PantheonTiles.maybeTitles(tile).join(', '); }
 
@@ -73,7 +79,7 @@ function tileCard(tile, picture) {
   return el('button', { type: 'button', class: 'tile-card tile-is-' + tile.sure, title: 'See it large', onclick: () => tileOpen(tilesPage.place, tile.ref) },
     tileDrawing(tile, picture),
     el('span', { class: 'tile-name' }, tile.title),
-    el('span', { class: 'tile-facts' }, tileFacts(tile)),
+    el('span', { class: 'tile-facts' }, tileFacts(tile)), tileTagsNames(tile.ref),
     tile.sure === 'maybe' ? el('span', { class: 'tile-maybe' }, tileMaybe(tile)) : null);
 }
 
@@ -94,7 +100,7 @@ async function tileOpacity(tile, picture) {
 function tileOpen(place, ref) {
   let tiles = PantheonTiles.placeTiles(tilesPage.tiles, place), i = tiles.findIndex(t => t.ref === ref); if (i < 0) return;
   let view = null, whole = null, drag = null, asked = 0;
-  const title = el('h2', {}), facts = el('p', { class: 'tile-big-facts' }), status = el('p', { class: 'dim', role: 'status' });
+  const title = el('h2', {}), facts = el('p', { class: 'tile-big-facts' }), marks = el('ul', { class: 'tile-tag-list' }), status = el('p', { class: 'dim', role: 'status' });
   const svg = tileSvg('svg', { class: 'tile-big', role: 'img' });
   const look = v => { view = v; svg.setAttribute('viewBox', [v.x, v.y, v.w, v.h].join(' ')); svg.classList.toggle('tile-closer', v.w < whole.w); };
   const zoom = (times, px, py) => look(PantheonTiles.zoomed(view, whole, times, px === undefined ? 0.5 : px, py === undefined ? 0.5 : py));
@@ -106,8 +112,9 @@ function tileOpen(place, ref) {
   async function show(again) {
     const t = tiles[i], mine = ++asked;
     title.textContent = t.title;
+    if (correct) correct.hidden = PantheonTiles.isCommon(t);   // (a room from other players isn't in this PC's library)
     facts.textContent = [place ? 'Seen on ' + PantheonTiles.placesOf(t).join(', ') : '', tileFacts(t), t.sure === 'maybe' ? tileMaybe(t) : ''].filter(Boolean).join(' \u00b7 ');
-    svg.setAttribute('aria-label', t.title);
+    marks.replaceChildren(...tileTagsLines(t.ref)); svg.setAttribute('aria-label', t.title);
     if (!again) { whole = { x: 0, y: 0, w: t.w, h: t.h }; look(whole); svg.replaceChildren(); status.textContent = 'Drawing\u2026'; }
     const pictures = await (tilesPage.pictures.get(place) || {}), opacity = await tileOpacity(t, pictures[t.ref]);
     if (mine !== asked) return;   // (another tile was asked for meanwhile)
@@ -115,8 +122,8 @@ function tileOpen(place, ref) {
     const closer = again && view.w < whole.w;
     whole = PantheonTiles.drawnBox(opacity, t.w, t.h); look(closer ? PantheonTiles.zoomed(view, whole, 1, 0.5, 0.5) : whole);
     const d = PantheonTiles.bigDrawing(opacity, t.w, t.h);
-    svg.replaceChildren(...['ground', 'weak', 'strong'].map(k => tileSvg('path', { class: 'tile-' + k, d: d[k], 'fill-rule': 'evenodd' })), ...tileDoors(t));
-    status.textContent = t.full ? '' : 'Pantheon has not seen this tile clearly enough yet, so some lines are rough or missing. Each mission that shows it again adds detail.';
+    svg.replaceChildren(...['ground', 'weak', 'strong'].map(k => tileSvg('path', { class: 'tile-' + k, d: d[k], 'fill-rule': 'evenodd' })), ...tileDoors(t), ...tileTagsDots(t.ref, t.w / 2, t.h / 2));
+    status.textContent = PantheonTiles.isCommon(t) ? 'You have not mapped this tile yourself yet. Once you have, your own drawing takes its place here.' : t.full ? '' : 'Pantheon has not seen this tile clearly enough yet, so some lines are rough or missing. Each mission that shows it again adds detail.';
   }
 
   svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(), p = tilePoint(svg, view, e.clientX - r.left, e.clientY - r.top); zoom(Math.pow(1.0015, -e.deltaY), p.x, p.y); }, { passive: false });
@@ -124,13 +131,15 @@ function tileOpen(place, ref) {
   svg.addEventListener('pointermove', e => { if (drag) { const k = tileCell(svg, view); look(PantheonTiles.kept(Object.assign({}, view, { x: drag.view.x - (e.clientX - drag.x) * k, y: drag.view.y - (e.clientY - drag.y) * k }), whole)); } });
   for (const end of ['pointerup', 'pointercancel']) svg.addEventListener(end, () => { drag = null; });
   const others = tiles.length > 1 ? [button('Previous', 'Previous tile', () => step(-1)), button('Next', 'Next tile', () => step(1))] : [];
+  const correct = tileFix.list ? button('Correct this tile', 'Correct this tile', () => { const ref = tiles[i].ref; close(); tileFix.map = 'tile:' + ref; tilesPage.tab('correct'); tileFixOpen('tile:' + ref); }) : null;
   const dlg = el('dialog', { class: 'trail-dialog tile-dialog', 'aria-label': 'A tile, large' },
     el('div', { class: 'trail-box' },
       el('div', { class: 'share-head' }, title, button('Close', 'Close', close)),
-      facts,
-      el('div', { class: 'row-actions' }, button('+', 'Closer', () => zoom(1.5)), button('\u2212', 'Further away', () => zoom(1 / 1.5)), button('Whole tile', 'Show the whole tile', () => look(whole)), ...others),
+      facts, marks,
+      el('div', { class: 'row-actions' }, button('+', 'Closer', () => zoom(1.5)), button('\u2212', 'Further away', () => zoom(1 / 1.5)), button('Whole tile', 'Show the whole tile', () => look(whole)), ...others,
+        correct),
       svg, status,
-      el('p', { class: 'dim' }, 'Turn the mouse wheel to look closer and drag to move. Blue bars are doors to other tiles. Pale lines are ones Pantheon is less sure of.')));
+      el('p', { class: 'dim' }, 'Turn the mouse wheel to look closer and drag to move. Blue bars are doors to other tiles. Pale lines are ones Pantheon is less sure of. Green dots show where things are in this tile, by the numbers above; a hollow one was seen there only once.')));
   dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
   dlg.addEventListener('keydown', e => { const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by && tiles.length > 1) { e.preventDefault(); step(by); } });
@@ -157,14 +166,14 @@ function tilesBody() {
   if (tilesPage.problem) return [el('p', {}, tilesPage.problem)];
   if (!tilesPage.tiles) return [el('p', {}, 'Reading...')];
   const places = PantheonTiles.places(tilesPage.tiles);
-  if (!places.length) return [el('p', {}, 'No tiles yet. Pantheon learns them from the missions you play with Movement trail on the map switched on (Heimdall\u2019s settings).')];
+  if (!places.length) return [el('p', {}, 'No tiles yet. Pantheon learns them from the missions you play with Movement trail on the map switched on (Heimdall\u2019s settings), and once a day it fetches the ones other players\u2019 maps agree on.')];
   if (!places.some(s => s.place === tilesPage.place)) tilesPage.place = places[0].place;
   const chosen = places.find(s => s.place === tilesPage.place), pictures = tilePictures(tilesPage.place);
   return [
     el('div', { class: 'tile-sets', role: 'tablist' }, ...places.map(s => el('button', {
       type: 'button', role: 'tab', 'aria-selected': String(s === chosen), class: s === chosen ? 'active' : '',
       onclick: () => { tilesPage.place = s.place; redrawTiles(); } }, s.title + ' (' + PantheonFormat.num(s.tiles) + ')'))),
-    el('p', { class: 'tile-sum' }, PantheonFormat.plural(chosen.tiles, 'tile') + ', ' + PantheonFormat.num(chosen.full) + ' fully scanned, ' + PantheonFormat.num(chosen.named) + ' named. The bars are doors to other tiles.'),
+    el('p', { class: 'tile-sum' }, PantheonFormat.plural(chosen.tiles, 'tile') + ', ' + PantheonFormat.num(chosen.full) + ' fully scanned, ' + PantheonFormat.num(chosen.named) + ' named' + (chosen.common ? ', ' + PantheonFormat.num(chosen.common) + ' from other players' : '') + '. The bars are doors to other tiles.'),
     el('div', { class: 'tile-grid' }, ...PantheonTiles.placeTiles(tilesPage.tiles, tilesPage.place).map(t => tileCard(t, pictures[t.ref])))];
 }
 
@@ -178,6 +187,13 @@ function renderTiles() {
   if (!tilesPage.timer && typeof PantheonActive !== 'undefined') tilesPage.timer = PantheonActive.every(TILES_AGAIN, tilesTick, { whenAway: 'run', whenHidden: 'pause', page: 'tiles' });
   return el('section', { class: 'tiles-page' },
     el('h1', {}, 'Daedalus'),
-    el('p', { class: 'tile-intro' }, 'The rooms Warframe builds its levels from, drawn from your own missions. Each mission that shows a room again makes its drawing sharper.'),
-    el('div', { id: 'tilesBody' }, ...tilesBody()));
+    el('p', { class: 'tile-intro' }, 'The rooms Warframe builds its levels from, drawn from your own missions. Each mission that shows a room again makes its drawing sharper. Rooms you have not mapped yet are shown as other players\u2019 maps agree on them.'),
+    tilesTabs());
+}
+// (2026-12-27) In a development build a second tab, to correct the tiles by hand (tile-fix.js); elsewhere the tiles alone.
+function tilesTabs() {
+  const all = () => el('div', { id: 'tilesBody' }, ...tilesBody()), box = el('div', {});
+  const draw = open => box.replaceChildren(tileFix.list ? subTabs('tiles', [{ id: 'all', label: 'All tiles', draw: all }, { id: 'correct', label: 'Correct tiles', draw: renderTileFix }], { open }) : all());
+  draw(); if (!tileFix.list && !tileFix.off) tileFixLoad().then(ok => { if (ok && tileFix.list && box.isConnected) draw(); });
+  tilesPage.tab = draw; return box;
 }

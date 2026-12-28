@@ -64,9 +64,17 @@
     if (!c.dl.devs.some(x => x.k === card.dev)) return { list: out, status: 'conflict' };
     if (c.card && card.seq <= c.card.seq && !c.cardStale) return { list: out, status: 'older' };
     if (c.card && c.card.box !== card.box) c.oldBoxes = (c.oldBoxes || []).filter(b => b.until + 30 * 24 * 3600 * 1000 > now).concat([{ pub: c.card.box, until: now }]);
-    c.card = card; c.cardStale = false; c.name = card.name; c.seenAt = now;
+    c.card = card; c.cardStale = false; c.name = shownName(card.name); c.seenAt = now;
     return { list: out, status: 'updated' };
   }
+
+  // (2026-12-27) A name as it is shown: without characters that can't be seen or that turn the reading direction around,
+  // so a name on the screen is the name it looks like. nameKey: for telling whether two names look the same.
+  const UNSEEN = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0]/gu;
+  const shownName = name => (typeof name === 'string' ? name : '').replace(UNSEEN, '').replace(/\s+/g, ' ').trim();
+  const nameKey = name => shownName(shownName(name).normalize('NFKC')).toLowerCase();
+  // A friend with this name and another key, or null.
+  const sameName = (list, name, id) => { const k = nameKey(name); return (k && ((list && list.list) || []).find(c => c.id !== id && c.state === 'friend' && nameKey(c.name) === k)) || null; };
 
   // A friend added from a verified card (after the player compared codes): { list, contact, status: 'added' |
   // 'updated' | 'blocked' | 'conflict' | 'older' }. A different recovery key with a name already known is added as
@@ -81,9 +89,9 @@
       if (c.state !== 'friend' && r.status !== 'conflict') c.state = 'friend';
       return { list: r.list, contact: c, status: r.status === 'older' ? 'updated' : r.status };
     }
-    const sameName = card.name ? out.list.find(c => c.name && c.name.toLowerCase() === String(card.name).toLowerCase() && c.id !== card.id) : null;
-    const c = { id: card.id, state: 'friend', how: String(how || 'link'), addedAt: now, seenAt: now, name: card.name, card, dl: card.dl, conflict: false };
-    if (sameName) c.keyChangedFrom = sameName.id;
+    const key = nameKey(card.name), twin = key ? out.list.find(c => c.id !== card.id && nameKey(c.name) === key) : null;
+    const c = { id: card.id, state: 'friend', how: String(how || 'link'), addedAt: now, seenAt: now, name: shownName(card.name), card, dl: card.dl, conflict: false };
+    if (twin) c.keyChangedFrom = twin.id;
     out.list.push(c);
     return { list: out, contact: c, status: 'added' };
   }
@@ -91,7 +99,7 @@
   function addPending(list, card, now) {
     const out = copyList(list);
     if (find(out, card.id)) return { list: out, status: 'known' };
-    out.list.push({ id: card.id, state: 'pending', how: 'file', addedAt: now, seenAt: now, name: card.name, card, dl: card.dl, conflict: false });
+    out.list.push({ id: card.id, state: 'pending', how: 'file', addedAt: now, seenAt: now, name: shownName(card.name), card, dl: card.dl, conflict: false });
     return { list: out, status: 'pending' };
   }
   function setState(list, id, state, extra) {
@@ -115,7 +123,7 @@
   // The note to show on a friend (72 hours), or null.
   function noteOf(contact, now) { return contact && contact.note && contact.note.until > now ? contact.note : null; }
 
-  const api = { NOTE_MS, empty, find, deviceListStep, applyDeviceList, applyCard, add, addPending, block, retire, remove, link, cardOf, noteOf };
+  const api = { NOTE_MS, shownName, nameKey, sameName, empty, find, deviceListStep, applyDeviceList, applyCard, add, addPending, block, retire, remove, link, cardOf, noteOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonContacts = api;
 })(typeof window !== 'undefined' ? window : globalThis);

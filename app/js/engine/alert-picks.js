@@ -5,7 +5,9 @@
 // Nothing picked means nothing is ever told.
 //
 // The picks: { pc, phone, lead (minutes before an Arbitration), arb: { tiers: ['S'], missions: ['Defense'], nodes: [code] },
-//   incursions: ['Survival'], circuit: ['Braton'], items: [{ name, ids: [game id], turns: [turn] }] }.
+//   incursions: ['Survival'], circuit: ['Braton'], items: [{ name, ids: [game id], turns: [turn] }],
+//   lines: ['topic:life-support-coming', 'who:Ordis'] (radio lines in a mission, 2026-12-28: told by helper/Pantheon.Radio.psm1
+//   as they come, so nothing here works them out) }.
 //   An Arbitration is told when its place is picked, or when its tier is picked and, with missions picked, its mission too.
 //   An item is made ready by the page (itemPick), so that the helper needs neither the shop table nor the game data for
 //   it: `ids` are what Baro, Varzia and Darvo list it by; a `turn` is a place in a shop's own loop:
@@ -17,8 +19,8 @@
   const HOUR = 3600000, DAY = 86400000;
   const TIERS = ['S', 'A', 'B', 'C', 'D', 'F'];
   const LEADS = [0, 5, 10, 15, 30];
-  const MAX = { missions: 40, nodes: 60, circuit: 60, items: 60, ids: 40, turns: 6 };
-  const ID = /^\/Lotus\/[A-Za-z0-9_\/]{1,200}$/, NODE = /^[A-Za-z]{3,20}Node\d{1,4}$/;
+  const MAX = { missions: 40, nodes: 60, circuit: 60, items: 60, ids: 40, turns: 6, lines: 100 };
+  const ID = /^\/Lotus\/[A-Za-z0-9_\/]{1,200}$/, NODE = /^[A-Za-z]{3,20}Node\d{1,4}$/, LINE = /^(topic|who):[A-Za-z0-9 '.-]{2,40}$/;
 
   const list = x => (Array.isArray(x) ? x : []);
   const text = (x, max) => (typeof x === 'string' ? x.replace(/[\x00-\x1f]/g, ' ').trim().slice(0, max) : '');
@@ -55,7 +57,8 @@
     return {
       pc: p.pc !== false, phone: p.phone === true, lead: LEADS.indexOf(p.lead) >= 0 ? p.lead : 10,
       arb: { tiers: TIERS.filter(t => list(a.tiers).indexOf(t) >= 0), missions: each(a.missions, MAX.missions, v => text(v, 40)), nodes: each(a.nodes, MAX.nodes, v => (typeof v === 'string' && NODE.test(v) ? v : '')) },
-      incursions: each(p.incursions, MAX.missions, v => text(v, 40)), circuit: each(p.circuit, MAX.circuit, v => text(v, 60)), items: items
+      incursions: each(p.incursions, MAX.missions, v => text(v, 40)), circuit: each(p.circuit, MAX.circuit, v => text(v, 60)), items: items,
+      lines: each(p.lines, MAX.lines, v => (typeof v === 'string' && LINE.test(v) ? v : ''))
     };
   }
   // Which sources the picks need: { schedule, world, any }.

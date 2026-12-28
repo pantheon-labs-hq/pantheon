@@ -82,13 +82,13 @@ function milesSection() {
     const toAll = readers ? null : el('input', Object.assign({ type: 'checkbox' }, miles.toAll ? { checked: '' } : {}));
     if (toAll) toAll.addEventListener('change', () => { miles.toAll = toAll.checked; });
     const act = (label, fn, main) => el('button', { class: 'btn btn-small ' + (main ? 'btn-main' : 'btn-secondary'), type: 'button', onclick: async () => { try { await fn(); socialRedraw(); } catch (e) { status.textContent = socialErr(e); } } }, label);
-    return el('section', { class: 'section feed-miles' }, el('h2', {}, 'Share your milestones?'), el('p', {}, tell),
+    return el('section', { class: 'feed-box feed-miles' }, el('h2', {}, 'Share your milestones?'), el('p', {}, tell),
       ...M.KINDS.map(k => tick(k, miles.picks[k.id], v => { miles.picks[k.id] = v; })),
       toAll ? el('label', { class: 'share-pick' }, toAll, el('span', {}, 'All my friends get my posts (change it on the Sharing tab)')) : null,
       el('div', { class: 'row-actions' }, act('Turn on', async () => { if (toAll && toAll.checked) await socialSetAudience('posts', 'all'); await milesSet(Object.assign({}, miles.picks)); }, true), act('No thanks', () => milesSave({ asked: true, on: {} }))), status);
   }
   const on = m.on || {}, n = M.KINDS.filter(k => on[k.id]).length;
-  return el('details', { class: 'section feed-miles' }, el('summary', {}, 'Automatic posts: ' + (n ? n + ' of ' + M.KINDS.length + ' on' : 'off')), el('p', { class: 'dim' }, tell + ' At most ' + M.DAY_MAX + ' a day.' + (n && !readers ? ' Nobody gets your posts yet, so nothing is posted: choose friends for "Posts" on the Sharing tab.' : '')),
+  return el('details', { class: 'feed-box feed-miles' }, el('summary', {}, 'Automatic posts: ' + (n ? n + ' of ' + M.KINDS.length + ' on' : 'off')), el('p', { class: 'dim' }, tell + ' At most ' + M.DAY_MAX + ' a day.' + (n && !readers ? ' Nobody gets your posts yet, so nothing is posted: choose friends for "Posts" on the Sharing tab.' : '')),
     ...M.KINDS.map(k => tick(k, on[k.id], async (v, b) => { try { await milesSet(Object.assign({}, milesMine().on, { [k.id]: v })); b.closest('details').querySelector('summary').textContent = 'Automatic posts: ' + (milesOn() ? M.KINDS.filter(x => milesMine().on[x.id]).length + ' of ' + M.KINDS.length + ' on' : 'off'); } catch (e) { b.checked = !v; status.textContent = socialErr(e); } })), status);
 }
 milesStart();

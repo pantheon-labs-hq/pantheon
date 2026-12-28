@@ -20,6 +20,7 @@ async function linkPeer(name, has, goals) {
   c.socialFriends = () => c.social.contacts.list.filter(x => x.state === 'friend' && x.card);
   Object.assign(c, { gameScreenRow: () => null, gameFiles: { ExportRecipes: { ExportRecipes: [{ uniqueName: '/Lotus/Types/Recipes/Weapons/MadePrimeBlueprint', resultType: GUN, num: 1, ingredients: [{ ItemType: PART, ItemCount: 2 }] }] } },
     ganeshaGoals: goals || [], dropIndex: null, account: holds(has), catalogueById: new Map(Object.entries(NAMES).map(([id, n]) => [id, { id, name: n, category: 'Mod', entry: {} }])) });
+  c.goalsRead = () => Array.isArray(c.ganeshaGoals) && !c.goalsUnread;   // (ganesha.js)
   p.meta = { key: KEYA, sourceTime: Date.now() - 3600000 };
   c.currentAccountMeta = () => p.meta;
   for (const f of LOAD) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), c, { filename: f });
@@ -70,6 +71,13 @@ T('after the yes each gets the other\'s list: only what was marked, never an unm
   const t = bo.theirs(ana);
   return ana.link(bo).state === 'on' && bo.link(ana).state === 'on' && ids(t.offer.slice().sort((a, b) => (a.i < b.i ? -1 : 1))) === [PART, MOD(1), MOD(2)].sort().join() && t.offer.find(x => x.i === PART).n === 3 && t.offer.find(x => x.i === MOD(2)).g === 1
     && !/MadeNyth|MadeCell|Made3|a1a1/.test(kept(bo)) && !/Lotus|Made/.test(wire) && !/Made/.test(kept(cy)) && t.read === ana.meta.sourceTime;
+});
+T('while the goals could not be read nothing is spare: a friend is sent no list that offers what a goal needs (2026-12-27)', async () => {
+  const had = ids(ana.run('tradeOffer(null)')), goals = ana.ctx.ganeshaGoals;
+  Object.assign(ana.ctx, { ganeshaGoals: [], goalsUnread: true });
+  const unread = [ana.run('tradeOffer(null)'), ana.run('helpGoalsPlan()'), await ana.tick()];
+  Object.assign(ana.ctx, { ganeshaGoals: goals, goalsUnread: false });
+  return (unread.join() === [null, null, 0].join() && had && ids(ana.run('tradeOffer(null)')) === had) || JSON.stringify([had, unread]);
 });
 T('what Settings > Things to keep names is no spare: not suggested, not offered though marked, and back once it is off the list (2026-12-25)', async () => {
   const offered = () => ids(ana.run('tradeOffer(null)')), suggested = () => ana.run('tradeSurplus(tradeKept().keep)').map(x => x.id), had = offered();

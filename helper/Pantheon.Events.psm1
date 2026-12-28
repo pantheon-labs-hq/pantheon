@@ -769,10 +769,14 @@ function Get-PantheonSessionEvents {
             $at = ConvertTo-PantheonEventLong (Get-PantheonEeField $p 'at'); $item = [string](Get-PantheonEeField $p 'item'); $name = [string](Get-PantheonEeField $p 'name')
             if ($item -notmatch '^/Lotus/(?:Types/)?StoreItems/[A-Za-z0-9_/]+$') { $item = '' }
             if (-not $at -or (-not $item -and -not $name)) { continue }
+            # (2026-12-27) Confirmed a moment ago and not seen to finish: the log was read in between. Kept now, it stood beside
+            # the finished purchase for good; when it never finishes, a later look takes it.
+            if ((Get-PantheonEeField $p 'outcome') -eq 'unconfirmed' -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [Math]::Max($at, [long](ConvertTo-PantheonEventLong (Get-PantheonEeField $p 'confirmedAt'))) -lt 120000) { continue }
             $cnt = ConvertTo-PantheonEventLong (Get-PantheonEeField $p 'count')
             $e = New-PantheonAccountEvent -Kind 'ee-purchase' -Source 'eelog' -At $at -SourceTime $at -Identity ('purchase:' + $at + '|' + $(if ($item) { $item } else { $name })) -Data ([ordered]@{ at = $at
                 item = $(if ($item) { $item } else { $null }); name = $(if ($name) { $name } else { $null }); count = $(if ($cnt) { $cnt } else { 1 })
                 priceCurrency = (Get-PantheonEeField $p 'priceCurrency'); priceAmount = (ConvertTo-PantheonEventLong (Get-PantheonEeField $p 'priceAmount')); outcome = (Get-PantheonEeField $p 'outcome') })
+            if ($e -and (Get-PantheonEeField $p 'gift')) { $e.data['gift'] = $true }
             if ($e) { [void]$out.Add($e) }
         }
     }

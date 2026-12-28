@@ -206,7 +206,8 @@ function focusPlanFromHelper(redraw) {
   if (focusPlanState.asked || typeof benchesLoad !== 'function') return;
   focusPlanState.asked = true;
   benchesLoad().then(b => {
-    const k = b && b.focus;
+    if (!b) { focusPlanState.asked = false; return; }   // not read: nothing is saved, asked again at the next look
+    const k = b.focus;
     if (!k) { if (Object.keys(focusPlanState.plans).length) focusPlanKeep(); return; }
     if (focusPlanState.touched || typeof PantheonFocusPlan === 'undefined') return;
     focusPlanState.plans = PantheonFocusPlan.cleanPlans(k.plans); focusPlanState.count = k.count === true;

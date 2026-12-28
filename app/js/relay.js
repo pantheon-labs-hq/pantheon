@@ -39,6 +39,7 @@ const relay = { state: 'idle', url: '', isDefault: true, session: false, session
   mail: null, notices: [], lastSync: 0, timer: null, syncing: false, standing: null,
   retryAt: 0, retryWait: 0, shareRetryAt: 0, shareRetryWait: 0, shareProblem: '',   // (stability) waits after failed checks and shares
   liveUntil: 0,          // the live link stays open until then, also while Pantheon is hidden
+  unread: true,          // mail may wait in this PC's store unread: at the start, and after a read that failed (relaySync)
   shareAccount: false };   // the keys went out before the account was read: its parts are still to go
 
 async function relayHelper(path, value) {
@@ -102,7 +103,7 @@ async function relayLoad() {
 
 // ---- (piece 2) mail ----
 function relayRedraw() { if (typeof socialRedraw === 'function') socialRedraw(); }
-function relayOn() { return !!(social.me && social.me.relay && social.me.relay.on && social.vault && social.ring); }
+function relayOn() { return !!(social.me && social.me.relay && social.me.relay.on && social.vault && social.ring && socialTicked18()); }
 function relayKeepMail(m) {
   if (!m) return;
   relay.lastSync = Number(m.lastSync) || 0;
@@ -178,7 +179,9 @@ async function relaySync(manual) {
     relaySayLimit(r);
     relay.message = r.ok ? '' : 'The last mail check did not finish: ' + r.problem + '.';
     relaySyncEnded(r.ok);
-    if (r.added > 0 && typeof socialReadStore === 'function') {
+    // (2026-12-27) Also what an earlier check brought and nobody read: the page was drawn afresh, or the read failed.
+    if (r.added > 0) relay.unread = true;
+    if (relay.unread && typeof socialReadStore === 'function') {
       const s = await socialReadStore();
       const words = socialReadWords(s);
       if (words && typeof friendView !== 'undefined') friendView.message = words;
@@ -190,12 +193,14 @@ async function relaySync(manual) {
         const said = [q.asked.length ? 'Friend request from ' + q.asked.join(', ') + '.' : '', q.accepted.length ? q.accepted.join(', ') + ' accepted your request.' : ''].filter(Boolean).join(' ');
         if (said && typeof friendView !== 'undefined') friendView.message = said;
       }
+      relay.unread = false;
     }
     // (Fault pass, 2026-12-20) Only after a check that worked: a relay that is down or busy is not called again until
     // the next check is due (the check's own wait grows).
     if (r.ok && typeof requestsRefuseSync === 'function') { try { await requestsRefuseSync(); } catch (e) { } }   // (piece 2) blocks to the relay
     if (r.ok) { try { await relayAccessSync(); } catch (e) { } }   // readers taken off a part
     if (r.ok && typeof relayNameSync === 'function') { try { await relayNameSync(false); } catch (e) { } }   // (2026-12-20) relay-account.js: the name listing
+    if (r.ok && typeof postsBrowserSync === 'function') { try { await postsBrowserSync(); } catch (e) { } }   // (posts-browser.js) newer keys for browsers that read posts
     const st = await relayHelper('/api/social/relay');
     relayKeepMail(st.mail);
     Object.assign(relay, { session: st.session, sessionExp: st.sessionExp });
@@ -324,7 +329,8 @@ async function relayConnect() {
   const me = await relayCall('GET', '/v1/me');
   if (!me.ok) throw new Error(relayError(me));
   relayKeepStanding(me.body);
-  social.me = Object.assign({}, social.me, { relay: { on: true, url: relay.url, since: (social.me.relay && social.me.relay.since) || Date.now(), seq: social.me.card.seq } });
+  const had = social.me.relay || {};   // the keys given start afresh (another relay may be the one now); sharing by itself is the player's choice
+  social.me = Object.assign({}, social.me, { relay: Object.assign({ on: true, url: relay.url, since: had.since || Date.now(), seq: social.me.card.seq }, had.autoShare ? { autoShare: true } : {}) });
   await socialSaveMe();
   Object.assign(relay, { session: true, sessionExp: sess.body && sess.body.exp || 0, message: '' });
   if (!card.ok) await relayCardAhead();
@@ -345,6 +351,7 @@ async function relayCardAhead() {
 }
 // Disconnect on this PC: the session is dropped and Pantheon stops calling the relay. Friends keep the card they have.
 async function relayDisconnect() {
+  if (typeof postsBrowserLeave === 'function' && !await postsBrowserLeave()) friendView.message = 'Disconnected. The relay could not be told that your browsers are signed out: open them and press Sign out there, or connect again later and Pantheon tells it.';   // (posts-browser.js)
   social.me = Object.assign({}, social.me, { relay: Object.assign({}, social.me.relay || {}, { on: false }) });
   await socialSaveMe();
   await relayHelper('/api/social/relay/address', { url: relay.isDefault ? '' : relay.url }).catch(() => null);
@@ -634,7 +641,7 @@ const relayBoxParse = m => { try { return JSON.parse(m.m); } catch (e) { return 
 // The new PC, step 1: a link to show. Returns the pair being made (kept in relayPairState).
 async function relayPairNewStart() {
   if (social.vault) throw new Error('This PC already has an identity.');
-  if (!socialTicked13()) throw new Error('Tick "I am 13 or older" first.');
+  if (!socialTicked18()) throw new Error('Tick "I am 18 or older" first.');
   const s = await relayHelper('/api/social/relay');
   if (!s.url) throw new Error('The relay is turned off.');
   relayPairDrop();

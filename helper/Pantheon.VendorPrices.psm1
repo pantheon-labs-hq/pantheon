@@ -121,7 +121,7 @@ function Get-PantheonVendorPathNames {
     $map = @{}
     $recipes = @{}
     if (-not $RawDir -or -not (Test-Path -LiteralPath $RawDir)) { return $map }
-    foreach ($n in 'ExportResources.json', 'ExportWeapons.json', 'ExportWarframes.json', 'ExportUpgrades.json', 'ExportSentinels.json', 'ExportGear.json', 'ExportCustoms.json', 'ExportKeys.json', 'ExportRelicArcane.json', 'ExportRecipes.json') {
+    foreach ($n in 'ExportResources.json', 'ExportWeapons.json', 'ExportWarframes.json', 'ExportUpgrades.json', 'ExportSentinels.json', 'ExportGear.json', 'ExportCustoms.json', 'ExportFlavour.json', 'ExportKeys.json', 'ExportRelicArcane.json', 'ExportRecipes.json') {
         $p = Join-Path $RawDir $n
         if (-not (Test-Path -LiteralPath $p)) { continue }
         $t = [System.IO.File]::ReadAllText($p, $script:VendorUtf8)
@@ -153,16 +153,17 @@ function Get-PantheonVendorItemName {
     return ''
 }
 function Get-PantheonVendorDialogEvents {
-    # The purchase dialog's lines in a part of the log, in order: @{ kind = 'vis' | 'item' | 'buying' | 'bought'; at = <log
+    # The purchase dialog's lines in a part of the log, in order: @{ kind = 'vis' | 'item' | 'buying' | 'bought' | 'gift'; at = <log
     # seconds>; path = <item path or ''>; level (vis: its HudVis number) }. What a 'vis' line means: Update-PantheonVendorDialogs.
     param([string]$Text)
     $out = New-Object System.Collections.ArrayList
     if (-not $Text) { return @() }
     # (2026-12-23, the lead) A purchase going through: "PurchaseInProgress" ('buying'), then "PurchaseCelebration.swf"
     # ('bought'). The log does not say how many. (2026-12-25) A pack shows its cards instead (DialogWithCards.swf), Baro's sealed box its own screen (TreasureBoxReveal.swf).
-    foreach ($m in [regex]::Matches($Text, '(?m)^!?(\d+\.\d+)[^\r\n]*?(?:PurchaseDialog\.lua: (?:DBG: HudVis (?<vis>\d+)|PopulateInfo->(?<pi>/Lotus/[A-Za-z0-9_/]+)|SHOWING: (?<sh>/Lotus/[A-Za-z0-9_/]+))|(?<buy>PurchaseInProgress)|(?<cel>(?:PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf))')) {
+    foreach ($m in [regex]::Matches($Text, '(?m)^!?(\d+\.\d+)[^\r\n]*?(?:PurchaseDialog\.lua: (?:DBG: HudVis (?<vis>\d+)|PopulateInfo->(?<pi>/Lotus/[A-Za-z0-9_/]+)|SHOWING: (?<sh>/Lotus/[A-Za-z0-9_/]+))|(?<buy>PurchaseInProgress)|(?<gift>Menu/Gift(?:EnterMessage|Success))|(?<cel>(?:PurchaseCelebration|DialogWithCards|TreasureBoxReveal)\.swf))')) {
         $at = [double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
         if ($m.Groups['buy'].Success) { [void]$out.Add(@{ kind = 'buying'; at = $at; path = '' }) }
+        elseif ($m.Groups['gift'].Success) { [void]$out.Add(@{ kind = 'gift'; at = $at; path = '' }) }
         elseif ($m.Groups['cel'].Success) { [void]$out.Add(@{ kind = 'bought'; at = $at; path = '' }) }
         elseif ($m.Groups['vis'].Success) { [void]$out.Add(@{ kind = 'vis'; at = $at; path = ''; level = [int]$m.Groups['vis'].Value }) }
         elseif ($m.Groups['sh'].Success) { [void]$out.Add(@{ kind = 'item'; at = $at; path = $m.Groups['sh'].Value; shown = $true }) }
@@ -201,9 +202,14 @@ function Update-PantheonVendorDialogs {
             [void]$list.Add(@{ level = $ev.level; open = $ev.at; close = $null; path = ''; judged = $false; buying = $null; bought = @(); confirmed = @() })
         } elseif ($ev.kind -eq 'item' -and -not $isOpen -and -not $ev.shown -and $null -ne $Track['low'] -and $ev.at - $Track.low -le 2) {
             [void]$list.Add(@{ level = 1; open = $Track.low; close = $null; path = $ev.path; judged = $false; buying = $null; bought = @(); confirmed = @() }); $Track.low = $null
-        } elseif ($ev.kind -eq 'item' -and $isOpen) { if (-not $last.path -or -not $ev.shown) { $last.path = $ev.path } }
+        } elseif ($ev.kind -eq 'item' -and $isOpen) {
+            # (2026-12-27) The ware's own blueprint, named right after it, is not what the window shows (Pantheon.EeLog.psm1).
+            $also = $last.path -and $ev.at - [double]$last['pathAt'] -le 0.1 -and $ev.path -match '/Recipes/\w+(?:/\w+)*Blueprint$'
+            if (-not $also -and (-not $last.path -or -not $ev.shown)) { $last.path = $ev.path; $last.pathAt = $ev.at }
+        }
         # (2026-12-23, the lead) A purchase counts only inside the dialog, its celebration after its "in progress".
         # (2026-12-25) The celebration, or a pack's cards, may come just after the dialog closed: confirmed inside it is enough.
+        elseif ($ev.kind -eq 'gift' -and $isOpen) { $last.gift = $true }   # (2026-12-27) bought for somebody else, through windows of its own
         elseif ($ev.kind -eq 'buying' -and $isOpen) { $last.buying = $ev.at }
         elseif ($ev.kind -eq 'bought' -and $last -and $null -ne $last.buying) { $last.bought = @($last.bought) + $ev.at; $last.confirmed = @($last.confirmed) + $last.buying; $last.buying = $null }
     }
@@ -407,7 +413,7 @@ function Get-PantheonVendorNames {
     }
     if (-not $RawDir -or -not (Test-Path -LiteralPath (Join-Path $RawDir 'ExportResources.json'))) { return '' }
     $read = { param($n) $p = Join-Path $RawDir $n; if (Test-Path -LiteralPath $p) { [System.IO.File]::ReadAllText($p, $script:VendorUtf8) } else { '{}' } }
-    $others = foreach ($n in 'ExportWeapons.json', 'ExportWarframes.json', 'ExportUpgrades.json', 'ExportSentinels.json', 'ExportGear.json', 'ExportCustoms.json', 'ExportKeys.json', 'ExportRelicArcane.json') { & $read $n }
+    $others = foreach ($n in 'ExportWeapons.json', 'ExportWarframes.json', 'ExportUpgrades.json', 'ExportSentinels.json', 'ExportGear.json', 'ExportCustoms.json', 'ExportFlavour.json', 'ExportKeys.json', 'ExportRelicArcane.json') { & $read $n }
     $g = @{ RES = (& $read 'ExportResources.json'); OTHERS = (ConvertTo-Json -InputObject @($others) -Compress) }
     $json = Invoke-PantheonEngine -AppRoot $AppRoot -Files @('screenread', 'vendor-read') -Globals $g -Script 'JSON.stringify(PantheonVendorRead.prepare({ resources: RES, others: JSON.parse(OTHERS) }))' -MaxMegabytes 512
     if ($CachePath) {
@@ -431,6 +437,10 @@ function Read-PantheonVendorLines {
 # The sideways stretches tried on a cost whose number OCR dropped, in turn (1.5 read the made-up panel; the others are
 # for the game's own font, not yet seen).
 $script:VendorStretches = @(1.5, 1.3, 1.7, 2.0)
+# (2026-12-27, a real panel's "5,000 Chips" read "51000 Chips" at one stretch) A price of four digits or more without its
+# comma, which the game always writes: the comma was lost or taken for a digit, so the next stretches are tried for one with
+# it. None has it: the first is kept, and the parser never calls it sure (vendor-read.js number, bare).
+function Test-PantheonVendorNoComma { param([string]$Text) return ($Text -split '/')[-1] -match '^\W*[1-9][0-9OoIl|SB]{3,}(?![0-9,.])' }
 
 # (2026-12-23) The cheap check before the parser: a panel's header or its "Purchase for:" / "Obtain the following
 # items:" line, as a whole line, loosely (OCR garbles a letter now and then). Without one the parser (a chakra run with
@@ -457,7 +467,11 @@ function Read-PantheonVendorAfterSlash {
         $out.looks++
         try { $got = @(Read-PantheonRelicOcrLines -Bitmap $z | Sort-Object { [double]$_.x }) } finally { $z.Dispose() }
         $t = ((@($got) | ForEach-Object { $_.text }) -join ' ').Trim() -replace '^[^0-9A-Za-z]+', ''
-        if ($t -match '^[0-9OoIl|SB]') { $out.text = '0/' + $t; $out.x = $from; break }
+        if ($t -match '^[0-9OoIl|SB]') {
+            $bare = Test-PantheonVendorNoComma -Text $t
+            if (-not $out.text -or -not $bare) { $out.text = '0/' + $t; $out.x = $from }
+            if (-not $bare) { break }
+        }
     }
     return $out
 }
@@ -475,13 +489,15 @@ function Read-PantheonVendorMissing {
         $part = New-Object System.Drawing.Rectangle $x0, ([math]::Max(0, $y0)), ($x1 - $x0), $hh
         $cost = Read-PantheonVendorAfterSlash -Bitmap $Bitmap -Part $part; $out.looks += $cost.looks
         if ($cost.text) { [void]$out.lines.Add([ordered]@{ text = $cost.text; x = [math]::Max(0.0, [double]$m.x - 1 - $cost.text.Length); y = [double]$m.y; w = 1; h = [double]$m.h }); continue }
+        $text = ''
         foreach ($sx in $script:VendorStretches) {
             $z = [Pantheon.VendorScreen]::StretchPart($Bitmap, $part, $sx); if (-not $z) { break }
             $out.looks++
             try { $got = @(Read-PantheonRelicOcrLines -Bitmap $z) } finally { $z.Dispose() }
             $t = (($got | Sort-Object { [double]$_.x } | ForEach-Object { $_.text }) -join ' ').Trim()
-            if ($t -match '\d') { [void]$out.lines.Add([ordered]@{ text = $t; x = [math]::Max(0.0, [double]$m.x - 1 - $t.Length); y = [double]$m.y; w = 1; h = [double]$m.h }); break }
+            if ($t -match '\d') { $bare = Test-PantheonVendorNoComma -Text $t; if (-not $text -or -not $bare) { $text = $t }; if (-not $bare) { break } }
         }
+        if ($text) { [void]$out.lines.Add([ordered]@{ text = $text; x = [math]::Max(0.0, [double]$m.x - 1 - $text.Length); y = [double]$m.y; w = 1; h = [double]$m.h }) }
     }
     return $out
 }
@@ -526,16 +542,19 @@ function Read-PantheonVendorGaps {
     # The rows a look left out whole (vendor-read.js gaps: where each should stand): that row across the panel, stretched
     # and read alone until it gives a cost, or at least a currency's name (its number is then looked for by
     # Read-PantheonVendorMissing). Returns @{ lines; looks }.
+    # (2026-12-27) A row may be an icon and a number with no name ("<icon> 30,000", Standing): taken only when two stretches
+    # give the same number and none a longer one that ends in it (a first digit lost by the others).
     param([System.Drawing.Bitmap]$Bitmap, $Gaps)
     $out = @{ lines = (New-Object System.Collections.ArrayList); looks = 0 }
     foreach ($m in @($Gaps | Select-Object -First 2)) {
         $h = [double]$m.h; $x0 = [int][math]::Max(0, [math]::Floor([double]$m.x)); $y0 = [int][math]::Max(0, [math]::Floor([double]$m.y - $h * 0.45))
         $w = [int][math]::Min($Bitmap.Width - $x0, 26 * $h); $hh = [int][math]::Min($Bitmap.Height - $y0, [math]::Ceiling($h * 1.9))
+        if ($m.PSObject.Properties['top']) { $cut = [int][math]::Ceiling([double]$m.top) - $y0; if ($cut -gt 0) { $y0 += $cut; $hh -= $cut } }   # none of the line above
         if ($w -lt 40 -or $hh -lt 8) { continue }
         $part = New-Object System.Drawing.Rectangle $x0, $y0, $w, $hh
         $cost = Read-PantheonVendorAfterSlash -Bitmap $Bitmap -Part $part; $out.looks += $cost.looks
         if ($cost.text -match '[A-Za-z]{3}') { [void]$out.lines.Add([ordered]@{ text = $cost.text; x = [double]$cost.x; y = [double]$m.y; w = [double](11 * $cost.text.Length); h = $h }); continue }
-        $name = $null
+        $name = $null; $numbers = @()
         foreach ($sx in $script:VendorStretches) {
             $z = [Pantheon.VendorScreen]::StretchPart($Bitmap, $part, $sx); if (-not $z) { break }
             $out.looks++
@@ -546,10 +565,33 @@ function Read-PantheonVendorGaps {
             $row = [ordered]@{ text = $t; x = [math]::Round($x, 1); y = [double]$m.y; w = [math]::Round([math]::Max(1.0, $x0 + ([double]$last.x + [double]$last.w - 20) / $sx - $x), 1); h = $h }
             if ($t -match '\d\D*[A-Za-z]{3}') { $name = $row; break }
             if (-not $name -and $t -match '[A-Za-z]{3}') { $name = $row }
+            $n = Get-PantheonVendorLoneNumber -Text $t
+            if ($n) { $row.text = $n.text; $numbers += @{ digits = $n.digits; whole = $n.whole; row = $row } }
         }
+        if (-not $name) { $name = Select-PantheonVendorLoneNumber -Numbers $numbers }
         if ($name) { [void]$out.lines.Add($name) }
     }
     return $out
+}
+
+function Get-PantheonVendorLoneNumber {
+    # What a row that is only an icon and a number says: @{ text; digits; whole }, or nothing for any other text. An icon read
+    # as a sign or a letter is left out, unless it may be a digit (O, I, l, S, B). whole: written as the game writes it.
+    param([string]$Text)
+    $t = ($Text -replace '^[^0-9OoIl|SB]{1,3}\s+(?=\d)', '' -replace '^[^\s0-9OIl|S]\s+(?=[1-9]\d{0,2}(,\d{3})+\s*$)', '').Trim()   # (a B, too, before a number with its commas: Standing's icon)
+    if ($t -notmatch '^[0-9OoIl|SB][0-9OoIl|SB ,.]*$') { return }
+    $d = $t -replace '[^0-9OoIl|SB]', '' -creplace '[Oo]', '0' -creplace '[Il|]', '1' -creplace 'S', '5' -creplace 'B', '8'
+    return @{ text = $t; digits = $d; whole = [bool]($t -match '^[1-9]\d{0,2}([,.]\d{3})*$') }
+}
+
+function Select-PantheonVendorLoneNumber {
+    # The row whose number two looks read alike and whole, when no look saw a longer number that ends in it; else nothing.
+    param($Numbers)
+    foreach ($n in @($Numbers)) {
+        if (-not $n.whole -or @($Numbers | Where-Object { $_.whole -and $_.digits -ceq $n.digits }).Count -lt 2) { continue }
+        if (@($Numbers | Where-Object { $_.digits.Length -gt $n.digits.Length -and $_.digits.EndsWith($n.digits) }).Count) { continue }
+        return $n.row
+    }
 }
 # (2026-12-26) A price on the lead line ("Purchase for <icon> 220,000 + <icon> 300?"): the words' places tell where each
 # icon stands, which names the currency (PantheonVendor.cs FindPriceIcon), and whether a first digit was lost before a number.
@@ -755,24 +797,12 @@ function Read-PantheonVendorPicture {
 
 function Get-PantheonVendorPrices {
     # The kept readings, newest week first: @{ v = 1; rows = @(...) }. -Week: that week's rows only.
-    # (2026-12-23, Forseti's review 4) -Strict (for a write): a file that cannot be read throws (held by another
-    # program for a moment: the caller says the reading was not kept, and the file is left as it is); a file that is
-    # read but is no price file (cut short, damaged) is moved aside as prices.damaged-<ms>.json, never written over.
-    param($Settings, [string]$Week, [switch]$Strict)
-    $path = Join-Path (Get-PantheonVendorFolder -Settings $Settings) 'prices.json'
-    $rows = @()
-    if (Test-Path -LiteralPath $path) {
-        if ($Strict) {
-            $text = [System.IO.File]::ReadAllText($path, $script:VendorUtf8)   # throws when it cannot be read
-            $doc = $null; try { $doc = $text | ConvertFrom-Json } catch { $doc = $null }
-            if (-not $doc -or -not $doc.PSObject.Properties['rows']) {
-                $aside = Join-Path (Split-Path $path) ('prices.damaged-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + '.json')
-                Move-Item -LiteralPath $path -Destination $aside -Force
-            } else { $rows = @($doc.rows | Where-Object { $_ -and $_.vendor -and $_.week }) }
-        } else {
-            try { $doc = [System.IO.File]::ReadAllText($path, $script:VendorUtf8) | ConvertFrom-Json; $rows = @($doc.rows | Where-Object { $_ -and $_.vendor -and $_.week }) } catch { $rows = @() }
-        }
-    }
+    # (2026-12-27, a review) A damaged file gives the copy before it (prices.json.prev). A file that cannot be opened is
+    # waited for; still held, a reader gets that copy too, and a write is refused (Save-PantheonOwnFile), so nothing is lost.
+    # Before, one damaged file was every kept price gone.
+    param($Settings, [string]$Week)
+    $doc = Read-PantheonOwnFile -Path (Join-Path (Get-PantheonVendorFolder -Settings $Settings) 'prices.json') -Needs 'rows'
+    $rows = @(if ($doc) { $doc.rows | Where-Object { $_ -and $_.vendor -and $_.week } })
     if ($Week) { $rows = @($rows | Where-Object { $_.week -eq $Week }) }
     return @($rows | Sort-Object @{ e = { $_.week }; Descending = $true }, @{ e = { [long]$_.lastAt }; Descending = $true })
 }
@@ -794,7 +824,7 @@ function Add-PantheonVendorPrice {
     $vendorName = $(if ($Vendor) { $Vendor } else { 'a vendor' })
     $sig = ($costs | ForEach-Object { "$($_.amount) $($_.currency)" }) -join ' + '
     $rows = New-Object System.Collections.ArrayList
-    foreach ($r in @(Get-PantheonVendorPrices -Settings $Settings -Strict)) { [void]$rows.Add($r) }   # (review 4) never written over a file not read
+    foreach ($r in @(Get-PantheonVendorPrices -Settings $Settings)) { [void]$rows.Add($r) }   # (review 4) never written over a file not read
     $key = { param($r) "$($r.vendor)|$($r.week)|$(if ($r.item) { $r.item } else { '?' + $r.costText })" }
     $new = [pscustomobject][ordered]@{ vendor = $vendorName; week = $week; item = $item; qty = $qty; costs = $costs; costText = $sig; uncertain = [bool]$Reading.uncertain
         why = $why; changed = $false; firstAt = $AtMs; lastAt = $AtMs; reads = 1; times = @($AtMs) }
@@ -831,7 +861,7 @@ function Add-PantheonVendorBought {
     $at = @(@($BoughtAtMs) | Where-Object { [long]$_ -gt 0 } | Sort-Object -Descending)
     if (-not $Item -or -not $at.Count) { return $null }
     $week = Get-PantheonVendorWeek -AtMs $at[0]
-    $rows = @(Get-PantheonVendorPrices -Settings $Settings -Strict)
+    $rows = @(Get-PantheonVendorPrices -Settings $Settings)
     $of = @($rows | Where-Object { $_.week -eq $week -and $_.item -eq $Item })
     $row = @(@($of | Where-Object { $Vendor -and $_.vendor -eq $Vendor }) + @($of | Where-Object { $_.vendor -eq 'a vendor' }))[0]
     if (-not $row -and -not $Vendor -and $of.Count -eq 1) { $row = $of[0] }
@@ -849,16 +879,11 @@ function Add-PantheonVendorBought {
 # purchase's own mark. The newest 2,000.
 $script:VendorKeepCorrections = 2000
 function Get-PantheonPurchaseCorrections {
-    # -Strict (for a write): a file that cannot be opened throws; one that is no such file is moved aside, never written over.
-    param($Settings, [switch]$Strict)
-    $path = Join-Path (Get-PantheonVendorFolder -Settings $Settings) 'corrections.json'
-    if (-not (Test-Path -LiteralPath $path)) { return @() }
-    try { $text = [System.IO.File]::ReadAllText($path, $script:VendorUtf8) } catch { if ($Strict) { throw }; return @() }
-    $doc = $null; try { $doc = $text | ConvertFrom-Json } catch { $doc = $null }
-    if (-not $doc -or -not $doc.PSObject.Properties['rows']) {
-        if ($Strict) { Move-Item -LiteralPath $path -Destination (Join-Path (Split-Path $path) ('corrections.damaged-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + '.json')) -Force }
-        return @()
-    }
+    # (2026-12-27, a review) Damaged or held open: as Get-PantheonVendorPrices. These are the player's own words, and one
+    # damaged file was all of them gone.
+    param($Settings)
+    $doc = Read-PantheonOwnFile -Path (Join-Path (Get-PantheonVendorFolder -Settings $Settings) 'corrections.json') -Needs 'rows'
+    if (-not $doc) { return @() }
     return @($doc.rows | Where-Object { $_ -and $_.at -and $_.item })
 }
 function Set-PantheonPurchaseCorrection {
@@ -885,19 +910,17 @@ function Set-PantheonPurchaseCorrection {
         if ($costs.Count -lt 1 -or $costs.Count -gt 6) { return (& $no 'Give one to six prices') }
         $new = [pscustomobject][ordered]@{ at = $at; item = $item; count = $count; costs = $costs; savedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
     }
-    $rows = @(@(if ($new) { $new }) + @(Get-PantheonPurchaseCorrections -Settings $Settings -Strict | Where-Object { [long]$_.at -ne $at -or $_.item -cne $item }) | Select-Object -First $script:VendorKeepCorrections)
+    $rows = @(@(if ($new) { $new }) + @(Get-PantheonPurchaseCorrections -Settings $Settings | Where-Object { [long]$_.at -ne $at -or $_.item -cne $item }) | Select-Object -First $script:VendorKeepCorrections)
     Save-PantheonVendorRows -Settings $Settings -Rows $rows -Name 'corrections.json'
     return @{ ok = $true; error = ''; corrections = $rows }
 }
 
 function Save-PantheonVendorRows {
-    # The kept prices (or, by -Name, the corrections) written whole: to a tmp file, then moved in place.
+    # The kept prices (or, by -Name, the corrections) written whole, the ones before kept as .prev; refused in plain words while their file is held open.
     param($Settings, $Rows, [string]$Name = 'prices.json')
     $dir = Get-PantheonVendorFolder -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
-    $path = Join-Path $dir $Name; $tmp = "$path.tmp"
-    [System.IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject ([ordered]@{ v = 1; rows = @($Rows) }) -Depth 6 -Compress), $script:VendorUtf8)
-    Move-PantheonFileOver -From $tmp -To $path
+    Save-PantheonOwnFile -Path (Join-Path $dir $Name) -Json (ConvertTo-Json -InputObject ([ordered]@{ v = 1; rows = @($Rows) }) -Depth 6 -Compress)
 }
 
 # (2026-12-23, the lead, on Forseti's review 10) A part whose reading fails (no copy, an OCR error) is tried again at
@@ -980,7 +1003,9 @@ $script:VendorScript = {
         # never stops the reading.
         $keep = $null
         if ($Box.KeepModule) { try { Import-Module $Box.KeepModule -Force -DisableNameChecking; $keep = New-PantheonVendorKeep -Root $Box.KeepRoot } catch { $keep = $null; $Box['KeepError'] = $_.Exception.Message } }
+        $meter = [bool][GC].GetMethod('GetAllocatedBytesForCurrentThread')   # (2026-12-28) what this thread has made, for a development build's memory line
         while (-not $Box.Stop) {
+            if ($meter) { $Box.Made = [GC]::GetAllocatedBytesForCurrentThread() }
             # The names to match, made once per game build on this thread (some seconds the first time; kept after).
             if ($null -eq $Box.Names) { $Box.Names = ''; try { $Box.Names = Get-PantheonVendorNames -AppRoot $Box.AppRoot -RawDir $Box.RawDir -CachePath $Box.CachePath } catch { $Box.Error = "names: $($_.Exception.Message)" } }
             if ($keep -and $null -ne $Box['Missed']) { while ($Box.Missed.Count) { $gone = $Box.Missed[0]; $Box.Missed.RemoveAt(0); try { [void](Save-PantheonVendorKeepBlank -Keep $keep -OpenMs $gone.open -CloseMs $gone.close) } catch { $Box['KeepError'] = $_.Exception.Message } } }
@@ -1109,7 +1134,8 @@ function Start-PantheonVendorReader {
     $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Stop = $false; On = $false; Error = ''; Watch = $null
         Parts = $script:VendorLayouts; ModuleDir = $PSScriptRoot; AppRoot = $Settings.AppRoot; Names = $null; Build = [string]$Build
         RawDir = $(if ($Build -match '^[A-Za-z0-9._-]{1,80}$') { Join-Path (Join-Path (Join-Path $Settings.DataRoot 'gamedata') $Build) 'raw' } else { '' })
-        CachePath = $(if ($Build -match '^[A-Za-z0-9._-]{1,80}$') { Join-Path (Join-Path $Settings.DataRoot 'readers') ('vendor-names-' + $Build + '.json') } else { '' })
+        CachePath = $(if ($Build -match '^[A-Za-z0-9._-]{1,80}$') { Join-Path (Join-Path $Settings.DataRoot 'readers') ('vendor-names-' + $Build + '-2.json') } else { '' })
+        # ("-2": the lists made since 2026-12-27 hold glyphs and other cosmetics too; an older list of the same build is made again.)
         HeaderPath = (Join-Path (Join-Path $Settings.DataRoot 'readers') 'vendor-headers.json'); Missed = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
         KeepModule = $(if ($Keep) { [string]$Keep.module } else { '' }); KeepRoot = $(if ($Keep) { [string]$Keep.root } else { '' }); Notes = $notes; LogPath = ''; Readings = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); Looks = 0; Skips = 0; LookMs = 0; ReadMs = 0; Reads = 0; Fast = $false; HintUntil = [long]0; ShopUntil = [long]0; Pace = $null
         Latest = $null; FirstMs = 0; KnownReads = 0; GaveUp = 0; SlowMs = 1000; WantPaths = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); PathNames = [hashtable]::Synchronized(@{}) })
@@ -1179,6 +1205,8 @@ function Get-PantheonVendorNewText {
     # goes on after them (nothing read twice); gone, it was a new session: the purchase dialogs' track starts again
     # (the new log's clock starts near 0, so the old offset would date every new dialog to the old session).
     # -Caught: the log is read up to now (only then do new lines count). Returns the new text ('' when none).
+    # (2026-12-27) The last piece of a log being read from its start comes with the log caught up: still history. After a
+    # restart five panels of a shop left 12 minutes before were noted as just missed.
     param($Watch, $Text, [bool]$Caught)
     $len = $Text.Length
     if ([int]$Watch.seen -gt $len) {
@@ -1187,6 +1215,8 @@ function Get-PantheonVendorNewText {
         if ($at -ge 0) { $Watch.seen = $at + $tail.Length }
         else { $Watch.seen = 0; $Watch.track = $null; $Watch['vendors'] = @(); $Watch['shopLevel'] = 0; $Watch.sessions = [int]$Watch['sessions'] + 1 }
     }
+    $behind = [bool]$Watch['behind']; $Watch['behind'] = -not $Caught
+    if ($behind) { $Caught = $false }
     $new = $(if ($Caught -and $len -gt [int]$Watch.seen) { $Text.ToString([int]$Watch.seen, $len - [int]$Watch.seen) } else { '' })
     if (-not $Caught -and $len -gt [int]$Watch.seen) { Add-PantheonVendorHistory -Watch $Watch -Text $Text.ToString([int]$Watch.seen, $len - [int]$Watch.seen) }
     $Watch.seen = $len

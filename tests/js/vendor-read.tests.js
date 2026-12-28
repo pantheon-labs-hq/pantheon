@@ -35,6 +35,14 @@
       d.uncertain && d.item === null && d.flags.indexOf('item not recognised') >= 0 && !d.costs[0].uncertain;
   });
 
+  T('vendor read: a pack the game data has no name for is known by its title, also with OCR\'s capitals; a look-alike is told apart, and without any names nothing is sure', () => {
+    const names = { items: ctx.items.concat(['Omni Forma', 'Forma', 'Umbra Forma']), currencies: ctx.currencies };
+    const read = (title, c) => V.parse([L(40, 'CONFIRM PURCHASE'), L(90, title), L(150, 'Purchase for:'), L(190, '500/150 Platinum'), L(400, 'CONFIRM'), L(400, 'CANCEL', 300)], c || names);
+    const got = [['Omni Forma Bundle'], ['Forma Bundle'], ['Void Surplus'], ['6 x Relic PaCk'], ['Omni Forma']].map(a => { const r = read(...a); return r.item.name + '/' + r.item.qty + (r.uncertain ? '?' : ''); }).join();
+    const none = read('Void Surplus', {});
+    return (got === 'Omni Forma Bundle/1,Forma Bundle/1,Void Surplus/1,Relic Pack/6,Omni Forma/1' && none.uncertain) || got;
+  });
+
   T('vendor read: no panel words, no reading: the ware list or the details panel (which shows no costs) gives found false', () => {
     const list = V.parse([L(40, 'NATAHGASA'), L(90, 'Madeup Shard'), L(130, 'Wares refresh in 1d 23h'), L(170, 'PURCHASE')], ctx);
     const none = V.parse([], ctx), junk = V.parse(null, null);
@@ -123,6 +131,25 @@
     const full = V.parse(left([L(384, '9,999,999/5,000 Chips'), L(420, '45/15 Madeup Stone')]), lctx);
     return near(V.parse(left([L(420, '45/15 Madeup Stone')]), lctx), 384) && near(V.parse(left([L(384, '123/12 Madeup Obol')]), lctx), 420) &&
       near(V.parse(left([L(384, '123/12 Madeup Obol'), L(420, 'zq#45/1S Madup Stn')]), lctx), 420) && !full.gaps.length && full.complete && full.costs[0].amount === 5000;
+  });
+  T('vendor read: Standing\'s icon read as a letter before the price or the standing held ("B 30,000") is left out, and two looks must agree; a letter that may be a digit is not', () => {
+    const shot = (held, price) => V.parse([L(10, held), L(60, 'Madeup Lamp'), L(300, 'CONFIRM PURCHASE'), L(342, 'Obtain the following items:'), L(369, price), L(415, 'CONFIRM'), L(415, 'CANCEL', 300)], lctx);
+    const say = r => r.costs.map(c => c.amount + ' ' + c.currency).join() + (r.uncertain ? ' unsure' : ' sure');
+    const one = say(shot('1,234/30,000', 'B 30,000')), three = say(V.merge([shot('1,234/30,000', 'B 30,000'), shot('g 1,234/30,000', 'g 30,000'), shot('B 1,234n30,000', 'B 30,000')]));
+    // (as on the real panel: the syndicate's rank on the same row, and the row in pieces)
+    const ranked = (icon, price) => V.parse([L(10, '5', 154), L(10, icon + '1,234', 222), L(10, '/ 30,000', 308), L(60, 'Madeup Lamp'), L(300, 'CONFIRM PURCHASE'), L(342, 'Obtain the following items:'), L(369, price), L(415, 'CONFIRM'), L(415, 'CANCEL', 300)], lctx);
+    const rank = ['', 'g ', 'B '].map(i => say(ranked(i, 'B 30,000'))).concat(say(V.merge(['', 'g ', 'g ', 'B '].map(i => ranked(i, 'B 30,000'))))).join();
+    const digit = say(shot('1,234/50,000', 'l 50,000')), few = shot('1,234/50,000', 'B 500'), apart = say(V.merge([shot('1,234/30,000', 'B 30,000'), shot('1,234/30,000', 'B 80,000')]));
+    const got = [one, three, digit].join('|');
+    return got === '30000 Standing unsure|30000 Standing sure| unsure' && rank === '30000 Standing unsure,30000 Standing unsure,30000 Standing unsure,30000 Standing sure' && few.uncertain && / unsure$/.test(apart);
+  });
+  T('vendor read: the only cost row left out whole: its place is told by the space down to the buttons, near or wide; read there alone, an icon\'s number is Standing', () => {
+    const top = [L(10, '1,234/30,000'), L(60, 'Madeup Lamp'), L(300, 'CONFIRM PURCHASE'), L(342, 'Obtain the following items:')];
+    const shot = (end, more) => V.parse(top.concat(more || [], [L(end, 'CONFIRM'), L(end, 'CANCEL', 300)]), lctx);
+    const near = shot(342 + 73), wide = shot(342 + 119), two = shot(342 + 156), none = shot(342 + 44), full = shot(342 + 73, [L(369, '30,000')]);
+    const at = r => r.gaps.map(g => Math.round(g.y - 342)).join();
+    const g = [at(near), at(wide), at(two), at(none), at(full)].join('|');
+    return g === '27|44|42,79||' && near.uncertain && near.noPrice && full.complete && full.costs.length === 1 && full.costs[0].amount === 30000 && full.costs[0].currency === 'Standing';
   });
   T('vendor read: the currency\'s icon read as a sign or a letter before "owned/cost" is left out, the cost kept', () => {
     const r = V.parse(left([L(384, '\u25c6 123/12 Madeup Obol'), L(420, 'e 45/15 Madeup Stone')]), lctx);
@@ -223,6 +250,19 @@
     const sig = r => (r.uncertain ? 'unsure ' : 'sure ') + r.costs.map(c => c.amount).join('+');
     const got = [one, both, bare].map(sig).join();
     return got === 'unsure 160+5000,sure 160+5000,unsure 60' || got;
+  });
+  // (2026-12-27, a real panel) A price's comma read as a 1 ("5,000" as "51000"), by one look alone.
+  T('vendor read: four digits without a comma are never sure, in a cost row, alone or on one line; a look with the comma settles it', () => {
+    const chips = t => look([L(190, '1/64 Madeup Fluid'), L(230, t)]), gone = look([L(190, '1/64 Madeup Fluid'), L(230, 'Chips', 210)]);
+    const sig = r => (r.uncertain ? 'unsure ' : 'sure ') + r.costs.map(c => c.amount).join('+');
+    const box = [L(60, '12,345 / 132,000')];
+    const got = [chips('0/51000 Chips'), V.merge([gone, chips('0/51000 Chips'), gone]), V.merge([chips('0/51000 Chips'), chips('0/5,000 Chips')]), chips('9876/5,000 Chips'),
+      V.merge([baro('Purchase for 71500?', box), baro('Purchase for 71500?', box)]), V.merge([baro('Purchase for 7,500?', box), baro('Purchase for 7,500?', box)])].map(sig).join();
+    return got === 'unsure 64+51000,unsure 64+51000,sure 64+5000,sure 64+5000,unsure 71500,sure 7500' || got;
+  });
+  T('vendor read: a sign after the currency\'s name is no part of it', () => {
+    const r = look([L(190, '12,345/64 Madeup Fluid _'), L(230, '9,876/5,000 Chips .')]);
+    return (!r.uncertain && r.costs.map(c => c.amount + c.currency).join() === '64Madeup Fluid,5000Chips') || JSON.stringify(r.costs);
   });
   // (2026-12-26, a real evening's panels at syndicates, amounts made up) The standing box above the header, as OCR spoils it.
   T('vendor read: one amount beside an icon is standing when the shop shows a standing box, sure once two looks agree; a ware\'s own line is no box', () => {

@@ -29,7 +29,10 @@ function socialLoad(force) {
       const X = PantheonSocialCrypto;
       if (social.supported === null) social.supported = await X.supported();
       const me = await api('/api/social/me'), contacts = await api('/api/social/contacts');
-      social.me = me && typeof me === 'object' ? me : {};
+      // A damaged file (the helper keeps the copies aside at the next save) is not "none yet": it is said, and what friends
+      // sent before is not forgotten (helpForget).
+      social.unreadable = { me: !!(me && me.unreadable), contacts: !!(contacts && contacts.unreadable) };
+      social.me = me && typeof me === 'object' && !me.unreadable ? me : {};
       social.contacts = contacts && Array.isArray(contacts.list) ? contacts : PantheonContacts.empty();
       const has = (await api('/api/social/state')).hasIdentity;
       const answer = has ? await fetch('/api/social/vault', { headers: { 'X-Pantheon-Token': TOKEN }, cache: 'no-store' }) : { status: 404 };
@@ -43,6 +46,7 @@ function socialLoad(force) {
       social.code = social.vault ? PantheonSocialCodes.friendCode(await X.fingerprint(social.vault.dl.id)) : '';
       social.state = 'ready';
       if (social.ring && typeof socialReadStore === 'function') { try { const words = socialReadWords(await socialReadStore()); if (words) friendView.message = words; } catch (e) { } }
+      if (social.unreadable.me || social.unreadable.contacts) friendView.message = socialUnreadableWords();
     } catch (e) {
       social.state = 'error';
       social.message = e && e.locked ? e.message : 'Could not read your Pantheon identity: ' + ((e && e.message) || e);
@@ -52,9 +56,18 @@ function socialLoad(force) {
   return social.loading;
 }
 
+// What the player is told when the friend list or their own card is damaged, both copies.
+function socialUnreadableWords() {
+  const lost = social.unreadable.contacts ? 'Your friend list' + (social.unreadable.me ? ' and your friend card' : '') : 'Your friend card';
+  return lost + ' could not be read: the file is damaged, and so is the copy from before. Pantheon keeps both aside. Your identity is not affected. '
+    + (social.unreadable.contacts ? 'If you have a recovery kit, restoring from it brings back the friends you had when you saved it; otherwise add them again with their friend codes.' : 'Restoring from your recovery kit makes a new card.');
+}
 async function socialSaveVault() { await socialPost('/api/social/vault', social.vault); social.ring = await PantheonSocialCrypto.keyring(social.vault); }
 async function socialSaveMe() { await socialPost('/api/social/me', social.me); }
-async function socialSaveContacts() { await socialPost('/api/social/contacts', social.contacts); }
+async function socialSaveContacts() {
+  await socialPost('/api/social/contacts', social.contacts);
+  if (social.unreadable) social.unreadable.contacts = false;   // there is a new list now; the damaged copies are kept aside
+}
 
 // ---- what the You tab shows ----
 const socialPending = () => !!(social.vault && social.vault.rec);                  // no kit saved yet: the recovery key is still here
@@ -67,10 +80,13 @@ function socialCheckDue(now) {
   if (m.kitRemindAt && t < m.kitRemindAt) return false;
   return t - Number(m.kitCheckedAt || m.kitAt || 0) >= SOCIAL_CHECK_MS;
 }
-function socialTicked13() { return !!(social.me && social.me.age13 && social.me.age13.at); }
-async function socialSetTick13(on) {
+// (2026-12-27) 18 or older; it was 13 before. An old tick (age13) no longer counts: until the player ticks the new line,
+// relayOn (relay.js) is false, so nothing goes to the relay or comes from it.
+function socialTicked18() { return !!(social.me && social.me.age18 && social.me.age18.at); }
+async function socialSetTick18(on) {
   social.me = Object.assign({}, social.me);
-  if (on) social.me.age13 = { at: Date.now() }; else delete social.me.age13;
+  delete social.me.age13;
+  if (on) social.me.age18 = { at: Date.now() }; else delete social.me.age18;
   await socialSaveMe();
 }
 
@@ -93,7 +109,7 @@ const socialLink = () => (social.me && social.me.card ? PantheonSocialCodes.link
 
 // ---- making an identity ----
 async function socialMakeIdentity(name) {
-  if (!socialTicked13()) throw new Error('Tick "I am 13 or older" first.');
+  if (!socialTicked18()) throw new Error('Tick "I am 18 or older" first.');
   if (social.vault) throw new Error('This PC already has an identity.');
   const made = await PantheonSocialCrypto.makeIdentity({ name: PantheonAccountShare.cleanName(name), now: Date.now(), label: 'This PC' });
   social.vault = made.vault;
@@ -201,7 +217,7 @@ async function socialCheckCard(card) {
   if (!v.ok) return { ok: false, error: 'This friend card does not check (' + v.error + '). Ask your friend to copy their link again.' };
   const code = PantheonSocialCodes.friendCode(await X.fingerprint(card.id));
   const contact = PantheonContacts.find(social.contacts, card.id);
-  const sameName = card.name ? (social.contacts.list || []).find(c => c.id !== card.id && c.state === 'friend' && c.name && c.name.toLowerCase() === card.name.toLowerCase()) : null;
+  const sameName = PantheonContacts.sameName(social.contacts, card.name, card.id);
   return { ok: true, card, code, own: !!(social.vault && social.vault.dl.id === card.id), contact, keyChanged: sameName ? sameName.id : '' };
 }
 // Reads what the player pasted or picked: a friend link, or a card file's text. { ok, card } or { ok: false, error }.
@@ -380,7 +396,11 @@ async function socialReadStore() {
   const seenDoc = await api('/api/social/seen'), seen = new Set(Array.isArray(seenDoc.ids) ? seenDoc.ids : []);
   const byFolder = {};
   for (const c of social.contacts.list || []) if (c.state === 'friend' && !c.conflict) byFolder[await socialSenderFolder(c.id)] = c.id;
-  const cardOf = id => PantheonContacts.cardOf(social.contacts, id);
+  // (linked-pcs.js) Mail from this player's own other PCs, only as the relay brought it.
+  const own = social.vault.dl.id, ownFolder = typeof linkedApply === 'function' && linkedReads() ? await socialSenderFolder(own) : '', changes = [];
+  if (ownFolder) byFolder[ownFolder] = own;
+  const ownCard = () => Object.assign({}, social.me.card, { oldBoxes: social.vault.box.filter(b => b.until).map(b => ({ pub: b.pub, until: b.until })) });
+  const cardOf = id => (ownFolder && id === own ? ownCard() : PantheonContacts.cardOf(social.contacts, id));
   const got = [];
   for (const m of list) if (byFolder[m.sender] && !seen.has(m.id)) { try { got.push({ m, json: await api('/api/social/envelope?id=' + m.id) }); } catch (e) { } }
   const order = { seal: 0, open: 1, scope: 2 };
@@ -390,8 +410,13 @@ async function socialReadStore() {
   let read = 0, vaultChanged = false, contactsChanged = false;
   for (const g of got) {
     if (g.json.cls === 'scope' && vaultChanged) { await socialSaveVault(); vaultChanged = false; }
-    let r;
-    try { r = await X.open(g.json, social.ring, cardOf, now); } catch (e) { continue; }   // (2026-12-27) one that can't be read never keeps the rest from being read
+    let r = null;
+    try { r = await X.open(g.json, social.ring, cardOf, now); } catch (e) { /* (2026-12-27) one that can't be read never keeps the rest from being read */ }
+    if (ownFolder && g.m.sender === ownFolder) {
+      if (r && r.ok && r.kind === 'pc.contact' && g.m.mark === 'mail') changes.push(r.data);
+      seen.add(g.m.id); drop.push(g.m.id); continue;
+    }
+    if (!r) continue;
     // A friend who restored their identity on another PC seals with a new key: their newest card is asked for once, and
     // the envelope opened again. While the relay can't be asked the envelope waits.
     if (!r.ok && /not in the sender's card/.test(r.error) && typeof relayFreshCard === 'function') {
@@ -450,6 +475,7 @@ async function socialReadStore() {
   if (drop.length) { try { await socialPost('/api/social/drop', { ids: [...new Set(drop)] }); } catch (e) { } }
   const ids = [...seen].slice(-5000);
   await socialPost('/api/social/seen', { ids });
+  if (changes.length) await linkedApply(changes);
   if (names.length) friendView.list = null;
   return { read, friends: names, refused };
 }

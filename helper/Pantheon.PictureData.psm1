@@ -28,7 +28,8 @@ $script:PictureReaders = @{
     'snapshot' = @('menus'); 'mission' = $script:MissionReaders
     'recording' = @('status icons', 'damage numbers', 'screens') + $script:MissionReaders
     'corner' = @('corner minimap'); 'vendor' = @('vendor panels'); 'portau' = @('portau cards')
-    'reactant' = @('squad'); 'calendar' = @('1999 calendar'); 'calmiss' = @('1999 calendar'); 'code' = @('spy code'); 'nocode' = @('spy code')
+    'reactant' = @('squad'); 'calendar' = @('1999 calendar'); 'calmiss' = @('1999 calendar'); 'code' = @('spy code'); 'codemiss' = @('spy code'); 'nocode' = @('spy code')
+    'vault' = @('spy consoles'); 'vaultmiss' = @('spy consoles')
     'panel' = @('target health', 'life support', 'excavation', 'archon hunt')
 }
 

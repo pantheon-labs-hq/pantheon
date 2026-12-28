@@ -7,7 +7,7 @@ Set-StrictMode -Version Latest
 # Kept in accounts\<key>\mission-tallies.jsonl, one line a mission, the newest TallyKeep: counts and times only, never a
 # player's name. Nothing is sent anywhere. With no account loaded nothing is kept (the ledger is the account's too).
 #   { startedAt, endedAt, node, squad, seen, kills, margin, killsExact, crossfire, you, youKilled, mates, companion,
-#     companions, unknown, secondChances }
+#     companions, unknown, secondChances, pausedMs (alone, the time the Esc menu held the game; since 2026-12-27) }
 # A figure that is not known is null, never 0: kills on a client (only the host's log counts them), your own downs in a
 # squad while the log has not said who you are.
 # What it cannot do: when Pantheon starts in the middle of a game session it reads that session's log again, a megabyte
@@ -24,14 +24,14 @@ $script:TallyUtf8 = New-Object System.Text.UTF8Encoding($false)
 function Get-PantheonMissionTally {
     # The tally of one of the live state's activities, $null when it is no mission that has begun and ended. -Kills: what
     # Get-PantheonLiveKillRate gives for it ($null: no count). -CaughtUp: the log was read to its end.
-    param($Activity, [string]$Self = '', $Kills = $null, [bool]$CaughtUp = $false, [long]$NowMs = 0)
+    param($Activity, [string]$Self = '', $Kills = $null, [long]$PausedMs = 0, [bool]$CaughtUp = $false, [long]$NowMs = 0)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'ended' -or -not $a.endedAt -or -not $a.startedAt -or [long]$a.endedAt -le [long]$a.startedAt) { return $null }
     $squad = $(if ($a.squad) { [int]$a.squad } else { [Math]::Max(1, @($a.players).Count) })
     $players = @($a.downs | Where-Object { $_.what -eq 'player' })
     $pets = @($a.downs | Where-Object { $_.what -eq 'companion' -and $_.how -eq 'downed' })
     # The game writes a platform's symbol (a private-use character) after a name in some lines and not in others.
-    $bare = { param($Name) ([string]$Name -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() }
+    $bare = { param($Name) ([string]$Name -replace '[\uE000-\uF8FF]', '').Trim() }
     $me = & $bare $Self
     # Alone, every player who went down is you; in a squad only once the log has said your name.
     $known = $squad -le 1 -or [bool]$me
@@ -46,7 +46,7 @@ function Get-PantheonMissionTally {
         mates = $(if ($known) { @($players | Where-Object { $_.how -eq 'downed' }).Count - @($mine | Where-Object { $_.how -eq 'downed' }).Count } else { $null })
         companion = $(if ($known) { @($pets | Where-Object { $squad -le 1 -or (& $bare $_['owner']) -ceq $me }).Count } else { $null }); companions = $pets.Count
         unknown = @($a.downs | Where-Object { $_.what -eq 'unknown' }).Count
-        secondChances = [int]$a.secondChances
+        secondChances = [int]$a.secondChances; pausedMs = $PausedMs
     }
 }
 
@@ -83,12 +83,13 @@ function Save-PantheonMissionTally {
 function Update-PantheonMissionTally {
     # At every look at the log (half a second): a mission that is over has its tally kept, once, and again only when late
     # lines add something. -Live: the live state. -KillsOf: gives an activity's kills at a time (Get-PantheonLiveKillRate).
-    param($Settings, $Live, [scriptblock]$KillsOf)
+    param($Settings, $Live, [scriptblock]$KillsOf, [scriptblock]$PausedOf)
+    # -PausedOf: how long the Esc menu held the mission (Get-PantheonLivePausedMs).
     foreach ($slot in 'previous', 'activity') {
         $a = $Live[$slot]; $mark = Get-PantheonMissionTallyMark -Activity $a
         if (-not $mark -or [string]$Live["tally-$slot"] -ceq $mark) { continue }
         $Live["tally-$slot"] = $mark   # (first, so that a failure is told once, not at every look)
-        $tally = Get-PantheonMissionTally -Activity $a -Self ([string]$Live.self) -Kills (& $KillsOf $a ([long]$a.endedAt)) -CaughtUp ([long]$Live.offset -ge [long]$Live.fileLength) -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+        $tally = Get-PantheonMissionTally -Activity $a -Self ([string]$Live.self) -Kills (& $KillsOf $a ([long]$a.endedAt)) -PausedMs $(if ($PausedOf) { & $PausedOf $a } else { 0 }) -CaughtUp ([long]$Live.offset -ge [long]$Live.fileLength) -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
         [void](Save-PantheonMissionTally -Settings $Settings -Tally $tally)
     }
 }

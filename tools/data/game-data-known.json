@@ -1,0 +1,1769 @@
+{
+ "_about": "Differences between Pantheon's tables and the game's files that a person has looked at: [Pantheon's, the game's]. Written by tools/data/check_game_data.py --accept.",
+ "version": "0.6.15",
+ "differences": {
+  "weapons": {
+   "Acceltra | damage": [
+    79.0,
+    70
+   ],
+   "Artemis Bow Prime | damage": [
+    68.571,
+    75
+   ],
+   "Artemis Bow | damage": [
+    68.571,
+    75
+   ],
+   "Corvas Prime | statusChance": [
+    0.2,
+    0.3
+   ],
+   "Desert Wind Prime | damage": [
+    250,
+    250.0
+   ],
+   "Desert Wind Prime | statusChance": [
+    0.15,
+    0
+   ],
+   "Desert Wind | damage": [
+    250,
+    250.0
+   ],
+   "Desert Wind | statusChance": [
+    0.15,
+    0
+   ],
+   "Exalted Blade | damage": [
+    250.0,
+    35
+   ],
+   "Exalted Prime Blade | damage": [
+    250.0,
+    35
+   ],
+   "Exalted Umbra Blade | damage": [
+    250.0,
+    35
+   ],
+   "Glory | damage": [
+    150,
+    15
+   ],
+   "Grimoire | missing": [
+    null,
+    "in the game"
+   ],
+   "Kohm | statusChance": [
+    0.75,
+    0.083
+   ],
+   "Kuva Grattler | damage": [
+    249.0,
+    205
+   ],
+   "Kuva Kohm | statusChance": [
+    0.9,
+    0.1
+   ],
+   "Miter | damage": [
+    160,
+    250
+   ],
+   "Noctua | damage": [
+    250,
+    200
+   ],
+   "Shadow Claws Prime | damage": [
+    250,
+    240
+   ],
+   "Shadow Claws | damage": [
+    250,
+    240
+   ],
+   "Shattered Lash Prime | damage": [
+    400,
+    500
+   ],
+   "Shattered Lash | damage": [
+    400,
+    500
+   ],
+   "Stug | statusChance": [
+    0.1,
+    0
+   ],
+   "Valkyr Prime Talons | damage": [
+    250.0,
+    300
+   ],
+   "Valkyr Prime Talons | statusChance": [
+    0.1,
+    0
+   ],
+   "Valkyr Talons | damage": [
+    250.0,
+    300
+   ],
+   "Valkyr Talons | statusChance": [
+    0.1,
+    0
+   ]
+  },
+  "melee": {
+   "Agkuza | reach": [
+    142.5,
+    2.5
+   ],
+   "Argo & Vel | windUp": [
+    0.7,
+    1
+   ],
+   "Azothane | heavySlamRadius": [
+    7,
+    8
+   ],
+   "Bo Prime | heavySlamRadius": [
+    8,
+    7
+   ],
+   "Centaur | reach": [
+    142.5,
+    2.5
+   ],
+   "Cerata | heavy": [
+    0,
+    183
+   ],
+   "Ceti Lacera | slamRadius": [
+    8,
+    7
+   ],
+   "Coda Pathocyst | heavy": [
+    0,
+    270
+   ],
+   "Desert Wind Prime | heavy": [
+    3750,
+    2083
+   ],
+   "Desert Wind | heavy": [
+    3750,
+    2083
+   ],
+   "Diwata Prime | base": [
+    200,
+    50
+   ],
+   "Diwata Prime | heavy": [
+    200,
+    50
+   ],
+   "Diwata Prime | reach": [
+    2.5,
+    4
+   ],
+   "Diwata Prime | slide": [
+    429,
+    50
+   ],
+   "Diwata | base": [
+    200,
+    50
+   ],
+   "Diwata | heavy": [
+    200,
+    50
+   ],
+   "Diwata | reach": [
+    2.5,
+    4
+   ],
+   "Diwata | slide": [
+    429,
+    50
+   ],
+   "Edun | heavySlamRadius": [
+    8,
+    9
+   ],
+   "Edun | windUp": [
+    0.7,
+    1
+   ],
+   "Exalted Blade | base": [
+    250.0,
+    35
+   ],
+   "Exalted Blade | heavy": [
+    1250,
+    175
+   ],
+   "Exalted Blade | heavySlam": [
+    750,
+    105
+   ],
+   "Exalted Blade | slam": [
+    500,
+    70
+   ],
+   "Exalted Blade | slide": [
+    536,
+    75
+   ],
+   "Exalted Prime Blade | base": [
+    250.0,
+    35
+   ],
+   "Exalted Prime Blade | heavy": [
+    1250,
+    175
+   ],
+   "Exalted Prime Blade | heavySlam": [
+    750,
+    105
+   ],
+   "Exalted Prime Blade | slam": [
+    500,
+    70
+   ],
+   "Exalted Prime Blade | slide": [
+    536,
+    75
+   ],
+   "Exalted Umbra Blade | base": [
+    250.0,
+    35
+   ],
+   "Exalted Umbra Blade | heavy": [
+    1250,
+    175
+   ],
+   "Exalted Umbra Blade | heavySlam": [
+    750,
+    105
+   ],
+   "Exalted Umbra Blade | slam": [
+    500,
+    70
+   ],
+   "Exalted Umbra Blade | slide": [
+    536,
+    75
+   ],
+   "Falcor | heavy": [
+    0,
+    230
+   ],
+   "Glaive Prime | heavy": [
+    0,
+    164
+   ],
+   "Glaive | heavy": [
+    0,
+    105
+   ],
+   "Guandao Prime | heavySlamRadius": [
+    8,
+    9
+   ],
+   "Halikar Wraith | heavy": [
+    0,
+    225
+   ],
+   "Halikar Wraith | reach": [
+    1.15,
+    1.2
+   ],
+   "Halikar | heavy": [
+    0,
+    149
+   ],
+   "Innodem | heavySlamRadius": [
+    6,
+    7
+   ],
+   "Ironbride | base": [
+    1500,
+    470
+   ],
+   "Ironbride | heavy": [
+    1500,
+    2350
+   ],
+   "Ironbride | slide": [
+    600,
+    940
+   ],
+   "Kaszas | reach": [
+    142.5,
+    2.5
+   ],
+   "Kestrel Prime | heavy": [
+    0,
+    210
+   ],
+   "Kestrel | heavy": [
+    0,
+    84
+   ],
+   "Knux | reach": [
+    142.5,
+    2.5
+   ],
+   "Landslide Fists Prime | base": [
+    350,
+    100
+   ],
+   "Landslide Fists | base": [
+    350,
+    100
+   ],
+   "Onorix | reach": [
+    142.5,
+    2.5
+   ],
+   "Orvius | heavy": [
+    0,
+    195
+   ],
+   "Pangolin Sword | heavySlamRadius": [
+    7,
+    8
+   ],
+   "Pathocyst | heavy": [
+    0,
+    262
+   ],
+   "Prisma Veritux | reach": [
+    143,
+    3
+   ],
+   "Rathbone | reach": [
+    142,
+    2
+   ],
+   "Redeemer Prime | heavy": [
+    3200,
+    1060
+   ],
+   "Sarpa | heavy": [
+    2100,
+    600
+   ],
+   "Shadow Claws Prime | base": [
+    250,
+    240
+   ],
+   "Shadow Claws Prime | heavy": [
+    1000,
+    960
+   ],
+   "Shadow Claws Prime | heavySlam": [
+    750,
+    720
+   ],
+   "Shadow Claws Prime | slam": [
+    500,
+    480
+   ],
+   "Shadow Claws Prime | slide": [
+    500,
+    480
+   ],
+   "Shadow Claws | base": [
+    250,
+    240
+   ],
+   "Shadow Claws | heavy": [
+    2000,
+    960
+   ],
+   "Shadow Claws | heavySlam": [
+    750,
+    720
+   ],
+   "Shadow Claws | slam": [
+    500,
+    480
+   ],
+   "Shadow Claws | slide": [
+    500,
+    480
+   ],
+   "Shadow Clones Prime | base": [
+    1500,
+    750
+   ],
+   "Shadow Clones | base": [
+    1500,
+    750
+   ],
+   "Shattered Lash Prime | base": [
+    400,
+    500
+   ],
+   "Shattered Lash | base": [
+    400,
+    500
+   ],
+   "Skana Prime | heavySlamRadius": [
+    8,
+    7
+   ],
+   "Stropha | heavy": [
+    2800,
+    1100
+   ],
+   "Sun & Moon | followThrough": [
+    0.6,
+    0.55
+   ],
+   "Sun & Moon | heavy": [
+    1140,
+    3420
+   ],
+   "Synoid Heliocor | reach": [
+    2.5,
+    2.6
+   ],
+   "Tenet Grigori | heavySlamRadius": [
+    9,
+    8
+   ],
+   "Valkyr Prime Talons | base": [
+    250.0,
+    300
+   ],
+   "Valkyr Prime Talons | heavy": [
+    1250,
+    1500
+   ],
+   "Valkyr Prime Talons | heavySlam": [
+    750,
+    900
+   ],
+   "Valkyr Prime Talons | slam": [
+    500,
+    600
+   ],
+   "Valkyr Prime Talons | slide": [
+    750,
+    900
+   ],
+   "Valkyr Talons | base": [
+    250.0,
+    300
+   ],
+   "Valkyr Talons | heavy": [
+    1250,
+    1500
+   ],
+   "Valkyr Talons | heavySlam": [
+    750,
+    900
+   ],
+   "Valkyr Talons | slam": [
+    500,
+    600
+   ],
+   "Valkyr Talons | slide": [
+    750,
+    900
+   ],
+   "Vastilok | heavy": [
+    2484,
+    1395
+   ],
+   "Veritux | reach": [
+    143,
+    3
+   ],
+   "Whipclaw Prime | base": [
+    150.0,
+    100
+   ],
+   "Whipclaw | base": [
+    150.0,
+    100
+   ],
+   "Xoris | heavy": [
+    0,
+    120
+   ]
+  },
+  "railjack": {
+   "Tunguska Cannon | missing": [
+    "listed",
+    null
+   ]
+  },
+  "companions": {},
+  "abilities": {
+   "Ember Prime: Fire Blast | energy": [
+    75,
+    25
+   ],
+   "Orion & Sirius | missing": [
+    null,
+    "in the game"
+   ]
+  },
+  "operator arcanes": {},
+  "modular": {},
+  "helminth": {},
+  "standing": {},
+  "shops": {
+   "Arbiters of Hexis: Hexis Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "Arbiters of Hexis: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Arbiters of Hexis: Vosfor Cache | missing": [
+    null,
+    "30000 standing"
+   ],
+   "Cephalon Simaris: Argo & Vel Blueprint | missing": [
+    null,
+    "100000 standing"
+   ],
+   "Cephalon Simaris: Companion Weapon Riven Mod | missing": [
+    null,
+    "100000 standing"
+   ],
+   "Cephalon Simaris: Khora In Action Glyph | missing": [
+    null,
+    "50000 standing"
+   ],
+   "Cephalon Simaris: Mandachord | missing": [
+    null,
+    "25000 standing"
+   ],
+   "Cephalon Simaris: Thornbak Blueprint | missing": [
+    null,
+    "100000 standing"
+   ],
+   "Cephalon Simaris: War Blade | missing": [
+    null,
+    "50000 standing"
+   ],
+   "Cephalon Simaris: War Hilt | missing": [
+    null,
+    "50000 standing"
+   ],
+   "Cephalon Suda: Brood's Oversurge | missing": [
+    null,
+    "25000 standing"
+   ],
+   "Cephalon Suda: Cold Front | missing": [
+    null,
+    "25000 standing"
+   ],
+   "Cephalon Suda: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Cephalon Suda: Suda Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "Cephalon Suda: Vosfor Cache | missing": [
+    null,
+    "30000 standing"
+   ],
+   "Conclave: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "ConservationRewards: Ashen Kuaka Floof | missing": [
+    null,
+    "5 Ashen Kuaka Tag"
+   ],
+   "ConservationRewards: Black-Banded Bolarola Floof | missing": [
+    null,
+    "5 Black-Banded Bolarola Tag"
+   ],
+   "ConservationRewards: Brindle Kubrodon Floof | missing": [
+    null,
+    "5 Brindle Kubrodon Tag"
+   ],
+   "ConservationRewards: Common Avichaea Floof | missing": [
+    null,
+    "5 Common Avichaea Tag"
+   ],
+   "ConservationRewards: Common Condroc Floof | missing": [
+    null,
+    "5 Common Condroc Tag"
+   ],
+   "ConservationRewards: Crescent Vulpaphyla Floof | missing": [
+    null,
+    "5 Crescent Vulpaphyla Tag"
+   ],
+   "ConservationRewards: Delicate Pobber Floof | missing": [
+    null,
+    "5 Delicate Pobber Tag"
+   ],
+   "ConservationRewards: Dusky-Headed Virmink Floof | missing": [
+    null,
+    "5 Dusky-Headed Virmink Tag"
+   ],
+   "ConservationRewards: Emperor Condroc Floof | missing": [
+    null,
+    "5 Emperor Condroc Tag"
+   ],
+   "ConservationRewards: Ghost Kuaka Floof | missing": [
+    null,
+    "5 Ghost Kuaka Tag"
+   ],
+   "ConservationRewards: Green Velocipod Floof | missing": [
+    null,
+    "5 Green Velocipod Tag"
+   ],
+   "ConservationRewards: Kubrodon Incarnadine Floof | missing": [
+    null,
+    "5 Kubrodon Incarnadine Tag"
+   ],
+   "ConservationRewards: Panzer Vulpaphyla Floof | missing": [
+    null,
+    "5 Panzer Vulpaphyla Tag"
+   ],
+   "ConservationRewards: Plains Kuaka Floof | missing": [
+    null,
+    "5 Plains Kuaka Tag"
+   ],
+   "ConservationRewards: Purple Velocipod Floof | missing": [
+    null,
+    "5 Purple Velocipod Tag"
+   ],
+   "ConservationRewards: Red-Crested Virmink Floof | missing": [
+    null,
+    "5 Red-Crested Virmink Tag"
+   ],
+   "ConservationRewards: Rogue Condroc Floof | missing": [
+    null,
+    "5 Rogue Condroc Tag"
+   ],
+   "ConservationRewards: Sly Vulpaphyla Floof | missing": [
+    null,
+    "5 Sly Vulpaphyla Tag"
+   ],
+   "ConservationRewards: Sporule Avichaea Floof | missing": [
+    null,
+    "5 Sporule Avichaea Tag"
+   ],
+   "ConservationRewards: Spotted Bolarola Floof | missing": [
+    null,
+    "5 Spotted Bolarola Tag"
+   ],
+   "ConservationRewards: Subterranean Pobber Floof | missing": [
+    null,
+    "5 Subterranean Pobber Tag"
+   ],
+   "ConservationRewards: Sunny Pobber Floof | missing": [
+    null,
+    "5 Sunny Pobber Tag"
+   ],
+   "ConservationRewards: Thorny Bolarola Floof | missing": [
+    null,
+    "5 Thorny Bolarola Tag"
+   ],
+   "ConservationRewards: Vallis Kubrodon Floof | missing": [
+    null,
+    "5 Vallis Kubrodon Tag"
+   ],
+   "ConservationRewards: Viscid Avichaea Floof | missing": [
+    null,
+    "5 Viscid Avichaea Tag"
+   ],
+   "ConservationRewards: White Velocipod Floof | missing": [
+    null,
+    "5 White Velocipod Tag"
+   ],
+   "ConservationRewards: White-Breasted Virmink Floof | missing": [
+    null,
+    "5 White-Breasted Virmink Tag"
+   ],
+   "Entrati: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "MaskSalesman: Mask of the Lost One | missing": [
+    null,
+    "1 Cetus Wisp"
+   ],
+   "MaskSalesman: Tusk Thumper Bull Floof | missing": [
+    null,
+    "4 Cetus Wisp"
+   ],
+   "MaskSalesman: Tusk Thumper Doma Floof | missing": [
+    null,
+    "6 Cetus Wisp"
+   ],
+   "MaskSalesman: Tusk Thumper Floof | missing": [
+    null,
+    "2 Cetus Wisp"
+   ],
+   "Melica: Tethyan Parchment Tatter | missing": [
+    null,
+    "10 Entropic Kuva"
+   ],
+   "New Loka: Brood's Oversurge | missing": [
+    null,
+    "25000 standing"
+   ],
+   "New Loka: Lokan Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "New Loka: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "New Loka: Vosfor Cache | missing": [
+    null,
+    "30000 standing"
+   ],
+   "Nightwave: Color Pack: Beta | missing": [
+    null,
+    "0 standing"
+   ],
+   "Nightwave: Imminent Eclipse Sigil | missing": [
+    null,
+    "0 standing"
+   ],
+   "Nightwave: Marelok Desert-Camo Skin | missing": [
+    null,
+    "0 standing"
+   ],
+   "Nova1999Conquest: Open a Peely Pak | missing": [
+    null,
+    "1 Owned Peely Pak"
+   ],
+   "Nova1999Conquest: Peely Pak | missing": [
+    null,
+    "10 Pix Chip"
+   ],
+   "Nova1999Conquest: Vosfor Cache | missing": [
+    null,
+    "6 Pix Chip"
+   ],
+   "Ostron: Butcher's Revelry | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Ostron: Ostron Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "Ostron: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Red Veil: Abyssal Beacon | missing": [
+    null,
+    "5000 standing"
+   ],
+   "Red Veil: Red Veil Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "Red Veil: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Red Veil: Vosfor Cache | missing": [
+    null,
+    "30000 standing"
+   ],
+   "Solaris United: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Solaris United: Solaris Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "Steel Meridian: Meridian Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "Steel Meridian: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "Steel Meridian: Vosfor Cache | missing": [
+    null,
+    "30000 standing"
+   ],
+   "The Perrin Sequence: Infernum | missing": [
+    null,
+    "25000 standing"
+   ],
+   "The Perrin Sequence: Perrin Armor Set | missing": [
+    null,
+    "125000 standing"
+   ],
+   "The Perrin Sequence: Relic Pack | missing": [
+    null,
+    "20000 standing"
+   ],
+   "The Perrin Sequence: Vosfor Cache | missing": [
+    null,
+    "30000 standing"
+   ],
+   "The Quills: Exceptional Sentient Core Blueprint | missing": [
+    null,
+    "500 standing"
+   ],
+   "TriadEvent: Cortege Supulchrax Skin | missing": [
+    null,
+    "30 Marks of Valiance"
+   ],
+   "TriadEvent: Dax Lustratus Shoulder Plates | missing": [
+    null,
+    "40 Marks of Valiance"
+   ],
+   "TriadEvent: Loiaus Chest Medallion | missing": [
+    null,
+    "40 Marks of Valiance"
+   ],
+   "TriadEvent: Morgha Supulchrax Skin | missing": [
+    null,
+    "30 Marks of Valiance"
+   ],
+   "TriadEvent: Of Golden Valor Honoria | missing": [
+    null,
+    "80 Marks of Valiance"
+   ],
+   "TriadEvent: Star-Child Diadem | missing": [
+    null,
+    "30 Marks of Valiance"
+   ],
+   "TriadEvent: Teshin Statue | missing": [
+    null,
+    "20 Marks of Valiance"
+   ],
+   "TriadEvent: Valdur's Syandana | missing": [
+    null,
+    "40 Marks of Valiance"
+   ]
+  },
+  "trade": {},
+  "market": {},
+  "research": {
+   "Air Support Charges | missing": [
+    null,
+    "researched"
+   ],
+   "Cipher | missing": [
+    null,
+    "researched"
+   ],
+   "Dark Split-Sword | missing": [
+    null,
+    "researched"
+   ],
+   "Squad Ammo Restore (Large) | missing": [
+    null,
+    "researched"
+   ],
+   "Squad Energy Restore (Large) | missing": [
+    null,
+    "researched"
+   ],
+   "Squad Health Restore (Large) | missing": [
+    null,
+    "researched"
+   ],
+   "Squad Shield Restore (Large) | missing": [
+    null,
+    "researched"
+   ]
+  },
+  "enemies": {
+   "002-ER | armor": [
+    50,
+    200
+   ],
+   "Anarch Arcus Lustratus | missing": [
+    null,
+    "in the game"
+   ],
+   "Anarch Libritor Lustratus | missing": [
+    null,
+    "in the game"
+   ],
+   "Angst | armor": [
+    50,
+    0
+   ],
+   "Arbiters of Hexis Operative | missing": [
+    null,
+    "in the game"
+   ],
+   "Armis Ulta | armor": [
+    50,
+    200
+   ],
+   "Auditor | armor": [
+    50,
+    200
+   ],
+   "Axio Elite Crewman | shield": [
+    200,
+    150
+   ],
+   "Azoth | armor": [
+    50,
+    200
+   ],
+   "Ballas | missing": [
+    null,
+    "in the game"
+   ],
+   "Basal Diploid Rex | health": [
+    750,
+    600
+   ],
+   "Brachiolyst Disperser | missing": [
+    null,
+    "in the game"
+   ],
+   "CANDIDATE | missing": [
+    null,
+    "in the game"
+   ],
+   "Caliban's Choralyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Caliban's Conculyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Caliban's Ortholyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Caliban's Summulyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Cannon Battery (Corpus) | health": [
+    8000,
+    500
+   ],
+   "Cannon Battery (Corpus) | shield": [
+    4000,
+    0
+   ],
+   "Captive Virmink | missing": [
+    null,
+    "in the game"
+   ],
+   "Carrionite | missing": [
+    null,
+    "in the game"
+   ],
+   "Catenach | missing": [
+    null,
+    "in the game"
+   ],
+   "Cephalon Suda Operative | missing": [
+    null,
+    "in the game"
+   ],
+   "Comet Shard | shield": [
+    200,
+    100
+   ],
+   "Commandeered Trinity Prime | shield": [
+    150,
+    50
+   ],
+   "Corpus Cestra Target | armor": [
+    50,
+    75
+   ],
+   "Corpus Cestra Target | shield": [
+    1200,
+    400
+   ],
+   "Corpus Crewman | missing": [
+    null,
+    "in the game"
+   ],
+   "Corpus Ramsled | shield": [
+    200,
+    100
+   ],
+   "Corpus Scout | missing": [
+    null,
+    "in the game"
+   ],
+   "Corpus Sniper Target | armor": [
+    50,
+    75
+   ],
+   "Corpus Sniper Target | health": [
+    1000,
+    800
+   ],
+   "Corpus Sniper Target | shield": [
+    1200,
+    400
+   ],
+   "Corpus Supra Target | armor": [
+    50,
+    75
+   ],
+   "Corpus Supra Target | shield": [
+    1200,
+    400
+   ],
+   "Corpus Trencher Target | armor": [
+    50,
+    75
+   ],
+   "Corpus Trencher Target | shield": [
+    1200,
+    400
+   ],
+   "Corpus Walker | missing": [
+    null,
+    "in the game"
+   ],
+   "Corrupted Power Carrier | missing": [
+    null,
+    "in the game"
+   ],
+   "Courier | missing": [
+    null,
+    "in the game"
+   ],
+   "Cryo Sentry | health": [
+    0,
+    270
+   ],
+   "Cryo Sentry | shield": [
+    0,
+    100
+   ],
+   "DEIMOS ELECTRIC CRAWLER | missing": [
+    null,
+    "in the game"
+   ],
+   "Dactolyst | armor": [
+    50,
+    0
+   ],
+   "Dax Anarch Lustratus | missing": [
+    null,
+    "in the game"
+   ],
+   "Deimos Rogue Bonewidow | health": [
+    1880,
+    3800
+   ],
+   "Demolisher Bonewidow | health": [
+    1880,
+    4500
+   ],
+   "Demolisher Juggernaut | armor": [
+    50,
+    0
+   ],
+   "Derim Zahn | armor": [
+    50,
+    200
+   ],
+   "Deth Carabus | missing": [
+    null,
+    "in the game"
+   ],
+   "Diriga | missing": [
+    null,
+    "in the game"
+   ],
+   "Disruptor Drone | health": [
+    500,
+    200
+   ],
+   "Dru Pesfor | armor": [
+    50,
+    200
+   ],
+   "Electroprod | missing": [
+    null,
+    "in the game"
+   ],
+   "Erra | missing": [
+    null,
+    "in the game"
+   ],
+   "Executioner Dhurnam | armor": [
+    300,
+    200
+   ],
+   "Executioner Dhurnam | health": [
+    600,
+    125
+   ],
+   "Executioner Dhurnam | shield": [
+    600,
+    100
+   ],
+   "Executioner Dok Thul | armor": [
+    300,
+    200
+   ],
+   "Executioner Dok Thul | health": [
+    600,
+    125
+   ],
+   "Executioner Dok Thul | shield": [
+    600,
+    100
+   ],
+   "Executioner Garesh | armor": [
+    150,
+    200
+   ],
+   "Executioner Garesh | health": [
+    350,
+    150
+   ],
+   "Executioner Garesh | shield": [
+    600,
+    100
+   ],
+   "Executioner Gorth | armor": [
+    325,
+    200
+   ],
+   "Executioner Gorth | health": [
+    500,
+    200
+   ],
+   "Executioner Gorth | shield": [
+    800,
+    100
+   ],
+   "Executioner Harkonar | armor": [
+    75,
+    200
+   ],
+   "Executioner Harkonar | health": [
+    200,
+    125
+   ],
+   "Executioner Harkonar | shield": [
+    500,
+    100
+   ],
+   "Executioner Nok | armor": [
+    150,
+    200
+   ],
+   "Executioner Nok | health": [
+    250,
+    150
+   ],
+   "Executioner Nok | shield": [
+    500,
+    100
+   ],
+   "Executioner Reth | armor": [
+    75,
+    200
+   ],
+   "Executioner Reth | health": [
+    250,
+    125
+   ],
+   "Executioner Reth | shield": [
+    350,
+    100
+   ],
+   "Executioner Vay Molta | armor": [
+    225,
+    500
+   ],
+   "Executioner Vay Molta | health": [
+    350,
+    200
+   ],
+   "Executioner Vay Molta | shield": [
+    750,
+    0
+   ],
+   "Executioner Zura | armor": [
+    75,
+    200
+   ],
+   "Executioner Zura | health": [
+    250,
+    175
+   ],
+   "Executioner Zura | shield": [
+    500,
+    100
+   ],
+   "Gulphagor | missing": [
+    null,
+    "in the game"
+   ],
+   "Gyre Eviscerator | health": [
+    300,
+    500
+   ],
+   "Gyre Hyena | armor": [
+    50,
+    25
+   ],
+   "Icemire Hyena | armor": [
+    50,
+    25
+   ],
+   "Jad Teran | armor": [
+    50,
+    200
+   ],
+   "Jen Dro | armor": [
+    50,
+    200
+   ],
+   "Juno Elite Crewman | shield": [
+    200,
+    100
+   ],
+   "Juno Malleus Machinist | shield": [
+    200,
+    100
+   ],
+   "Juno Nullifier Crewman | shield": [
+    200,
+    100
+   ],
+   "Juno Oxium Osprey | armor": [
+    40,
+    0
+   ],
+   "K-Drive | missing": [
+    null,
+    "in the game"
+   ],
+   "KUVA LICH AGOR ROK | missing": [
+    null,
+    "in the game"
+   ],
+   "Kaithe | missing": [
+    null,
+    "in the game"
+   ],
+   "Lancer Survivor | armor": [
+    100,
+    150
+   ],
+   "Lockjaw & Sol | armor": [
+    50,
+    200
+   ],
+   "Lodun | missing": [
+    null,
+    "in the game"
+   ],
+   "Lone Guardian | missing": [
+    null,
+    "in the game"
+   ],
+   "Lyon Allard | missing": [
+    null,
+    "in the game"
+   ],
+   "M-W.A.M. | armor": [
+    50,
+    200
+   ],
+   "Malice | armor": [
+    50,
+    0
+   ],
+   "Mania | armor": [
+    50,
+    0
+   ],
+   "Marie Leroux | missing": [
+    null,
+    "in the game"
+   ],
+   "Medical Carabus | missing": [
+    null,
+    "in the game"
+   ],
+   "Misery | armor": [
+    50,
+    0
+   ],
+   "Mite Raknoid | armor": [
+    50,
+    0
+   ],
+   "Myconian Hunter | missing": [
+    null,
+    "in the game"
+   ],
+   "Nako Xol | armor": [
+    50,
+    200
+   ],
+   "Narmer Butcher | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Capture Target | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Crewman Warden | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Crewman | health": [
+    100,
+    90
+   ],
+   "Narmer Crewman | shield": [
+    150,
+    120
+   ],
+   "Narmer Deacon | health": [
+    5000,
+    2000
+   ],
+   "Narmer Demolisher Bailiff | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Demolisher Expired | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Demolisher Gunner | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Detron Ranger | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Elite Crewman | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Elite Lancer | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Elite Ranger | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Gunner Warden | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Machinist | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Mite | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Nullifier Ranger | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Oxium Osprey | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Power Carrier (Orb Vallis) | shield": [
+    250,
+    180
+   ],
+   "Narmer Regulator | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Sapping Osprey | health": [
+    200,
+    80
+   ],
+   "Narmer Sapping Osprey | shield": [
+    50,
+    25
+   ],
+   "Narmer Scavenger Drone | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Scyto Raknoid | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Seeker Drone | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Seeker | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Sensolyst Drone | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Shockwave Moa | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Sniper Ranger | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Tech Ranger | missing": [
+    null,
+    "in the game"
+   ],
+   "Narmer Tech | missing": [
+    null,
+    "in the game"
+   ],
+   "Nauseous Void Shade | missing": [
+    null,
+    "in the game"
+   ],
+   "Necramite | health": [
+    2500,
+    1000
+   ],
+   "New Loka Operative | missing": [
+    null,
+    "in the game"
+   ],
+   "Nova Specter | health": [
+    1800,
+    7100
+   ],
+   "Orm Elite Crewman | shield": [
+    200,
+    150
+   ],
+   "Ostron Boy | missing": [
+    null,
+    "in the game"
+   ],
+   "Oxium Osprey | armor": [
+    40,
+    0
+   ],
+   "Packlet | missing": [
+    null,
+    "in the game"
+   ],
+   "Pelna Cade | armor": [
+    50,
+    200
+   ],
+   "Perrin Sequence Operative | missing": [
+    null,
+    "in the game"
+   ],
+   "Prime Grineer Lancer | missing": [
+    null,
+    "in the game"
+   ],
+   "Rabbleback Hyena | armor": [
+    50,
+    25
+   ],
+   "Rana Del | armor": [
+    50,
+    200
+   ],
+   "Raptor RX | armor": [
+    50,
+    200
+   ],
+   "Rathuum Broadcaster | missing": [
+    null,
+    "in the game"
+   ],
+   "Red Veil Operative | missing": [
+    null,
+    "in the game"
+   ],
+   "Remech Osprey | armor": [
+    50,
+    0
+   ],
+   "Remech Osprey | shield": [
+    200,
+    100
+   ],
+   "Reth Roller | missing": [
+    null,
+    "in the game"
+   ],
+   "Revenant | missing": [
+    null,
+    "in the game"
+   ],
+   "Rogue Bonewidow (Descendia) | health": [
+    1880,
+    2000
+   ],
+   "Rogue Voidrig (Deimos) | armor": [
+    300,
+    500
+   ],
+   "Rogue Voidrig (Deimos) | health": [
+    600,
+    7500
+   ],
+   "Ryoku Shadow Clone | missing": [
+    null,
+    "in the game"
+   ],
+   "Sand Shadow | missing": [
+    null,
+    "in the game"
+   ],
+   "Scaldra Harbinger Gas Carrier | missing": [
+    null,
+    "in the game"
+   ],
+   "Scaldra Jaegar Gas Carrier | missing": [
+    null,
+    "in the game"
+   ],
+   "Scaldra Screamer | armor": [
+    500,
+    250
+   ],
+   "Scrofa Drone | missing": [
+    null,
+    "in the game"
+   ],
+   "Scrofa Provisor | missing": [
+    null,
+    "in the game"
+   ],
+   "Sol | missing": [
+    null,
+    "in the game"
+   ],
+   "Spark | missing": [
+    null,
+    "in the game"
+   ],
+   "Special Duty Coildrive | missing": [
+    null,
+    "in the game"
+   ],
+   "Spectralyst | health": [
+    400,
+    1
+   ],
+   "Spectralyst | shield": [
+    100,
+    80
+   ],
+   "Splintrix | health": [
+    400,
+    250
+   ],
+   "Stalker | shield": [
+    200,
+    100
+   ],
+   "Steel Meridian Operative | missing": [
+    null,
+    "in the game"
+   ],
+   "Stratal Dactolyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Taro Crewship | armor": [
+    205,
+    0
+   ],
+   "Taro Crewship | health": [
+    1500,
+    1100
+   ],
+   "Taro Crewship | shield": [
+    2000,
+    400
+   ],
+   "Taro Elite Crewman | shield": [
+    200,
+    150
+   ],
+   "Tenno Specter | missing": [
+    null,
+    "in the game"
+   ],
+   "Terra Anti MOA | armor": [
+    100,
+    0
+   ],
+   "Terra Anti MOA | shield": [
+    200,
+    0
+   ],
+   "Terra Auto Turret | shield": [
+    200,
+    100
+   ],
+   "Terra Nullifier Crewman | missing": [
+    null,
+    "in the game"
+   ],
+   "Terra Plasmor Crewman | shield": [
+    200,
+    100
+   ],
+   "Terra Rocket Turret | shield": [
+    200,
+    100
+   ],
+   "Teshin Specter | missing": [
+    null,
+    "in the game"
+   ],
+   "Teshin | missing": [
+    null,
+    "in the game"
+   ],
+   "Test Moa | missing": [
+    null,
+    "in the game"
+   ],
+   "Thermic Raknoid | armor": [
+    50,
+    0
+   ],
+   "Tia Mayn | armor": [
+    50,
+    200
+   ],
+   "Torment | armor": [
+    50,
+    0
+   ],
+   "Trapper Drone | missing": [
+    null,
+    "in the game"
+   ],
+   "Tusk Dargyn | health": [
+    300,
+    450
+   ],
+   "Tusk Shield Dargyn | health": [
+    300,
+    450
+   ],
+   "Tyro Conculyst | health": [
+    850,
+    900
+   ],
+   "Vapos Oxium Osprey | armor": [
+    40,
+    0
+   ],
+   "Vay Hek Terra Frame | armor": [
+    225,
+    200
+   ],
+   "Vay Hek Terra Frame | health": [
+    2500,
+    2000
+   ],
+   "Ved Xol | armor": [
+    50,
+    200
+   ],
+   "Veyor Dactolyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Violence | armor": [
+    50,
+    0
+   ],
+   "Void Shade | missing": [
+    null,
+    "in the game"
+   ],
+   "Vomvalyst | missing": [
+    null,
+    "in the game"
+   ],
+   "Vorac Elite Crewman | shield": [
+    200,
+    150
+   ],
+   "Vythelas | missing": [
+    null,
+    "in the game"
+   ],
+   "Wyrmling | missing": [
+    null,
+    "in the game"
+   ]
+  },
+  "quests": {
+   "Chimera Prologue (ChimeraKeyChain) | missing": [
+    null,
+    "a quest"
+   ],
+   "Lua (TauPrologueKeyChainA) | missing": [
+    null,
+    "a quest"
+   ],
+   "The Hex Finale (1999QuestGoodEndKeyChain) | missing": [
+    null,
+    "a quest"
+   ],
+   "Vessel (TauPrologueKeyChainB) | missing": [
+    null,
+    "a quest"
+   ]
+  },
+  "places": {
+   "MT_JUNCTION | name": [
+    "Junction",
+    "SOLAR RAIL JUNCTION"
+   ],
+   "MT_SALVAGE | name": [
+    "Ayatan Treasure Hunt",
+    "SECTOR WARS"
+   ],
+   "MT_VAULTS | name": [
+    "Netracells",
+    "Netracell"
+   ]
+  },
+  "nightwave": {},
+  "calendar": {}
+ }
+}

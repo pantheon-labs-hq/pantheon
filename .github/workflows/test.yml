@@ -1,32 +1,31 @@
-# The part of the tests that runs without Windows (tools/test-cloud.sh), on every pull request and on master. Read-only: it holds
-# no secrets, publishes nothing and changes nothing. It does not replace a full tools\Test-Pantheon.ps1 on a PC.
-# In a private repository this uses the account's free minutes, 2,000 a month on GitHub Free (2026-12): a newer push
-# cancels the run before it, a run is ended after 10 minutes, and past MONTHLY_RUNS it fails at once and says why.
+# The part of the tests that runs without Windows (tools/test-cloud.sh). Read-only: it holds no secrets, publishes nothing and
+# changes nothing. It does not replace a full tools\Test-Pantheon.ps1 on a PC.
+# In a private repository every minute counts against the account's free ones and then its Actions budget, so here only
+# two kinds of pull request are tested on GitHub: a combined round (its title starts with "Round") and one with the label
+# github-test. Every other pull request, and master after a merge, shows this check as skipped, which costs nothing: whoever
+# made the change runs tools/test-cloud.sh in a cloud session. In a public repository runs are free and all are tested.
+# A newer push cancels the run before it, and a run is ended after 25 minutes (it takes about 15).
 name: test
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [master]
 permissions:
   contents: read
-  actions: read
+# (Another label put on a pull request must not cancel its running test: that event gets a group of its own.)
 concurrency:
-  group: test-${{ github.event.pull_request.number || github.ref }}
+  group: test-${{ github.event.action == 'labeled' && github.event.label.name != 'github-test' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'github-test') &&
+      (!github.event.repository.private || (github.event_name == 'pull_request' &&
+      (startsWith(github.event.pull_request.title, 'Round') || contains(github.event.pull_request.labels.*.name, 'github-test'))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
-      - name: Free minutes left
-        if: github.event.repository.private
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MONTHLY_RUNS: 400
-        run: |
-          runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs" -f created=">=$(date -u +%Y-%m-01)" -f per_page=1 --jq .total_count)"
-          echo "$runs runs this month, of $MONTHLY_RUNS"
-          if [ "$runs" -gt "$MONTHLY_RUNS" ]; then echo "::error::This month's share of the free minutes is used. Nothing was tested: run tools/test-cloud.sh in a cloud session instead."; exit 1; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

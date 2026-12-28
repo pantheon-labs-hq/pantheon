@@ -1067,6 +1067,13 @@ def main_market():
     print("market prices: %d things with a Market price" % len(prices))
 
 
+# (2026-12-27) What the game's own list of dojo research has and the wiki's module leaves out, so Pantheon said Dagath's
+# blueprint is sold on the Market: warframe-public-export-plus 0.6.15, ExportDojoRecipes.json; the room's name from its
+# dict.en.json (DojoDagathLabName), read 2026-12-27 [V].
+RESEARCH_MISSING = {"Dagath's Hollow": ["Dagath", "Dagath Chassis", "Dagath Neuroptics", "Dagath Systems", "Dorrclave",
+                                        "Dorrclave Blade", "Dorrclave Hilt", "Dorrclave Hook", "Dorrclave String"]}
+
+
 def dojo_research():
     """What a clan dojo's labs research (wiki Module:Research/data): for each thing, the lab and the thing that has to
     be researched before it. Keyed by the thing's name: the module has no game ids. DE's export has none of this."""
@@ -1085,6 +1092,9 @@ def dojo_research():
             if hints:
                 row["_wiki"] = hints
             out[name] = row
+    for lab, names in RESEARCH_MISSING.items():
+        for name in names:
+            out.setdefault(name, {"lab": lab})
     now_ms = int(time.time() * 1000)
     source = {"table": "research", "module": "Module:Research/data", "url": url, "readAt": now_ms,
               "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": len(out)}

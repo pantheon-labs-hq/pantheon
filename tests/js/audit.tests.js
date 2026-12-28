@@ -240,4 +240,12 @@
     const c = A.compareWithCommunity(ix, { missionRewards: { Neptune: { Galatea: { gameMode: 'Capture' } }, Sedna: { Hydron: { gameMode: 'Defense' } }, Earth: { Mantle: { gameMode: 'Capture' } } } });
     return c.deTables === 4 && c.communityTables === 3 && c.missing.length === 1 && c.missing[0] === 'Neptune/Galatea (Extra)';
   });
+  // (2026-12-27) DE writes "Flexa (Skirmish) Extra", the copy "Flexa (Extra)": over fifty such tables counted as lacking.
+  T('reward audit: the community copy\'s Extra, Caches and Variant tables are paired with DE\'s; Fornax\' bounties count as bounties', () => {
+    const t = title => ({ title, chance: null, rows: [[null, null, 'Vitality', 5]] });
+    const ix2 = A.buildDeIndex({ sections: { missionRewards: ['Venus/Made Cloud (Skirmish) Extra', 'Event: Mercury/Made Keep (Caches)', 'Saturn/(Variant) Made Match (Conclave)', 'Duviri/Endless: Tier 1 (Hard)', 'Mars/Made Node (Excavation)'].map(t) } });
+    const c = A.compareWithCommunity(ix2, { missionRewards: { Venus: { 'Made Cloud (Extra)': { gameMode: 'Skirmish' } }, Mercury: { 'Made Keep (Caches)': { gameMode: 'Caches' } }, Saturn: { 'Variant Made Match': { gameMode: 'Conclave' } },
+      Duviri: { 'Endless: Tier 1 (Hard)': { gameMode: 'Hard' } }, Mars: { 'Made Node': { gameMode: 'Survival' } } } });
+    return c.missing.join() === 'Mars/Made Node (Excavation)' && A.SECTION_LABEL.tauRewards === 'Fornax bounty';
+  });
 })(window.PantheonTest);

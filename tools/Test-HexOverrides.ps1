@@ -53,9 +53,9 @@ try {
     Test-Hex 'a 1999 mission is told by its level or its node''s name; a hub, another place and no mission are not' {
         (Test-PantheonLive1999Mission -Activity $in99) -and (Test-PantheonLive1999Mission -Activity (& $mission '/Lotus/Levels/Proc/Vania/VaniaCaptureFall' 'x')) -and
             -not (Test-PantheonLive1999Mission -Activity (& $mission '/Lotus/Levels/Proc/Vania/VaniaTailorShop' 'Made-up, Mars')) -and
-            (Test-PantheonLive1999Mission -Activity @{ kind = 'mission'; name = ('Made-up Plaza, H' + [char]0xF6 + 'llvania') }) -and
+            (Test-PantheonLive1999Mission -Activity @{ kind = 'mission'; name = ('"Made-up Plaza, H\u00F6llvania"' | ConvertFrom-Json) }) -and
             -not (Test-PantheonLive1999Mission -Activity (& $mission '/Lotus/Levels/Proc/Corpus/MadeUpVania' 'Made-up, Mars')) -and
-            -not (Test-PantheonLive1999Mission -Activity @{ kind = 'hub'; name = ('H' + [char]0xF6 + 'llvania Central Mall') }) -and -not (Test-PantheonLive1999Mission -Activity $null)
+            -not (Test-PantheonLive1999Mission -Activity @{ kind = 'hub'; name = ('"H\u00F6llvania Central Mall"' | ConvertFrom-Json) }) -and -not (Test-PantheonLive1999Mission -Activity $null)
     }
     $live = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $live -Lines @($head, '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location SolNode850')
@@ -113,6 +113,34 @@ try {
         Clear-PantheonOverlayBag -Bag $bag; $g.Dispose(); $bmp.Dispose(); $font.Dispose(); foreach ($i in $imgs.Values) { $i.Dispose() }
     }
     if ($Picture) { Add-Type -AssemblyName System.Drawing; . $draw }
+
+    # --- Whose they are, with two accounts on one PC (last: the helper brings modules of its own) ---
+    Import-Module (Join-Path $repo 'helper/Pantheon.Helper.psm1') -Force -DisableNameChecking -WarningAction SilentlyContinue
+    $helper = Get-Module Pantheon.Helper
+    $was = [AppDomain]::CurrentDomain.GetData('Pantheon.PlayAccount'); $wasOff = $env:PANTHEON_OVERLAY; $env:PANTHEON_OVERLAY = $null
+    try {
+        $two = Join-Path $scratch 'two'; $other = 'cd' * 32
+        $set2 = [pscustomobject]@{ DataRoot = (Join-Path $two 'data'); ConfigRoot = (Join-Path $two 'config'); AppRoot = (Join-Path $repo 'app') }
+        [void](New-Item -ItemType Directory -Path $set2.ConfigRoot -Force)
+        # The first account is chosen and read first, the other one read last. A booster that ended leaves nothing to draw.
+        $entries = @(foreach ($k in $key, $other) {
+                $d = Join-Path $set2.DataRoot "accounts/$k"; [void](New-Item -ItemType Directory -Path $d -Force)
+                [IO.File]::WriteAllText((Join-Path $d 'boosters.json'), (ConvertTo-Json -Depth 4 -InputObject @{ startedAt = 1; spans = @(@{ type = "Made$($k.Substring(0, 2))"; since = 1; to = 2 }) }))
+                @{ key = $k; name = 'Made up'; importedAt = 1800000000000 + $(if ($k -eq $other) { 5 } else { 0 }) } })
+        [IO.File]::WriteAllText((Join-Path $set2.DataRoot 'accounts/accounts.json'), (ConvertTo-Json -Depth 4 -InputObject @{ accounts = $entries }))
+        [IO.File]::WriteAllText((Join-Path $set2.ConfigRoot 'settings.json'), "{`"account`":`"$key`"}")
+        $boosts = {
+            param([string]$Playing)
+            [AppDomain]::CurrentDomain.SetData('Pantheon.PlayAccount', $Playing)
+            $st = [pscustomobject]@{ Settings = $set2; BoostLog = $null; Overlay = $null; Live = @{ offset = 1; fileLength = 1; escMenuAt = $null; blessings = @{}
+                    activity = @{ kind = 'mission'; state = 'playing'; missionType = 'MT_SURVIVAL'; relicRounds = 0 } } }
+            & $helper { param($S) Update-PantheonBoosterColumn -State $S } $st
+            (@($st.BoostLog.spans | ForEach-Object { $_.type }) -join ',')
+        }
+        $a1 = & $boosts $key; $a2 = & $boosts $other; $a3 = & $boosts ''
+        Test-Hex 'the boosters over the game are those of the account playing; with none known, of the one chosen, not of the one read last' {
+            if ("$a1 $a2 $a3" -cne 'Madeab Madecd Madeab') { throw "shown: $a1 $a2 $a3" }; $true }
+    } finally { [AppDomain]::CurrentDomain.SetData('Pantheon.PlayAccount', $was); $env:PANTHEON_OVERLAY = $wasOff }
 }
 finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Output "$script:hexRun checks, $script:hexBad failed"

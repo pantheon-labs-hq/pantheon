@@ -17,7 +17,10 @@ let kairosPhoneNote = '';
 
 async function loadKairosWorld() {
   kairosWorldAsked = Date.now();
-  try { const a = await shared('/api/world', () => api('/api/world'), { keepMs: 5000 }); kairosWorld = a && a.world ? a : false; } catch (e) { kairosWorld = false; }
+  let asking = false;
+  try { const a = await shared('/api/world', () => api('/api/world'), { keepMs: 5000 }); kairosWorld = a && a.world ? a : false; asking = !!(a && !a.world && a.asking); } catch (e) { kairosWorld = false; }
+  // (2026-12-27) Nothing kept yet and the game's server slow to answer: the helper asks on by itself, and so does the page.
+  if (asking) setTimeout(() => { if (kairosWorld === false) loadKairosWorld().then(() => { if (kairosWorld) show(current); }); }, 6000);
   // (s57) The relics Varzia sells now no longer read vaulted in the drop lists.
   if (typeof dropIndex !== 'undefined' && dropIndex) PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics(), { until: kairosVarziaUntil() });
 }
@@ -35,7 +38,18 @@ function kairosVarziaRelics() {
 // When Varzia's Prime Resurgence rotation ends (ms), or null.
 function kairosVarziaUntil() { const v = kairosWorld && kairosWorld.world && kairosWorld.world.vault; return v && Number(v.to) > 0 ? Number(v.to) : null; }
 async function loadKairosState() {
-  try { kairosState = (await api('/api/kairos')).state || {}; } catch (e) { kairosState = {}; kairosMessage = plainProblem('Couldn\'t read your checklist.', e); }
+  const had = kairosStateUnread;
+  try { kairosState = (await api('/api/kairos')).state || {}; kairosStateUnread = 0; if (had) kairosMessage = ''; }
+  catch (e) { kairosState = {}; kairosStateUnread = Date.now(); kairosMessage = plainProblem('Couldn\'t read your checklist.', e); }
+}
+// (2026-12-27) When the last reading failed (0: it is read). Until it works the page shows empty lists and phone alerts as
+// off; that must not be saved: a tick at "rotating shops" then switched the phone alerts off and forgot their topic.
+let kairosStateUnread = 0;
+// The phone alerts as kept, read again first when they aren't known; null when that fails (said in the section).
+async function kairosPhoneKept() {
+  if (kairosStateUnread) await loadKairosState();
+  if (kairosStateUnread) { kairosPhoneNote = 'Pantheon couldn\'t read your phone alerts just now, so nothing was changed. Try again in a moment.'; return null; }
+  return (kairosState && kairosState.phone) || { on: false, topic: '' };
 }
 // (bug hunt 4, BH4-20) Kairos open in a desktop window that is not the one in front: drawn there (minimised, when it
 // comes forward), so its times and lists do not go stale behind another window.
@@ -92,7 +106,7 @@ function kairosNode(code) {
     kairosNodes = new Map(); kairosNodesFor = gameFiles;
     for (const r of (gameFiles && gameFiles.ExportRegions && gameFiles.ExportRegions.ExportRegions) || []) kairosNodes.set(r.uniqueName, r.name + (r.systemName ? ' (' + r.systemName + ')' : ''));
   }
-  return kairosNodes.get(code) || '';
+  return kairosNodes.get(code) || PantheonLabels.placed(code);   // (2026-12-27) a Void Storm's node read "Crew Battle Node 502"
 }
 // The things the goals still need, and the goals' own things: what Kairos looks for in the world (PantheonWatch.wanted,
 // the same rules the helper uses for phone alerts while the page is closed).
@@ -335,6 +349,7 @@ function renderKairos() {
   if (kairosWatchStatus === null) { kairosWatchStatus = false; loadKairosWatch().then(kairosRedraw); }
   if (kairosState === null) { loadKairosState().then(kairosRedraw); parts.push(el('p', { class: 'dim' }, 'Reading the checklist…')); return parts; }
   if (typeof ganeshaGoals !== 'undefined' && ganeshaGoals === null && typeof loadGaneshaGoals === 'function') loadGaneshaGoals().then(kairosRedraw);
+  if (kairosStateUnread && Date.now() - kairosStateUnread > 30000) { kairosStateUnread = Date.now(); loadKairosState().then(kairosRedraw); }
   if (kairosMessage) parts.push(plainStatus(kairosMessage));
   const world = kairosWorld ? kairosWorld.world : null;
   if (kairosWorld === false) parts.push(el('p', { role: 'status' }, 'Can\'t reach Warframe\'s live game info right now. Resets and your checklist still work.'));
@@ -411,6 +426,8 @@ function renderKairos() {
   const topic = el('input', { class: 'field', type: 'text', maxlength: '64', placeholder: 'your ntfy topic', 'aria-label': 'ntfy topic for phone alerts', value: kairosTopic === null ? phone.topic : kairosTopic });
   topic.addEventListener('input', () => { kairosTopic = topic.value; });
   const setPhone = async on => {
+    const phone = await kairosPhoneKept();
+    if (!phone) { kairosRedraw(); return; }
     try { kairosState = (await postJson('/api/kairos/phone', { on, topic: (kairosTopic === null ? phone.topic : kairosTopic).trim() })).state; kairosTopic = null; kairosPhoneNote = on ? 'Phone alerts are on.' : 'Phone alerts are off.'; loadKairosWatch().then(kairosRedraw); }
     catch (e) { kairosPhoneNote = { text: 'Couldn\'t save. A topic name is 8 to 64 letters, digits, - or _.', detail: e.message }; }
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -427,6 +444,8 @@ function renderKairos() {
       const cb = el('input', { type: 'checkbox' });
       cb.checked = !!phone.shops;
       cb.addEventListener('change', async () => {
+        const phone = await kairosPhoneKept();
+        if (!phone) { kairosRedraw(); return; }
         try { kairosState = (await postJson('/api/kairos/phone', { on: !!phone.on, topic: phone.topic || '', shops: cb.checked, foundry: !!phone.foundry })).state; kairosPhoneNote = cb.checked ? 'Rotating shops will be in your phone alerts.' : 'Rotating shops are out of your phone alerts.'; loadKairosWatch().then(kairosRedraw); }
         catch (e) { kairosPhoneNote = plainProblem("Couldn't save that.", e); }
         kairosRedraw();
@@ -439,6 +458,8 @@ function renderKairos() {
       const cb = el('input', { type: 'checkbox' });
       cb.checked = !!phone.foundry;
       cb.addEventListener('change', async () => {
+        const phone = await kairosPhoneKept();
+        if (!phone) { kairosRedraw(); return; }
         try { kairosState = (await postJson('/api/kairos/phone', { on: !!phone.on, topic: phone.topic || '', shops: !!phone.shops, foundry: cb.checked })).state; kairosPhoneNote = cb.checked ? 'Foundry items ready to claim will be in your phone alerts.' : 'Foundry items are out of your phone alerts.'; }
         catch (e) { kairosPhoneNote = plainProblem("Couldn't save that.", e); }
         kairosRedraw();
@@ -476,7 +497,7 @@ function renderKairos() {
         : el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Hide ' + t.name + ' from the checklist', onclick: () => hide(t, true) }, 'Hide'));
   };
   const block = (period, title) => el('div', {}, el('h3', {}, title + ': ' + (list[period].length - list.left[period]) + ' of ' + list[period].length + ' done · resets ' + kairosIn(list.ends[period], now) + ' (' + kairosWhen(list.ends[period]) + ')'),
-    list[period].length ? el('div', { class: 'meter world-done', role: 'img', 'aria-label': (list[period].length - list.left[period]) + ' of ' + list[period].length + ' done' }, el('i', { style: 'width:' + ((list[period].length - list.left[period]) / list[period].length * 100).toFixed(1) + '%' })) : null,
+    list[period].length ? el('div', { class: 'meter world-meter', role: 'img', 'aria-label': (list[period].length - list.left[period]) + ' of ' + list[period].length + ' done' }, el('i', { style: 'width:' + ((list[period].length - list.left[period]) / list[period].length * 100).toFixed(1) + '%' })) : null,
     list[period].length ? el('ul', { class: 'plain' }, ...list[period].map(t => row(t, period))) : el('p', { class: 'dim' }, 'Nothing on this list.'));
   const name = el('input', { class: 'field', type: 'text', maxlength: '80', placeholder: 'A task of your own', 'aria-label': 'Name of a task of your own', value: kairosNewName });
   name.addEventListener('input', () => { kairosNewName = name.value; });
@@ -622,7 +643,7 @@ function renderKairos() {
       // (s58, plan 39 D) The Dark Refractory: The Descendia's tower and The Perita Rebellion (app/js/refractory.js).
       { id: 'refractory', label: 'Dark Refractory', draw: () => typeof refractoryScreen === 'function' ? [refractoryScreen(kairosRedraw)] : [] },
       // (s58, plan 39) The Deep and Temporal Archimedea with this week's missions (app/js/archimedea.js).
-      { id: 'archimedea', label: 'Archimedea', draw: () => typeof archimedeaScreen === 'function' ? [archimedeaScreen(kairosRedraw)] : [] },
+      { id: 'archimedea', label: 'Archimedea', draw: () => typeof archimedeaScreen === 'function' ? [archimedeaScreen(kairosRedraw), ...(typeof archimedeaBelow === 'function' ? archimedeaBelow(kairosRedraw) : [])] : [] },
       { id: 'helminth', label: 'Helminth', draw: kairosHelminthTab },
       { id: 'ahead', label: 'Coming up', draw: or('ahead', 'Nothing is known about the weeks ahead without live game info.') },
       { id: 'calendar', label: '1999 calendar', draw: or('calendar', 'The 1999 calendar needs live game info.') },

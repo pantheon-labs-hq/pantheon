@@ -149,16 +149,32 @@ function settingsNoteDraw() {
   const spot = document.getElementById('settingsNote');
   if (spot) { spot.textContent = settingsNote; spot.hidden = !settingsNote; }
 }
+// (2026-12-27, code review) Settings that could not be read are asked for again (after 2 s, then twice as long each time, a
+// minute at most) until they are. settingsLoaded says they were really read: until then the page shows its defaults, and
+// what is kept whole (SETTINGS_WHOLE) is not saved, as the page's own few would take the place of the player's.
+const SETTINGS_WHOLE = ['keep', 'home', 'desktop', 'siteBrowser'];
+const SETTINGS_UNREAD = 'Pantheon could not read your settings just now, so that change was not saved. Try again in a moment.';
+const SETTINGS_READ_NOW = 'Your settings had not been read yet when you made that change, so it was not saved. They are read now: make it again.';
+let settingsRetryMs = 0;           // how long the wait before the next try is; 0 until one failed
+let settingsRetryWaiting = false;
+function settingsRetry() {
+  if (settingsRetryWaiting) return;
+  settingsRetryWaiting = true;
+  settingsRetryMs = Math.min(60000, settingsRetryMs * 2 || 2000);
+  setTimeout(() => { settingsRetryWaiting = false; if (!settingsLoaded) loadSettings(); }, settingsRetryMs);
+}
 async function loadSettings() {
   let ask = api('/api/settings');
   if (!settingsAskedOnce) { settingsAskedOnce = true; settingsFirstAsk = ask; ask.catch(() => { settingsFirstAsk = null; }); }
-  try { const answer = await ask; userSettings = answer.settings; windowInfo = answer.window || null; settingsNote = answer.settingsNote || ''; } catch (e) { /* keep defaults */ }
+  try {
+    const answer = await ask; userSettings = answer.settings; windowInfo = answer.window || null; settingsNote = answer.settingsNote || '';
+    // (Plan 54) The desktop waits for the saved settings, so it opens with the windows where they were left.
+    settingsLoaded = true;
+  } catch (e) { if (!settingsLoaded) settingsRetry(); }   // the defaults, or what was read before, stay
   settingsNoteDraw();
-  // (Plan 54) The desktop waits for the saved settings, so it opens with the windows where they were left.
-  settingsLoaded = true;
   applyTheme();
   drawTextSize();
-  if (typeof cephalonMount === 'function') cephalonMount();   // the local AI's mark, when it is switched on
+  if (typeof cephalonMount === 'function') cephalonMount();   // Metis' mark, unless it is switched off
 }
 
 // Text size (plan 25): the own window has no browser zoom menu, so the status strip carries the buttons there.
@@ -181,24 +197,46 @@ function drawTextSize() {
   spot.replaceChildren(...(IN_OWN_WINDOW ? [textSizeButtons()] : []));
 }
 
+// Saves some settings, shown at once. True when they were saved. Several may be on their way together: an answer shows
+// what the helper then held with the later changes over it, and a refused one takes back only its own change.
+const settingsSaving = [];
+let settingsAnswered = 0, settingsAsked = 0;   // the newest save answered, and asked: an older answer that comes late is not shown
 async function saveSettings(changes) {
-  const previous = Object.assign({}, userSettings);
+  if (!settingsLoaded) {
+    await loadSettings();
+    if (!settingsLoaded || SETTINGS_WHOLE.some(k => k in changes)) {
+      settingsNote = settingsLoaded ? SETTINGS_READ_NOW : SETTINGS_UNREAD; settingsNoteDraw();
+      if (current === 'settings') show('settings');
+      return false;
+    }
+  }
+  const previous = Object.assign({}, userSettings), turn = ++settingsAsked;
+  settingsSaving.push(changes);
+  let saved = false;
   userSettings = Object.assign({}, userSettings, changes);
   applyTheme();
   try {
     const answer = await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
-    userSettings = answer.settings;
+    settingsSaving.splice(settingsSaving.indexOf(changes), 1);
+    saved = true;
+    if (turn > settingsAnswered) { settingsAnswered = turn; userSettings = Object.assign({}, answer.settings, ...settingsSaving); }
     if (answer.window) windowInfo = answer.window;
     if (typeof answer.settingsNote === 'string') { settingsNote = answer.settingsNote; settingsNoteDraw(); }
   } catch (e) {
-    userSettings = previous;
+    if (!saved) settingsSaving.splice(settingsSaving.indexOf(changes), 1);
+    const back = Object.assign({}, userSettings);
+    for (const k of Object.keys(changes)) if (back[k] === changes[k]) { if (k in previous) back[k] = previous[k]; else delete back[k]; }
+    userSettings = back;
     applyTheme();
     // (2026-12-23, safe settings) Another program held the settings file: nothing was saved, and the page says so.
-    if (e && e.message === 'HTTP 409') { settingsNote = 'Settings could not be saved just now: another program has the settings file open. Try again in a moment.'; settingsNoteDraw(); }
+    settingsNote = e && e.message === 'HTTP 409' ? 'Settings could not be saved just now: another program has the settings file open. Try again in a moment.'
+      : 'That change to your settings could not be saved. Try again in a moment.';
+    settingsNoteDraw();
   }
   drawTextSize();
   if (typeof cephalonMount === 'function') cephalonMount();
   if (current === 'settings') show('settings');
+  return saved;
 }
 
 // Settings on one tab, scrolled to one section, which is marked for a moment (the tiles at the top and the "Go to"
@@ -266,7 +304,7 @@ function renderSettings() {
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
     { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), typeof renderModeratorKey === 'function' ? renderModeratorKey() : null, typeof renderTileShare === 'function' ? renderTileShare() : null, typeof renderErrorShare === 'function' ? renderErrorShare() : null, typeof renderSiteBrowserSettings === 'function' ? renderSiteBrowserSettings() : null, renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
-    { id: 'ai', label: 'Local AI', draw: () => [renderCephalon()] },
+    { id: 'ai', label: 'Cephalon Metis', draw: () => [renderMetisBasic(), renderCephalon()] },
     // (s57, the owner: "Settings gets a new 'Update' tab") Pantheon's own updates (app/js/appupdate.js).
     { id: 'update', label: 'Update', draw: () => [typeof renderAppUpdate === 'function' ? renderAppUpdate() : el('p', { class: 'dim' }, 'Updates are not loaded.')] },
     { id: 'about', label: 'About', draw: () => [renderAbout()] }];
@@ -280,8 +318,8 @@ function renderSettings() {
     ['Game files', gameFileTile(), null, 'data', 'Game files'],
     ['Things to keep', String(typeof PantheonGuard !== 'undefined' && PantheonGuard.keepList ? PantheonGuard.keepList(userSettings.keep).length : 0), null, 'data', 'Things to keep'],
     ['WARFRAME Wiki reading', null, userSettings.wikiData !== 'off', 'data', 'WARFRAME Wiki'], ['Trade prices', null, userSettings.marketPrices !== 'off', 'data', 'Trade prices'],
-    ['Warframe updates', null, userSettings.gameUpdater === 'on', 'updates', 'Warframe updates'], ['Local AI', null, userSettings.cephalon === 'on', 'ai', 'Local AI (Cephalon Metis)'],
-    ['Pantheon updates', typeof appUpdateAvailable === 'function' && appUpdateAvailable() ? appUpdate.latest + ' is out' : null, typeof appUpdateAvailable === 'function' && appUpdateAvailable() ? null : userSettings.appAutoUpdate === 'on', 'update', 'Update']];
+    ['Warframe updates', null, userSettings.gameUpdater === 'on', 'updates', 'Warframe updates'], ['Cephalon Metis', null, userSettings.metisBasic !== 'off', 'ai', 'Cephalon Metis'], ['Local AI', null, userSettings.cephalon === 'on', 'ai', 'Local AI'],
+    ['Pantheon updates', typeof appUpdateAvailable === 'function' && appUpdateAvailable() ? appUpdate.latest + ' is out' : null, typeof appUpdateAvailable === 'function' && appUpdateAvailable() ? null : userSettings.appAutoUpdate !== 'off', 'update', 'Update']];
   const open = openSettingsSection;
   const glance = el('div', { class: 'figures st-glance' }, ...tiles.map(([name, value, on, tab, section]) => el('button', { class: 'figure st-tile' + (on === true ? ' st-on' : on === false ? ' st-off' : ''), type: 'button', 'aria-label': name + ': ' + (on == null ? value : on ? 'on' : 'off') + '. Open its settings', onclick: () => open(tab, section) },
     el('div', { class: 'figure-name' }, name),
@@ -336,15 +374,24 @@ async function cephalonPullPoll() {
   try { const r = await api('/api/cephalon/pull'); const was = cephalonUi.pull && cephalonUi.pull.running; cephalonUi.pull = r.pull || null; if (was || (r.pull && r.pull.running)) cephalonRedraw(); if (r.pull && r.pull.running) setTimeout(cephalonPullPoll, 3000); }
   catch (e) { /* asked again when the page is next drawn */ }
 }
+// (2026-12-27) Metis' built-in answers: on at first, with no AI (engine/metis-basic.js).
+function renderMetisBasic() {
+  const box = el('input', { type: 'checkbox', role: 'switch' });
+  box.checked = userSettings.metisBasic !== 'off';
+  box.addEventListener('change', async () => { await saveSettings({ metisBasic: box.checked ? 'on' : 'off' }); if (typeof cephalonMount === 'function') cephalonMount(); cephalonRedraw(); });
+  return el('section', { class: 'section' }, el('h2', {}, 'Cephalon Metis'),
+    el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Answer basic questions')),
+      el('p', { class: 'dim' }, 'On at first. Press Metis\' mark (\u25c8) in the bottom corner of any page and ask what an item does, where it drops, who sells it, what you own or still need, or what is on in the game now. No AI is used, there is nothing to install, and nothing you ask leaves your PC or is kept.')));
+}
 function renderCephalon() {
   const on = userSettings.cephalon === 'on';
   const box = el('input', { type: 'checkbox', role: 'switch' });
   box.checked = on;
   box.addEventListener('change', async () => { cephalonUi.status = null; cephalonUi.note = ''; await saveSettings({ cephalon: box.checked ? 'on' : 'off' }); cephalonRedraw(); });
-  const kids = [el('h2', {}, 'Local AI (Cephalon Metis)'),
+  const kids = [el('h2', {}, 'Local AI'),
     el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Use an AI that runs on this PC')),
-      el('p', { class: 'dim' }, 'Off at first. Pantheon works the same without it. Switched on, Pantheon talks to an AI program on your own PC (Ollama) and to nothing else: no question, no answer and nothing about your account leaves this computer.'),
-      el('p', { class: 'dim' }, 'What works today: this guide, which gets the AI set up and tested, and Cephalon Metis, a small mark in the corner of every page that opens a question panel. It answers from Pantheon\'s own data (your account, the game data, the shops, the game\'s live info, the page you are on) and only reads.'))];
+      el('p', { class: 'dim' }, 'Off at first, and only for free-form questions: the basic ones above need no AI. Switched on, Pantheon talks to an AI program on your own PC (Ollama) and to nothing else: no question, no answer and nothing about your account leaves this computer.'),
+      el('p', { class: 'dim' }, 'The guide below gets the AI set up and tested. Metis then puts your questions to it, however you word them. It still answers from Pantheon\'s own data (your account, the game data, the shops, the game\'s live info, the page you are on) and only reads.'))];
   // The conversation trail stays readable with the switch off (nothing new is added to it then).
   const trail = () => (typeof cephalonTrailSection === 'function' && typeof PantheonCephalonTools !== 'undefined' ? cephalonTrailSection() : null);
   if (!on || typeof PantheonCephalon === 'undefined') return el('section', { class: 'section' }, ...kids, trail());
@@ -405,11 +452,11 @@ function renderCephalon() {
   // (2026-12-23) Ollama's cloud models are listed as not used, each with why.
   if (a.cloud.length) kids.push(el('p', { class: 'dim' }, el('b', {}, a.cloud.join(', ') + ': '), PantheonCephalon.CLOUD));
   if (a.unchecked.length) kids.push(el('p', { class: 'dim' }, el('b', {}, a.unchecked.join(', ') + ': '), PantheonCephalon.UNCHECKED_LIST));
-  if (a.chosen) kids.push(el('p', { role: 'status' }, el('b', {}, 'Cephalon Metis is on: '), 'its mark (\u25c8) sits in the bottom corner of every page. Press it to ask a question.'));
+  if (a.chosen) kids.push(el('p', { role: 'status' }, el('b', {}, 'Metis uses ' + a.chosen + ': '), 'press its mark (\u25c8) in the bottom corner of any page to ask a question.'));
   kids.push(trail());
   kids.push(plainDetails('settings.cephalon', 'What this does on your PC',
     el('p', { class: 'dim' }, 'With the switch on, Pantheon\'s helper asks the AI program on this PC (the address 127.0.0.1, port 11434) whether it runs and which models it has, reads your graphics card\'s memory, your PC\'s memory and the free disk space to say which model fits, and sends the test question, or a question you ask, when you press the button. A question you ask goes to that program together with what Pantheon looked up for it (for example your Mastery Rank, or which Warframes you own): to the program on this PC, and nowhere else. It never talks to another address, never downloads the program or a model, and never starts or stops the program. Ollama also offers cloud models, which it runs on its own servers: Pantheon never uses one, and refuses one chosen before, so nothing is sent to them.'),
-    el('p', { class: 'dim' }, 'Every question you ask is kept on this PC with its answer, what was looked up for it and your Right or Wrong mark (the conversation trail above), so answers can be looked over and improved. It is a file in Pantheon\'s data folder, sent nowhere; "Delete the trail" removes it.'),
+    el('p', { class: 'dim' }, 'Every question you put to the AI is kept on this PC with its answer, what was looked up for it and your Right or Wrong mark (the conversation trail above), so answers can be looked over and improved. It is a file in Pantheon\'s data folder, sent nowhere; "Delete the trail" removes it.'),
     el('p', { class: 'dim' }, 'With the switch off, none of that happens; a trail already kept stays until you delete it.')));
   return el('section', { class: 'section' }, ...kids.filter(Boolean));
 }
@@ -604,7 +651,7 @@ function renderKeepRules() {
   const G = typeof PantheonGuard !== 'undefined' ? PantheonGuard : null, keep = G ? G.keepList(userSettings.keep) : [];
   const box = el('input', { class: 'field field-small', type: 'text', maxlength: '80', placeholder: 'A name, as the game writes it', 'aria-label': 'Something to keep' });
   const note = el('span', { class: 'dim', role: 'status' });
-  const save = async list => { try { await saveSettings({ keep: G.keepList(list) }); } catch (e) { note.textContent = 'Not saved.'; return; } if (current === 'settings') show('settings'); };
+  const save = list => saveSettings({ keep: G.keepList(list) });   // it draws Settings again, and says there when it could not be saved
   const add = () => { const n = box.value.trim(); if (!n) { note.textContent = 'Type a name first.'; return; } save(keep.concat([n])); };
   box.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
   return el('section', { class: 'section' }, el('h2', {}, 'Things to keep'),
@@ -725,8 +772,33 @@ function renderAbout() {
 
 async function api(path, options) {
   const answer = await fetch(path, Object.assign({ headers: { 'X-Pantheon-Token': TOKEN } }, options || {}));
-  if (!answer.ok && answer.status !== 202) throw new Error('HTTP ' + answer.status);
+  if (!answer.ok && answer.status !== 202) {
+    // (2026-12-27) Nothing can be saved (a full disk, a folder Windows keeps shut): the helper's own words, on every page.
+    if (answer.status === 503) answer.json().then(a => { if (a && a.saveTrouble) saveTroubleShow(a.error); }).catch(() => null);
+    throw new Error('HTTP ' + answer.status);
+  }
   return answer.json();
+}
+
+// (2026-12-27) Lists the helper keeps that a page reads once (saved builds, your history, your calls on rewards). A read
+// that failed was taken for an empty list until the next start: the page said you had none. Now readFailed(name) tells
+// the page so, and the list is read again after 25 seconds (one address can have three readers on the desktop), then after twice as long each time, up to five minutes.
+// done: whether the read worked; again: reads it anew (and draws the page).
+const readsFailed = new Map();   // name -> { wait, timer }
+const READ_AGAIN_MS = 25000, READ_AGAIN_MAX_MS = 5 * 60000;
+const readFailed = name => readsFailed.has(name);
+const READ_FAILED_WORDS = 'couldn\'t be read just now. Pantheon tries again by itself.';
+function readDone(name, done, again) {
+  const had = readsFailed.get(name);
+  if (had) clearTimeout(had.timer);
+  if (done) { readsFailed.delete(name); return; }
+  const wait = had ? Math.min(READ_AGAIN_MAX_MS, had.wait * 2) : READ_AGAIN_MS;
+  readsFailed.set(name, { wait, timer: setTimeout(() => { Promise.resolve().then(again).catch(() => null); }, wait) });
+}
+// Draws a page again after such a read, when it is the one in front and nothing is being typed on it.
+function readShow(page) {
+  const a = typeof document !== 'undefined' ? document.activeElement : null;
+  if (current === page && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) show(page);
 }
 
 // (2026-12-18, perf pass) The answers the helper keeps (the play sessions, the mission ledger, the baseline) are asked
@@ -1562,9 +1634,13 @@ async function loadDrops() {
   // (2026-12-22) Keyed on whether the file is there too: once "Update game data now" fetches it, it is read.
   return lazyLoad('drops', g.build + (g.there ? '' : '|none'), async () => {
     const drops = await g.read();
+    // (2026-12-27) DE's own tables come first where they are downloaded (engine/drops.js): the community copy leaves out
+    // Fornax' bounties and more. Only the index made from them is kept. Without them the copy alone does, as before.
+    let deDrops = null;
+    try { const d = await lazyGameFile('DeDrops'); deDrops = d && d.there && d.build === g.build ? await d.read() : null; } catch (e) { /* the copy alone */ }
     if (catalogueBuild !== g.build) return dropIndex;
-    dropsMissing = !drops;
-    dropIndex = PantheonDrops.buildDropIndex(drops);
+    dropsMissing = !drops && !deDrops;
+    dropIndex = PantheonDrops.buildDropIndex(drops, deDrops);
     communityDrops = drops;
     // (s57) Varzia's relics, when her stock has been read already (kairos.js does it again whenever it is read).
     if (typeof kairosVarziaRelics === 'function') PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics(), { until: typeof kairosVarziaUntil === 'function' ? kairosVarziaUntil() : null });
@@ -1789,9 +1865,19 @@ function refreshAccounts() {
   if (!accountsAgain) accountsAgain = accountsRun.catch(() => { }).then(() => { accountsAgain = null; return refreshAccounts(); });
   return accountsAgain;
 }
+// (2026-12-27) What a failed read leaves: what is on the page for this account stays (one missed answer emptied the
+// missions, or took the whole account away), and it is asked for again: the lists at the next look, ten seconds later,
+// the account itself after a wait that grows to ten minutes. A read of it that failed once was never tried again.
+let accountListsKey = '';   // the account the missions, tallies and relic reads on the page are for
+const accountRetry = { at: 0, wait: 0, key: '', logs: false };   // key: the account on the page; logs: only its Helminth logs are missing
+function accountReadFailed() {
+  accountRetry.wait = Math.min(600000, accountRetry.wait * 2 || 10000);
+  accountRetry.at = Date.now() + accountRetry.wait;
+}
 async function refreshAccountsNow() {
   if (accountsForce) { accountsForce = false; accountsSignature = ''; }
-  try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
+  // (Not answered now: what was answered before still stands, and so does the page.)
+  try { accountsStatus = await api('/api/accounts'); } catch (e) { if (accountsStatus) return; accountsStatus = null; }
   const metaNow = currentAccountMeta();
   // (2026-12-19, data convergence step 2e) What the page keeps in this browser for one account follows the account
   // chosen: the pages holding it are told (PantheonAccountStorage.onSwitch) before anything is drawn again. Not when
@@ -1800,23 +1886,27 @@ async function refreshAccountsNow() {
   // (2026-12-20, start requests) The catalogue does not wait for the account's other answers (the baseline took 0.6 s
   // before it, at start): asked now, it loads while they come; awaited below as before.
   if (metaNow && dataStatus && dataStatus.current) loadCatalogue().catch(() => { /* asked again below, and its error kept there */ });
-  try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
+  const keyNow = metaNow ? metaNow.key : '';
+  try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { if (accountPlayKey !== keyNow) accountPlay = null; }
   accountPlayAsked = true;
-  accountPlayKey = metaNow ? metaNow.key : '';
+  accountPlayKey = keyNow;
   const missionsFor = metaNow ? metaNow.key + '|' + (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : 'none') : null;
-  if (!metaNow) { killGames = {}; missionTallies = []; accountMissions = []; accountStays = []; accountMissionsFor = null; }
+  if (!metaNow || accountListsKey !== keyNow) { killGames = {}; missionTallies = []; accountMissions = []; accountStays = []; accountMissionsFor = null; accountListsKey = keyNow; }
+  if (!metaNow) { /* no account: nothing to ask for */ }
   else if (missionsFor !== accountMissionsFor || Date.now() - accountMissionsAt > 60000) {
-    try { const read = PantheonPlay.apart((await apiKept('/api/missions?key=' + metaNow.key)).missions); accountMissions = PantheonPlay.tidy(read.missions); accountStays = read.stays; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissions = []; accountStays = []; accountMissionsFor = null; }
-    try { relicReadsKept = (await api('/api/relic-reads')).reads || []; } catch (e) { relicReadsKept = []; }
-    try { killGames = PantheonPlay.keptKills({ missions: accountMissions, stays: accountStays }, (await api('/api/account/kill-check?key=' + metaNow.key)).games); } catch (e) { killGames = {}; }
-    try { missionTallies = (await apiKept('/api/account/mission-tallies?key=' + metaNow.key)).rows || []; } catch (e) { missionTallies = []; }   // (2026-12-25) for the summary card (mission-card.js)
+    try { const read = PantheonPlay.apart((await apiKept('/api/missions?key=' + metaNow.key)).missions); accountMissions = PantheonPlay.tidy(read.missions); accountStays = read.stays; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissionsFor = null; }
+    try { relicReadsKept = (await api('/api/relic-reads')).reads || []; } catch (e) { accountMissionsFor = null; }
+    try { killGames = PantheonPlay.keptKills({ missions: accountMissions, stays: accountStays }, (await api('/api/account/kill-check?key=' + metaNow.key)).games); } catch (e) { accountMissionsFor = null; }
+    try { missionTallies = (await apiKept('/api/account/mission-tallies?key=' + metaNow.key)).rows || []; } catch (e) { accountMissionsFor = null; }   // (2026-12-25) for the summary card (mission-card.js)
   }
   const playSig = (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : '') +
     ':' + accountMissions.length + ':' + (accountMissions[0] ? accountMissions[0].id + '/' + accountMissions[0].endedAt : '') +
     ':' + missionTallies.length + '/' + (missionTallies.length ? missionTallies[missionTallies.length - 1].endedAt : '') + ':' + Object.keys(killGames).length;
   accountsReadData = true;   // (from here this run goes by dataStatus as it is now: a newer one needs another run)
   const signature = JSON.stringify(accountsStatus) + '|' + playSig + '|' + accountLoadedFor + '|' + (dataStatus && dataStatus.current ? dataStatus.current.build : '');
-  if (signature === accountsSignature) return; // nothing changed: don't redraw (keeps open sections and scroll)
+  const again = accountRetry.at > 0 && Date.now() >= accountRetry.at;   // a read of this account that failed is due again
+  if (signature === accountsSignature && !again) return; // nothing changed: don't redraw (keeps open sections and scroll)
+  if (again) accountRetry.at = 0;   // set anew if it fails again
   accountsSignature = signature;
   const meta = currentAccountMeta();
   if (meta) { try { accountBaseline = await apiKept('/api/account/baseline?key=' + meta.key); } catch (e) { accountBaseline = null; } baselineAgainReset(meta.key); }   // (2026-12-23) a new ask: the tries start again
@@ -1829,7 +1919,7 @@ async function refreshAccountsNow() {
     const bought = ee && Array.isArray(ee.purchases) && ee.purchases.length ? pricedPurchases(ee.purchases).rows : [], traded = (ee && ee.trades) || [];
     const since = bought.map(r => r.at + ':' + r.count + ':' + ((r.match && r.match.state) || '')).join(',') + ';' + traded.map(t => t.at).join(',');
     const stamp = since + '|' + meta.key + '|' + meta.importedAt + '|' + dataStatus.current.build + '|' + (ee ? ee.lastAt + ':' + ee.missions : '') + '|' + (meta.profileAt || 0) + '|' + userSettings.deCheck + userSettings.deFill;
-    if (stamp !== accountLoadedFor) {
+    if (stamp !== accountLoadedFor || (again && accountRetry.logs)) {
       try {
         const cat = await loadCatalogue();
         const inv = await api('/api/account/file?key=' + meta.key + '&name=inventory.json');
@@ -1876,11 +1966,20 @@ async function refreshAccountsNow() {
         // The helper's infusion log (session s32): every import with a Helminth infusion, kept whole; (s57) and its
         // feeding log: every import where a secretion changed (game-helminth.js deduces the feeds). (2026-12-20) Both
         // asked at once; either may not be there yet (an account with no Helminth change since: a 404, read as none).
-        const logOf = name => api('/api/account/file?key=' + meta.key + '&name=' + name).then(v => (Array.isArray(v) ? v : []), () => []);
-        [accountInfusionLog, accountFeedingLog] = await Promise.all([logOf('infusions.json'), logOf('feedings.json')]);
+        // (2026-12-27) Any other failure is not "none": the log on the page stays, if it is this account's.
+        let unread = false;
+        const same = accountRetry.key === meta.key;
+        const logOf = (name, had) => api('/api/account/file?key=' + meta.key + '&name=' + name).then(v => (Array.isArray(v) ? v : []), e => { if (/\b404\b/.test(String(e && e.message))) return []; unread = true; return same ? had : []; });
+        [accountInfusionLog, accountFeedingLog] = await Promise.all([logOf('infusions.json', accountInfusionLog), logOf('feedings.json', accountFeedingLog)]);
+        accountRetry.key = meta.key; accountRetry.logs = unread;
+        if (unread) accountReadFailed(); else { accountRetry.at = 0; accountRetry.wait = 0; }
         accountLoadedFor = stamp;
         accountsSignature = JSON.stringify(accountsStatus) + '|' + playSig + '|' + accountLoadedFor + '|' + dataStatus.current.build;
-      } catch (e) { account = null; accountInventory = null; accountInventoryNow = null; accountProblem = String((e && e.message) || e); }
+      } catch (e) {
+        // (An older copy of this account is better than none; another account's never stays.)
+        accountReadFailed(); accountRetry.logs = false;
+        if (!account || accountRetry.key !== meta.key) { account = null; accountInventory = null; accountInventoryNow = null; accountProblem = String((e && e.message) || e); }
+      }
     }
   } else if (!meta) { account = null; accountInventory = null; accountInventoryNow = null; accountRecord = null; accountLoadedFor = null; accountProblem = ''; }
   // The header's tabs count what is left to do: drawn again when the account or the mission history has changed.
@@ -2189,7 +2288,7 @@ function purchaseInventory(r) { return PantheonPurchases.inventoryText(r, purcha
 // A priced purchase in words: "2 x Syndicate Relic Pack, 40,000 Red Veil standing" (or "price not known").
 function purchaseText(r) {
   const p = PantheonPurchases.priceText(r), why = PantheonPurchases.matchText(r), low = t => t.charAt(0).toLowerCase() + t.slice(1), open = r.match && r.match.state === 'unmatched';
-  return (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.seller ? ' from ' + r.seller : '') + (p ? ', ' + p : open ? ', ' + low(why) + (r.extra ? ' (' + low(r.extra) + ')' : '') : r.extra ? ', ' + low(r.extra) : ', price not known')
+  return (r.count > 1 ? r.count + ' x ' : '') + r.name + (r.gift ? ' as a gift' : '') + (r.seller ? ' from ' + r.seller : '') + (p ? ', ' + p : open ? ', ' + low(why) + (r.extra ? ' (' + low(r.extra) + ')' : '') : r.extra ? ', ' + low(r.extra) : ', price not known')
     + (r.outcome === 'done' ? '' : ' (not seen to finish)') + (!open && why ? '. ' + why : '') + (purchaseInventory(r) ? '. ' + purchaseInventory(r) : '');
 }
 // (2026-12-25) An item's id by the name a trade's lines give it (blueprints and parts by their whole name); null when none.
@@ -2536,7 +2635,7 @@ function renderMuninn() {
     };
     f.addEventListener('input', draw); draw();
     // (On a tab of its own a list is shown open.)
-    const box = el('details', { class: 'diff section' }, el('summary', {}, title + ' (' + items.length + ')'), el('div', { class: 'row-actions' }, f), wrap);
+    const box = el('details', { class: 'diff section' }, el('summary', {}, title + ' (' + items.length.toLocaleString(PantheonFormat.locale()) + ')'), el('div', { class: 'row-actions' }, f), wrap);
     box.open = true;
     return box;
   };
@@ -2584,13 +2683,19 @@ function missionTypeLabel(t) {
   return PantheonKairos.missionType(t);
 }
 function placeLabel(a) {
+  // (2026-12-27) A name with no planet is only the title shown as the mission began: an alert's own ("Gift From The Lotus")
+  // or the node's in capitals. The star chart's name for the node goes first.
+  if (a.name && !a.planet && a.kind === 'mission' && a.node && catalogue) {
+    const row = catalogue.find(r => r.id === String(a.node) && r.category === 'Star chart node');
+    if (row) return row.name + (row.entry && row.entry.systemName ? ' (' + PantheonExplore.planetName(row.entry.systemName) + ')' : '');
+  }
   if (a.name) return PantheonExplore.planetName(PantheonLabels.mission(a.name)) + (a.planet ? ' (' + PantheonExplore.planetName(a.planet) + ')' : '');
   const node = a.node ? String(a.node).replace(/_HUB$/, '') : '';
   if (node && catalogue) {
     const row = catalogue.find(r => r.id === node && r.category === 'Star chart node');
     if (row) return row.name + (row.entry && row.entry.systemName ? ' (' + PantheonExplore.planetName(row.entry.systemName) + ')' : '');
   }
-  return node || a.hub ? PantheonLabels.name(node || a.hub) : '';   // (2026-12-18, labels) a hub or node code as words, never the code
+  return node || a.hub ? PantheonLabels.placed(node) || PantheonLabels.name(node || a.hub) : '';   // (2026-12-18, labels) a hub or node code as words, never the code
 }
 function spanLabel(ms) { if (ms == null) return '—'; const m = ms / 60000; return m < 1 ? '<1 min' : (m < 60 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h'); }
 // (2026-12-19, the sessions answer split) /api/eelog sends each session without its places (`places`: how many); a
@@ -2902,7 +3007,9 @@ function loadMissionChecks() {
   const meta = currentAccountMeta();
   if (!meta || missionChecksFor === meta.key) return;
   missionChecksFor = meta.key;
-  api('/api/missionchecks?key=' + meta.key).then(r => { missionChecksOk = r.ok || {}; if (current === 'lachesis') show('lachesis'); }).catch(() => { missionChecksOk = {}; });
+  missionChecksOk = {};   // (another account's marks are not this one's)
+  api('/api/missionchecks?key=' + meta.key).then(r => { if (missionChecksFor !== meta.key) return; missionChecksOk = r.ok || {}; readDone('missionChecks', true); if (current === 'lachesis') show('lachesis'); })
+    .catch(() => { if (missionChecksFor === meta.key) readDone('missionChecks', false, () => { missionChecksFor = null; loadMissionChecks(); }); });
 }
 async function setMissionCheckOk(id, rule, ok) {
   const meta = currentAccountMeta();
@@ -2939,7 +3046,9 @@ function loadRewardCalls() {
   const meta = currentAccountMeta();
   if (!meta || rewardCallsFor === meta.key) return;
   rewardCallsFor = meta.key;
-  api('/api/rewardcalls?key=' + meta.key).then(r => { rewardCalls = r.calls || {}; if (current === 'lachesis') show('lachesis'); }).catch(() => { rewardCalls = {}; });
+  rewardCalls = {};
+  api('/api/rewardcalls?key=' + meta.key).then(r => { if (rewardCallsFor !== meta.key) return; rewardCalls = r.calls || {}; readDone('rewardCalls', true); if (current === 'lachesis') show('lachesis'); })
+    .catch(() => { if (rewardCallsFor === meta.key) readDone('rewardCalls', false, () => { rewardCallsFor = null; loadRewardCalls(); }); });
 }
 async function setRewardCall(windowKey, item, call) {
   const meta = currentAccountMeta();
@@ -3245,12 +3354,13 @@ function renderLachesis() {
     el('div', { class: 'figures' }, ...lastRows.map(([k, val]) => el('div', { class: 'figure' + (val && val.nodeType ? ' figure-wide' : '') }, el('div', { class: 'figure-name' }, k), el('div', { class: 'figure-value lach-fact' }, val)))),
     el('p', { class: 'dim' }, rewardNote(last)),
     el('h3', {}, 'What you used'), usedBars || el('div', { class: 'table-wrap' }, lastUsed), usedBars ? plainDetails('lachesis.usedTable', 'As a table, with the XP from its own use', el('div', { class: 'table-wrap' }, lastUsed)) : null,
+    typeof missionRadio === 'function' ? missionRadio(last) : null,   // (2026-12-28) who said what on the radio, and when
     plainDetails('lachesis.used', 'How we worked it out', el('p', { class: 'dim' }, 'Every equipped weapon gets an even share of squad and ability XP, so only XP from its own kills shows it was used. For the Warframe it is the XP from its abilities.'))));
 
   if (!ms.length) { parts.splice(-1, 0, filters, el('p', { class: 'dim' }, 'No missions match these filters.')); return parts; }
 
   // Totals and solo/squad
-  const t = P.totals(ms), ss = P.soloSquad(ms);
+  const t = P.totals(ms), ss = P.soloSquad(ms), whole = n => n.toLocaleString(PantheonFormat.locale());
   // (Redesign, s57) The summary as pictures: missions and time, a ring of how many succeeded, solo against squad as
   // one bar, the Steel Path share; the words stay under them.
   const C0 = typeof PantheonCharts !== 'undefined' ? PantheonCharts : null;
@@ -3258,12 +3368,12 @@ function renderLachesis() {
     el('div', { class: 'hero' },
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Missions'),
         el('div', { class: 'ebisu-left' }, C0 ? C0.scoreRing(t.succeeded, t.count || 1, { size: 84, text: Math.round(t.succeeded / Math.max(1, t.count) * 100) + '%', label: 'succeeded', colour: 'var(--ok)' }) : null,
-          el('div', {}, el('div', { class: 'hero-num' }, el('b', {}, String(t.count)), el('span', {}, spanLabel(t.timeMs) + ' in all')),
-            el('div', { class: 'hero-sub' }, t.steelPath + ' Steel Path (' + Math.round(t.steelPath / Math.max(1, t.count) * 100) + '%) \u00b7 ' + t.credits.toLocaleString(PantheonFormat.locale()) + ' credits from rewards')))),
+          el('div', {}, el('div', { class: 'hero-num' }, el('b', {}, whole(t.count)), el('span', {}, spanLabel(t.timeMs) + ' in all')),
+            el('div', { class: 'hero-sub' }, whole(t.steelPath) + ' Steel Path (' + Math.round(t.steelPath / Math.max(1, t.count) * 100) + '%) \u00b7 ' + t.credits.toLocaleString(PantheonFormat.locale()) + ' credits from rewards')))),
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Solo and in a squad'),
         C0 ? C0.stackedBar([{ label: 'Solo', value: ss.solo.count }, { label: 'Squad', value: ss.squad.count }], { label: 'Solo and squad missions' }) : null,
         el('div', { class: 'hero-sub' }, 'Average time: solo ' + spanLabel(ss.solo.avgMs) + ', in a squad ' + spanLabel(ss.squad.avgMs) + '. Preferred type: ' + (missionTypeLabel(P.preferredType(ms)) || '\u2014') + '.'))),
-    el('p', { class: 'dim' }, t.count + PantheonFormat.word(t.count, ' mission · ', ' missions · ') + spanLabel(t.timeMs) + ' · ' + t.succeeded + ' succeeded · ' + t.steelPath + ' Steel Path · ' + t.credits.toLocaleString(PantheonFormat.locale()) + ' credits from rewards' + (t.alerts ? ' · ' + t.alerts + PantheonFormat.word(t.alerts, ' alert', ' alerts') : '')),
+    el('p', { class: 'dim' }, whole(t.count) + PantheonFormat.word(t.count, ' mission · ', ' missions · ') + spanLabel(t.timeMs) + ' · ' + whole(t.succeeded) + ' succeeded · ' + whole(t.steelPath) + ' Steel Path · ' + t.credits.toLocaleString(PantheonFormat.locale()) + ' credits from rewards' + (t.alerts ? ' · ' + t.alerts + PantheonFormat.word(t.alerts, ' alert', ' alerts') : '')),
     staysDetails(accountStays),
     ...(Object.keys(t.fixedItems).length ? [el('p', {}, 'From alert and fixed rewards: ' + Object.entries(t.fixedItems).map(([k, n]) => n.toLocaleString(PantheonFormat.locale()) + ' ' + itemTypeName(k)).join(', '))] : []),
   ));
@@ -3275,7 +3385,7 @@ function renderLachesis() {
   const fullCh = changeLines(fullPairs, 30);
   const rwKids = [el('h2', {}, 'Rewards'),
     // Plan 22 (s50): what was earned and spent as chips with their pictures, not as a run of text.
-    el('p', {}, rw.fullCount ? 'Earned over ' + rw.fullCount + PantheonFormat.word(rw.fullCount, ' mission: ', ' missions: ') : 'No rewards counted yet. They count once AlecaFrame checks your inventory before and after a mission.',
+    el('p', {}, rw.fullCount ? 'Earned over ' + whole(rw.fullCount) + PantheonFormat.word(rw.fullCount, ' mission: ', ' missions: ') : 'No rewards counted yet. They count once AlecaFrame checks your inventory before and after a mission.',
       rw.fullCount ? (fullCh.gained.length ? changeChips(fullCh.gained, 30) : 'nothing') : null),
     ...(fullCh.spent.length ? [el('p', {}, 'Spent or used up: ', changeChips(fullCh.spent, 30))] : [])];
   for (const w of rw.windows.slice(0, 10)) {
@@ -3308,7 +3418,9 @@ function renderLachesis() {
   // Layer 5: what the log reading corrected by itself and what it could not settle (the missions' checks).
   const checkCard = missionChecksSection(raw);   // last on its tab: the player's missions come first
 
-  // Reward audit (P2.5): every gain checked against DE's own drop tables.
+  // Reward audit (P2.5): every gain checked against DE's own drop tables. While they are missing, the reason stands
+  // under the same heading: a line without one is on every tab of the page (sectionsToTabs).
+  const checkWaits = text => el('section', { class: 'card section' }, el('h2', {}, 'How sure are these rewards?'), el('p', { class: 'dim', role: 'status' }, text));
   if (auditIndex) {
     // Checked on the gains as read: what was moved out of the rewards (R146) still shows here as not explained.
     const asRead = ms.map(m => m.changesAsRead ? Object.assign({}, m, { changes: m.changesAsRead }) : m);
@@ -3329,17 +3441,17 @@ function renderLachesis() {
       el('li', {}, u.name + ' ×' + u.total.toLocaleString(PantheonFormat.locale()) + (u.times > 1 ? ' (' + u.times + ' times)' : '') + ': ' + (u.where ? 'drops elsewhere: ' + u.where : 'on no drop table (crafted, bought, traded or a login reward?)')))));
     const cmp = communityDrops ? PantheonAudit.compareWithCommunity(auditIndex, communityDrops) : null;
     details.push(el('p', { class: 'dim' }, 'Checked against DE\'s drop tables of ' + (auditIndex.lastUpdate || 'unknown date') + ' (' + auditIndex.titles.missionRewards.length + ' mission tables'
-      + (cmp ? '; the community copy lacks ' + cmp.missing.length + ' of them, mostly Railjack extras' : '') + '). Enemy drops are matched to any enemy, not yet only the mission\'s faction; endless rotations are not yet checked against time played.'
+      + (cmp ? '; the community copy lacks ' + cmp.missing.length + ' of them' : '') + '). Enemy drops are matched to any enemy, not yet only the mission\'s faction; endless rotations are not yet checked against time played.'
       + (la.unnamed.length ? ' ' + la.unnamed.length + ' gained item' + PantheonFormat.word(la.unnamed.length, ' has', 's have') + ' no name in the game data and ' + PantheonFormat.word(la.unnamed.length, 'is', 'are') + ' left out.' : '')));
     akids.push(plainDetails('lachesis.audit', 'Details', ...details));
     parts.push(el('section', { class: 'card section' }, ...akids));
   } else if (lazyDeDropsThere() && lazyState('audit') === 'reading') {
     // (bug hunt 4) DE's drop tables are there and being read: not "not downloaded yet".
-    parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading DE\'s drop tables to check the rewards…'));
+    parts.push(checkWaits('Reading DE\'s drop tables to check the rewards…'));
   } else if (lazyDeDropsThere() && lazyState('audit') === 'failed') {
-    parts.push(el('p', { class: 'dim', role: 'status' }, 'Couldn\'t read DE\'s drop tables, so rewards aren\'t checked. They are read again when you open this page.'));
+    parts.push(checkWaits('Couldn\'t read DE\'s drop tables, so rewards aren\'t checked. They are read again when you open this page.'));
   } else {
-    parts.push(el('p', { class: 'dim' }, 'Drop tables aren\'t downloaded yet, so rewards aren\'t checked. Mímir downloads them with the game data.'));
+    parts.push(checkWaits('Drop tables aren\'t downloaded yet, so rewards aren\'t checked. Mímir downloads them with the game data.'));
   }
 
   parts.push(renderExplorer(all));
@@ -3417,7 +3529,7 @@ function renderLachesis() {
       (k.exact ? '' : '~') + Number(k.kills).toLocaleString(PantheonFormat.locale()) + (k.own ? ' yours' : ''));
   };
   const killCol = listed.some(m => killGames[m.id]);
-  // (2026-12-25) The missions whose map is kept (the newest 300): a button opens it, with the playback.
+  // (2026-12-25) The missions whose map is kept (the newest 300, and all of the last week): a button opens it, with the playback.
   const mapOf = typeof lachesisTrailMaps === 'function' ? lachesisTrailPairs(all, lachesisTrailMaps(last)) : {};
   const mapCol = listed.some(m => mapOf[m.startedAt]);
   const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), mapCol ? el('th', {}, 'Map') : null, el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), killCol ? el('th', {}, 'Kills') : null, relicCol ? el('th', {}, 'Relic rewards') : null));
@@ -3431,6 +3543,7 @@ function renderLachesis() {
   }
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > listed.length ? ' (newest ' + listed.length + ' of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt),
     ms.length > listed.length ? el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => { lachesisView.listed = most + 100; show('lachesis'); } }, 'Show more missions') : null));
+  if (typeof lachesisReplaySection === 'function') parts.push(lachesisReplaySection(all, last));   // the last week's maps, each with its playback
   // (2026-12-12) The enemies each mission made (from the game's log, since 0.1.79) and what they can drop, for the
   // mission picked (the newest by default); the same tables as Heimdall's (heimdall.js enemyDropParts).
   const withEnemies = ms.filter(m => m.enemies && Object.keys(m.enemies).length).sort((x, y) => (y.startedAt || 0) - (x.startedAt || 0));
@@ -3442,7 +3555,8 @@ function renderLachesis() {
     parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Enemies and drops'), el('label', { class: 'dim' }, 'Mission ', sel),
       chosen.siphons ? el('p', {}, heimdallSiphons(chosen.siphons)) : null,
       ...enemyDropParts(chosen.enemies, { h: 'h3', info: chosen.enemyInfo, onReady: () => { if (current === 'lachesis') show('lachesis'); } })));
-  }
+  } else parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Enemies and drops'),
+    el('p', { class: 'dim' }, 'No mission here has its enemies recorded yet. With mission tracking on, the enemies of each mission you play show here, with what they can drop.')));
   // (s59) The bounties, stage by stage, from the game's log (app/js/bounty-records.js).
   const bountyCount = typeof PantheonBounties !== 'undefined' ? PantheonBounties.bountyRuns(ms).length : 0;
   if (typeof bountySections === 'function') parts.push(...bountySections(ms));
@@ -3452,9 +3566,10 @@ function renderLachesis() {
   if (checkCard) parts.push(checkCard);
   return typeof sectionsToTabs === 'function' ? sectionsToTabs('lachesis', parts, [
     { id: 'last', label: 'Last mission', titles: ['Last mission'] },
+    { id: 'replays', label: 'Map replays', titles: ['Map replays'] },
     { id: 'rewards', label: 'Rewards', titles: ['Summary', 'Rewards', 'How sure are these rewards?'], top: filters },
     { id: 'types', label: 'By mission type', titles: ['By mission type', /^Missions/], top: filters, count: ms.length || null },
-    { id: 'loadouts', label: 'Loadouts', titles: ['What you used most', 'Loadouts per mission type'], top: filters },
+    { id: 'loadouts', label: 'Loadouts', titles: ['What you used most', 'Loadouts per mission type', 'Loadouts you play'], top: filters },
     { id: 'enemies', label: 'Enemies and drops', titles: ['Enemies and drops'] },
     { id: 'explore', label: 'Explore', titles: ['Explore your missions'] },
     { id: 'bounties', label: 'Bounties', titles: ['Bounty records', /^Bounties played/, 'Bounty stages'], count: bountyCount || null },
@@ -3519,8 +3634,9 @@ function renderItemDetailNow(row) {
     const s = (row.entry && row.entry.Stats) || {};
     const g = (row.entry && row.entry.General) || {};
     const fac = PantheonDrops.enemyFaction(row.entry);
-    parts.push(el('p', {}, g.Type ? g.Type + ' · ' : null, factionBadge(fac.display, 's'), fac.overridden && fac.damageClass !== fac.display ? ' (takes ' + fac.damageClass + ' faction damage)' : null));
-    parts.push(el('p', {}, 'Base level ' + (s.BaseLevel ?? '?') + (s.SpawnLevel != null ? ' (usually met from level ' + s.SpawnLevel + ')' : '') + ' · health ' + (s.Health ?? '-') + ' · shield ' + (s.Shield ?? '-') + ' · armor ' + (s.Armor ?? '-') + (s.Multis ? ' · ' + [].concat(s.Multis).join(', ') : '')));
+    const num = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v).toLocaleString(PantheonFormat.locale()));
+    parts.push(el('p', {}, factionBadge(fac.display, 's'), fac.overridden && fac.damageClass !== fac.display ? ' (takes ' + fac.damageClass + ' faction damage)' : null, g.Type ? ' · ' + g.Type : null));
+    parts.push(el('p', {}, 'Base level ' + (s.BaseLevel ?? '?') + (s.SpawnLevel != null ? ' (usually met from level ' + s.SpawnLevel + ')' : '') + ' · ' + (num(s.Health) ? num(s.Health) + ' health' : 'health not known') + ' · ' + (num(s.Shield) || 'no') + ' shields · ' + (num(s.Armor) || 'no') + ' armor' + (s.Multis ? ' · ' + [].concat(s.Multis).join(', ') : '')));
     // Weaknesses of its health class, from the wiki's damage-type table.
     const weak = wiki && wiki.damage ? PantheonDrops.factionTable(wiki.damage).get(fac.damageClass) : null;
     if (weak) {
@@ -3590,6 +3706,12 @@ function renderItemDetailNow(row) {
     const levelStats = row.entry && Array.isArray(row.entry.levelStats) ? { [hit ? hit[0] : '']: row.entry.levelStats } : null;
     if (hit) parts.push(renderAbilities({ name: hit[1].frame || row.name, list: [Object.assign({ name: hit[0] }, hit[1])], levelStats }));
   }
+  // (2026-12-27) A place on the star chart: its mission and what that gives. It is nothing to own, set as a goal or build,
+  // so none of the parts below are for it; they said "You don't have it" and "Doesn't drop" of a mission.
+  if (row.category === 'Star chart node' && typeof mimirPlaceParts === 'function') {
+    parts.push(...mimirPlaceParts(row));
+    return el('section', { class: 'card detail' }, ...parts);
+  }
   // What it is built from and what it goes into, with pictures.
   if (typeof mimirRecipeParts === 'function' && !row.category.startsWith('Enemy')) { try { parts.push(...mimirRecipeParts(row)); } catch (e) { parts.push(itemPanelProblem('what it is built from', e)); } }
   // (Index plan step 3) Your copy: owned or not, its copies' ranks and Forma, mastered, the saved builds that use it
@@ -3631,8 +3753,10 @@ function renderItemDetailNow(row) {
     parts.push(el('h3', {}, 'Where to get it'), panelState({ state: 'loading', text: 'Reading the drop tables to see where it drops\u2026' }));
     loadDrops().catch(() => { /* drawn again as failed */ });
   } else if (!row.category.startsWith('Enemy')) {
-    parts.push(el('p', { class: 'dim' }, 'Doesn\'t drop. It\'s probably bought, built or a reward the drop tables don\'t cover.'));
+    parts.push(el('h3', {}, 'Where to get it'), el('p', { class: 'dim' }, 'The drop tables don\'t list it.'));
   }
+  // (2026-12-27) Who sells it, which dojo lab researches it, and the other ways: the same tables and words as Goals.
+  if (!row.category.startsWith('Enemy') && typeof mimirWaysPart === 'function') { try { parts.push(mimirWaysPart(row, sources.length > 0 || !dropIndex)); } catch (e) { parts.push(itemPanelProblem('where it is sold', e)); } }
   // (2026-12-25) How farming it has gone so far (droptrack-ui.js).
   if (typeof dropTrackItemPart === 'function') { try { parts.push(dropTrackItemPart(row)); } catch (e) { parts.push(itemPanelProblem('your runs for it', e)); } }
   if (how.length) parts.push(plainDetails('mimir.item', 'How we worked it out', ...how));
@@ -4411,6 +4535,12 @@ function show(id) {
     return;
   }
   if (id === 'tiles' && typeof renderTiles === 'function') { swapMain(main, renderTiles(), id); return; }   // (plan 56b) Daedalus, the level tiles (tiles.js)
+  if (id === 'review' && typeof renderReviewPage === 'function') {
+    // What Pantheon learned, for the player to judge (app/js/review.js). Not redrawn under a box being typed in.
+    if (main.contains(document.activeElement) && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) && main.dataset.view === id) return;
+    swapMain(main, renderReviewPage(), id);
+    return;
+  }
   if (id === 'sites' && typeof renderSitesPage === 'function') { swapMain(main, renderSitesPage(), id); return; }   // (2026-12-19) Iris, the site browser (site-browser.js)
   if (id === 'huginn') {
     // DE's news and patch notes (app/js/huginn.js); it redraws itself when its data arrives.
@@ -4484,6 +4614,23 @@ function show(id) {
   );
 }
 
+// (2026-12-27) A card over every page while Pantheon can't save, in the helper's words; gone when saving works again.
+// Closed by the player it stays away until the words change or the next failed save.
+let saveTroubleClosed = '';
+function saveTroubleShow(text, fromStatus) {
+  let box = document.getElementById('saveTrouble');
+  if (!text) { if (box) box.remove(); saveTroubleClosed = ''; return; }
+  if (fromStatus && saveTroubleClosed === text) return;
+  if (box && box.dataset.text === text) return;
+  if (box) box.remove();
+  saveTroubleClosed = '';
+  box = el('aside', { id: 'saveTrouble', class: 'upd-notice save-trouble', role: 'alert', 'data-text': text },
+    el('div', { class: 'upd-head' }, el('b', {}, 'Pantheon can\'t save'),
+      el('button', { class: 'btn btn-quiet btn-tiny upd-close', type: 'button', 'aria-label': 'Close this message', onclick: () => { saveTroubleClosed = text; box.remove(); } }, '\u2715')),
+    el('div', {}, text));
+  document.body.append(box);
+}
+
 async function refreshStatus() {
   const strip = document.getElementById('helperStatus');
   try {
@@ -4492,6 +4639,8 @@ async function refreshStatus() {
     const data = await answer.json();
     const changed = JSON.stringify(data.gameBuild) !== JSON.stringify(lastStatus && lastStatus.gameBuild) || !lastStatus;
     lastStatus = data;
+    if (typeof appUpdateAsk === 'function') appUpdateAsk(data.updateAsk || '');
+    saveTroubleShow(data.saveTrouble || '', true);
     strip.className = 'status ' + (data.worldOk ? 'status-ok' : 'status-wait');
     strip.textContent = data.worldOk ? 'Helper connected' : 'Helper connected, world state not reached';
     document.getElementById('versionInfo').textContent = 'Pantheon ' + data.version + (data.gameBuild ? ' · game ' + data.gameBuild : '');

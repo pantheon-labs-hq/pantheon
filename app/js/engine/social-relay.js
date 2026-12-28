@@ -68,6 +68,8 @@
       // (Moderation, 2026-12-22) The relay's terms and privacy pages, once published: https addresses only.
       terms: pageUrl(o.terms), privacy: pageUrl(o.privacy), termsVersion: Number.isSafeInteger(o.termsVersion) && o.termsVersion > 0 ? o.termsVersion : null,
       termsDate: typeof o.termsDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.termsDate) ? o.termsDate : null,
+      posts: pageUrl(o.postsPage),   // (2026-12-27) the page for posts in a browser (posts-browser.js); null: the relay has none
+      publicPosts: o.publicPosts === true,   // public posts (public-posts.js) are open
       limits: o.limits && typeof o.limits === 'object' ? o.limits : {}
     };
   }
@@ -143,7 +145,7 @@
     }
     if (n.k === 'mod.notice') {
       const until = Number(d.until) > 0 ? ' until ' + global.PantheonFormat.when(Number(d.until)) : '';
-      return 'A moderator ' + ({ warn: 'warned this identity', limit: 'limited this identity', ban: 'banned this identity', unban: 'lifted a ban on this identity', unlimit: 'lifted a limit on this identity' }[d.what] || 'acted on this identity') + until + '.'
+      return 'A moderator ' + ({ warn: 'warned this identity', limit: 'limited this identity', ban: 'banned this identity', unban: 'lifted a ban on this identity', unlimit: 'lifted a limit on this identity', remove: 'removed a public post of yours' }[d.what] || 'acted on this identity') + until + '.'
         + (d.reason ? ' Reason: ' + String(d.reason).slice(0, 200) + '.' : '') + (d.notice ? ' ' + String(d.notice).slice(0, 600) : '') + (d.appeal ? ' To appeal: ' + String(d.appeal).slice(0, 200) + '.' : '');
     }
     return null;

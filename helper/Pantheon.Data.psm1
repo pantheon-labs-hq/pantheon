@@ -17,6 +17,7 @@
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) tries again on 5xx and timeouts
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:DataUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:DataMaxBytes = 64MB
@@ -113,7 +114,7 @@ function Get-PantheonBytes {
         # Raw bytes always: .Content turns some answers into text, which corrupts binary files. (Kept in a box, not
         # given back down the pipeline, so they stay one byte array.)
         $box = @{ bytes = $null }
-        [void](Invoke-PantheonWithRetry -Kind 'export' -Action { $box.bytes = (Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec).RawContentStream.ToArray() })
+        [void](Invoke-PantheonWithRetry -Kind 'export' -Action { $box.bytes = (Invoke-PantheonWebRead -Uri $Source -TimeoutSec $TimeoutSec).RawContentStream.ToArray() })
         return , $box.bytes
     }
     return [System.IO.File]::ReadAllBytes($Source)
@@ -161,7 +162,7 @@ function Write-PantheonDataLog {
     $logDir = Join-Path $Settings.DataRoot 'logs'
     if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
     $entry = [ordered]@{ at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); url = $Url; ok = $Ok; bytes = $Bytes; problem = $Problem }
-    [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), (($entry | ConvertTo-Json -Compress) + "`n"), $script:DataUtf8)
+    try { [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), (($entry | ConvertTo-Json -Compress) + "`n"), $script:DataUtf8) } catch { Write-Verbose 'the request was not noted' }
 }
 
 function Repair-PantheonExportText {

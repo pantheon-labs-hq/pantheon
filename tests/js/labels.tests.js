@@ -133,4 +133,12 @@
     L.noArticle('The Hollow Vein') === 'Hollow Vein' && L.noArticle('Heavy Gunner') === 'Heavy Gunner' &&
     L.inSentence('The New War') === 'The New War' && L.noArticle('The Old Blood Login Music') === 'The Old Blood Login Music' && L.inSentence('Steel Meridian') === 'Steel Meridian' &&
     L.inSentence('Thermia') === 'Thermia' && L.inSentence(null) === '');
+  // (2026-12-27) DE's export has no Railjack nodes: a Void Storm read "Crew Battle Node 502".
+  T('Labels: a star chart node the export leaves out is named with its place; amp blueprints after what they make; a tag inside a name leaves the space', () => {
+    const rows = PantheonGameData.buildCatalogue({ ExportWeapons: { ExportWeapons: [{ uniqueName: '/Lotus/Weapons/OperatorAmplifiers/Set1/MadeBarrel', name: 'Madeup Prism', productCategory: 'OperatorAmps' }] },
+      ExportRecipes: { ExportRecipes: [{ uniqueName: '/Lotus/Weapons/OperatorAmplifiers/Set1/MadeBarrelBlueprint', resultType: '/Lotus/Weapons/OperatorAmplifiers/Set1/MadeBarrel' }] },
+      ExportResources: { ExportResources: [{ uniqueName: '/Lotus/Types/Made/Binder', name: 'Made-a-Style<RETRO_TM> Binder' }] } }), name = id => rows.find(r => r.id.endsWith(id)).name;
+    return L.placed('CrewBattleNode502') === 'Sover Strait (Earth Proxima)' && L.placed('SolNode802') === 'Elite Sanctuary Onslaught' && L.placed('EarthToMarsJunction') === 'Mars Junction (Earth)' &&
+      L.placed('SolNode1') === '' && L.placed('constructor') === '' && L.placed(null) === '' && name('MadeBarrelBlueprint') === 'Madeup Prism Blueprint' && name('Binder') === 'Made-a-Style Binder' && PantheonCodex.tidyName('<ARCHWING> Odonata') === 'Odonata';
+  });
 })(window.PantheonTest);

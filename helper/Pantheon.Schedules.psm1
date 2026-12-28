@@ -16,6 +16,7 @@ Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:SchedUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:SchedMaxBytes = 4MB
@@ -75,7 +76,7 @@ function Update-PantheonSchedule {
     $problem = ''; $bytes = 0L; $kept = New-Object System.Collections.Generic.List[string]; $noAnswer = $false
     try {
         if ($isWeb) {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:SchedTimeoutSec -UserAgent 'Pantheon'
+            $answer = Invoke-PantheonWebRead -Uri $source -TimeoutSec $script:SchedTimeoutSec -UserAgent 'Pantheon' -MaxBytes $script:SchedMaxBytes
             $raw = $answer.RawContentStream.ToArray()
         } else {
             # (2026-12-20, soak) A file source that is not there is said so plainly (Get-Item wrote its own error to the

@@ -64,6 +64,8 @@
   }
   // ---- end ----
 
-  const EXPECTED = '1591a6ac 29c28517 e8252a19 9941162a d74f3ee9 d4f6199c ccb14eda 0b7784a2 85aae11d 68c0d0f6 f157beb8 ac6864f5 a48dfbe5 b2caf6bb 119497fc 165fdccc 5876d0ef 3f87229f b3d37567 6bc1a431 eed3690d 97fa3143 651b94bc b77db84d 190ee487 00e9bbdf 4463edb6 ea31ec4f 67455174 9877daaa f2d53a09 14165158 e8cabcf3 352aa74b 3544b2b2 cc7ef3d8 97c2c963 6be403fa e94c518a 9841292a';
-  T('status speed pass: forty made-up fights give the same numbers as before the pass, to the last bit', () => statusFingerprints(S, W) === EXPECTED);
+  // (2026-12-27: worked out again after the damage check: armour by its square root, the target's share of a Blast at ten
+  // stacks, the freeze of 10 Cold stacks, the shield gate and the tick's fixed 1; see damage-sources.tests.js. The same day again: rare statuses, area parts; worked-examples.tests.js. And statuses on critical hits, by the chance of the moment.)
+  const EXPECTED = 'df723c57 16050b23 33603edd e649b2d6 b80e4d45 1a587ac9 768738e1 7781d892 b06cb19e 36f0857a 7b0d575c c5950b7d 11eaff92 5679b7e0 4e446ae8 0307e8ab 5876d0ef 4d79c6cf d333af02 3a048056 fd119f71 f445b123 b2438f88 a55dc0ec 31b7b93a d19ca5d3 9cd53c0d e00d1f99 c49f11da eb1dd2b3 e1d4aaa4 6b6cbe96 fe9b1113 08418ecd 907eef00 e956a5a5 dfcb963e 70fbd3b0 908d7788 2518298d';
+  T('status speed pass: forty made-up fights give the same numbers as when they were last worked out, to the last bit', () => statusFingerprints(S, W) === EXPECTED);
 })(window.PantheonTest);

@@ -255,6 +255,24 @@
       /C\(\)\.slotsFromAccount\(c, own\.polarity\)/.test(companionSrc) && /polarities: C\(\)\.heldPolarities\(state\.pols, C\(\)\.slotsOf\(c\)\)/.test(companionSrc) && /C\(\)\.fitSlots\(c, slots, state\.pols/.test(companionSrc) &&
       /pols: C\(\)\.heldPolarities\(b\.polarities/.test(companionSrc) && /C\(\)\.keepWeaponBuild\(old, weaponBuildSaved\(/.test(companionSrc) && /C\(\)\.withMissingPrecepts\(idx\.mods\)/.test(companionSrc) && /!C\(\)\.isVenari\(c\)/.test(companionSrc);
   });
+  // (2026-12-28) "Loadouts don't include the Warframe's exalted items."
+  const typeOf = own => s => (s.itemId ? own[s.itemId] || '' : s.type);
+  T('what the Warframe brings is added when the loadout names none of it, on the config that goes with the Warframe\'s, and worked out afresh until chosen by hand', () => {
+    const X = '/Lotus/Powersuits/Made/Blade', Y = '/Lotus/Powersuits/Made/Pet', own = { [BLADE]: X, [GUN2]: Y }, blade = { id: X, own: { id: BLADE, builds: [{ config: 0 }, { config: 1 }] } }, pet = { id: Y, own: { id: GUN2, builds: [{ config: 2 }] } };
+    const bare = [{ id: id('e'), name: 'None', items: { frame: FRAME }, configs: { frame: 1 } }], lo = L.fromPreset(bare[0], null), got = L.withCarried(lo, [blade, pet], bare, typeOf(own)), again = L.withCarried(got, [blade, pet], bare, typeOf(own));
+    const said = L.withCarried(lo, [blade], presets, typeOf(own)).slots.exalted, turned = L.withCarried(Object.assign({}, got, { slots: Object.assign({}, got.slots, { frame: Object.assign({}, got.slots.frame, { config: 0 }) }) }), [blade], bare, typeOf(own));
+    const hand = Object.assign({}, got, { slots: Object.assign({}, got.slots, { exalted: Object.assign({}, got.slots.exalted, { config: 0, comes: false }) }) }), kept = L.fromSaved(JSON.parse(JSON.stringify(L.toSaved(got, {})))).loadout;
+    return !lo.slots.exalted && got.slots.exalted.itemId === BLADE && got.slots.exalted.config === 1 && got.slots.exalted2.itemId === GUN2 && got.slots.exalted2.config === 2 && again === got
+      && said.config === 0 && said.configFrom === 'Multipurpose' && turned.slots.exalted.config === 0 && !turned.slots.exalted2 && L.withCarried(hand, [blade, pet], bare, typeOf(own)).slots.exalted.config === 0
+      && kept.slots.exalted.comes === true && L.withCarried(kept, [], bare, typeOf(own)).slots.exalted === undefined;
+  });
+  T('what an in-game loadout names stays as it is; a Warframe you don\'t own brings its items bare or with its build\'s mods; an item that cannot be told keeps its place', () => {
+    const X = '/Lotus/Powersuits/Made/Blade', Y = '/Lotus/Powersuits/Made/Pet', own = { [BLADE]: X }, named = L.fromPreset(presets[0], null), theirs = L.put(L.empty(), 'frame', { type: '/Lotus/Powersuits/Made/Made' });
+    const both = L.withCarried(named, [{ id: X, own: { id: BLADE, builds: [{ config: 1 }] } }, { id: Y }], presets, typeOf(own)), b = { weapon: Y, mods: [] }, bare = L.withCarried(theirs, [{ id: X, own: null }, { id: Y, build: b }], presets, typeOf(own));
+    return L.withCarried(named, [{ id: X }], presets, typeOf(own)) === named && both.slots.exalted === named.slots.exalted && both.slots.exalted2.type === Y && L.withCarried(named, [{ id: X }], presets, () => '') === named
+      && bare.slots.exalted.type === X && bare.slots.exalted.itemId === '' && bare.slots.exalted.config === null && !bare.slots.exalted.build && bare.slots.exalted2.build === b && !L.put(bare, 'frame', { type: '/Lotus/Other' }).slots.exalted
+      && L.withCarried(L.empty(), [{ id: X }], [], typeOf({})).slots.exalted === undefined && L.withCarried(null, [], [], null) === null;
+  });
   // (2026-12-25) Brysko's Corecracker, Laika and her weapon opened blank from a loadout: which of their configs goes on.
   T('a carried item opens with the config its Warframe config\'s in-game loadout uses, the one you have on first', () => {
     const P = (name, active, frame, exalted, blade) => ({ name, active, items: { frame: FRAME, exalted: GUN2, exalted2: BLADE }, configs: { frame, exalted, exalted2: blade } });
@@ -307,7 +325,7 @@
     const noWiki = run('forgeClawsWeapons', { forgeList: () => sentinels, wiki: null })();
     const ok2 = claws.map(r => r.uniqueName).join() === '/Lotus/Powersuits/Khora/Kavat/KhoraKavatPowerSuit#claws,/Lotus/Types/Game/CatbrowPet/Made#claws' &&
       claws[0].totalDamage === 40 && claws[1].totalDamage === 10 && noWiki.map(r => r.name).join() === 'Venari claws';
-    const ok3 = /PantheonCompanion\.withMissingPrecepts\(mods\)/.test(src.slice(src.indexOf('\nfunction buildForgeIndex('), src.indexOf('\nfunction forgeModularWeapon('))) && /companionForgeList\(\)\.find\(x => x\.uniqueName === PantheonCompanion\.benchId\(item\)\)/.test(src) &&
+    const ok3 = /PantheonCompanion\.withMissingPrecepts\(mods\)/.test(src.slice(src.indexOf('\nfunction buildForgeIndex('), src.indexOf('\nfunction forgeModularWeapon('))) && /companionForgeList\(\)\.find\(z => z\.uniqueName === x\.benchId\)/.test(src) && /one\.benchId = PantheonCompanion\.benchId\(item\)/.test(src) &&
       !/companionForgeList\(\)\.find\(x => x\.uniqueName === item\.type\)/.test(src);
     return ok1 && ok2 && ok3;
   });
@@ -336,5 +354,36 @@
     const out = O.toLink('F', b, tbl, null, { slug: 'x' }), out2 = O.toLink('F', none, tbl, null, { slug: 'x' });
     return b.polarities.mods[7] === 'AP_ANY' && b.polarities.mods[6] === '' && b.polarities.mods[5] === 'AP_ATTACK' && b.polarities.aura === '' && b.polarities.exilus === 'AP_ANY' &&
       back(out)[0][2] === 9 && back(out)[1][2] === 0 && back(out)[9][2] === 9 && back(out2)[8][2] === 0;
+  });
+})(window.PantheonTest);
+
+// (2026-12-28) What one part of a loadout adds to another item (app/js/engine/loadout-adds.js), and which set mods count.
+(function (T0) {
+  const T = (name, fn) => T0('loadout adds: ' + name, fn), P = window.PantheonLoadoutAdds, L = window.PantheonLoadout;
+  const mode = (crit, hit, heavy, types) => ({ stats: [{ key: 'critChance', label: 'Critical chance', unit: '%', value: crit, full: crit * 2 }],
+    attacks: [{ name: 'Normal attack', own: [], types: types || [{ type: 'Slash', value: hit, full: hit }], total: hit, totalFull: hit }, { name: 'Heavy attack', own: [], types: [], total: heavy, totalFull: heavy * 12 }] });
+  T('a part that raises every attack alike is one line, with what it gives in the arsenal and with every condition met', () => {
+    const now = P.rowsOfMode(mode(20, 150, 750)), less = P.rowsOfMode(mode(10, 100, 500)), all = P.changes(now, less), f = P.fold(all, now), by = k => f.find(c => c.key === k);
+    return all.length === 3 && f.length === 2 && by('critChance').arsenal === 10 && by('critChance').allOn === 20 && by('0|total').arsenal === 50 && by('0|total').every === 'every' && !by('1|total');
+  });
+  T('an attack that gains by another share keeps its line; what is the same is left out; a taken away part can also cost something', () => {
+    const now = P.rowsOfMode(mode(20, 150, 1000)), less = P.rowsOfMode(mode(20, 100, 1200)), f = P.fold(P.changes(now, less), now);
+    return f.map(c => c.key + ' ' + c.arsenal).join() === '0|total 50,1|total -200' && P.changes(now, now).length === 0;
+  });
+  T('a damage type is listed only when the part brings it', () => {
+    const now = P.rowsOfMode(mode(20, 150, 750, [{ type: 'Slash', value: 100, full: 100 }, { type: 'Heat', value: 50, full: 50 }])), less = P.rowsOfMode(mode(20, 100, 500, [{ type: 'Slash', value: 90, full: 90 }]));
+    const t = P.changes(now, less).filter(c => c.type);
+    return t.length === 1 && t[0].type === 'Heat' && t[0].arsenal === 50;
+  });
+  T('a loadout with one part left out is a new one, and the one given stays as it was', () => {
+    const cfg = { mods: [{ type: '/a', rank: 3 }, null, { type: '/b', rank: 1 }, { type: '/r', riven: 'x' }], aura: { type: '/c', rank: 5 }, arcanes: [{ type: '/d', rank: 5 }, { type: '/e', rank: 2 }], extra: [] };
+    const lo = { slots: { frame: { type: '/f', config: 0 }, melee: { type: '/m' } } }, was = JSON.stringify([lo, cfg]), parts = P.partsOf('frame', cfg);
+    const cut = parts.map(p => P.without(lo, cfg, p).slots.frame.over), sh = P.without(lo, cfg, { slot: 'frame', where: 'shards', at: 1 }, [{ colour: 'Azure' }, { colour: 'Amber' }]).slots.frame;
+    return parts.map(p => p.type).join() === '/c,/a,/b,/d,/e' && cut[0].aura === null && cut[2].mods[2] === null && cut[2].mods[0].type === '/a' && cut[3].arcanes.map(a => a.type).join() === '/e' &&
+      sh.shards[0].colour === 'Azure' && sh.shards[1] === null && JSON.stringify([lo, cfg]) === was;
+  });
+  T('set mods: an exalted weapon counts the Warframe\'s and the companion\'s, not the regular weapons\', nor they its (Update 38.5)', () => {
+    const gear = [{ slot: 'frame', sets: ['S'] }, { slot: 'melee', sets: ['S', 'S', 'S'] }, { slot: 'exalted', sets: ['S'] }, { slot: 'companion', sets: ['S'] }], n = own => L.setPieces(gear, own).pieces.S;
+    return n('exalted') === 2 && n('melee') === 2 && n('primary') === 5 && n(null) === 6;
   });
 })(window.PantheonTest);

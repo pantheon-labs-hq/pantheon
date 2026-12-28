@@ -15,6 +15,7 @@ Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:WikiUtf8 = New-Object System.Text.UTF8Encoding($false)
 # (perf pass 3, 2026-12-18; since 2026-12-26 on a thread of its own, Pantheon.OutsideReads.psm1) The wiki was read on the helper's thread when the page asked. Each kind of read (the stock
@@ -64,7 +65,7 @@ function Invoke-PantheonWikiRequest {
     $wait = $script:WikiGapMs - ($now - $script:WikiLastRequestMs)
     if ($wait -gt 0 -and $wait -le $script:WikiGapMs) { Start-Sleep -Milliseconds $wait }
     $script:WikiLastRequestMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    try { $answer = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $script:WikiTimeoutSec -UserAgent 'Pantheon/1.0' }
+    try { $answer = Invoke-PantheonWebRead -Uri $Url -TimeoutSec $script:WikiTimeoutSec -UserAgent 'Pantheon/1.0' -MaxBytes 33554432 }
     catch {
         if (Test-PantheonSourceNoAnswer -Exception $_.Exception) { Set-PantheonSourceDown -Book $script:WikiDown -Source $Url -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
         throw

@@ -56,6 +56,10 @@
       && near(eq.energy, 1.1 * 50 * orbs / 60) && near(eq.health, 1.1 * 25 * 2 / 60) && near(eq.energyShare, eq.energy / energy);
   });
 
+  T('economy: a share of the maximum a second counts for as long as it lasts after each trigger (12% of 300 health a second for 3 s, 10 times a minute: 18 a second), and never for more than all the time', () => {
+    const with3s = seconds => ctx({ companionMods: ['Medi-Ray'], entries: entries.map(e => (e.name === 'Medi-Ray' ? Object.assign({}, e, { duration: seconds, gives: [Object.assign({ rate: true }, e.gives[0])] }) : e)) });
+    return near(E.measure(with3s(3), {}).health - 2.5, 0.12 * 300 * 0.5) && near(E.measure(with3s(20), {}).health - 2.5, 0.12 * 300);
+  });
   T('economy: a companion mod only counts with a companion: Medi-Ray heals 12% of 300 health each of 10 times a minute (6 a second) when it is on the companion, nothing when it is not', () => {
     const on = E.measure(ctx({ companionMods: ['Medi-Ray'] }), {}), off = E.measure(ctx(), {});
     return near(on.health - off.health, 0.12 * 300 * 10 / 60) && near(off.health, 2.5);

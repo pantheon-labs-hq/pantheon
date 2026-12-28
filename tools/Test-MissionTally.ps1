@@ -39,7 +39,7 @@ try {
         $l }
     $close = { param($Live, [int]$Sec) $Live.activity.state = 'ended'; $Live.activity.endedAt = $zeroMs + 1000 * $Sec }
 
-    $live = & $feed (@($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($who -f 25, 7, ('MadeUpTenno' + [char]0xE000)), ($who -f 25, 8, 'OtherTenno')) + @(1..20 | ForEach-Object { $agent -f (30 + $_), $_, 2 }) + @(($down -f 60, 'MadeUpTenno'), ($down -f 70, 'OtherTenno'), ($down -f 80, 'MadeUpTenno')))
+    $live = & $feed (@($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($who -f 25, 7, ('"MadeUpTenno\uE000"' | ConvertFrom-Json)), ($who -f 25, 8, 'OtherTenno')) + @(1..20 | ForEach-Object { $agent -f (30 + $_), $_, 2 }) + @(($down -f 60, 'MadeUpTenno'), ($down -f 70, 'OtherTenno'), ($down -f 80, 'MadeUpTenno')))
     Update-PantheonMissionTally -Settings $set -Live $live -KillsOf $kills
     $during = Test-Path -LiteralPath $file
     & $close $live 200

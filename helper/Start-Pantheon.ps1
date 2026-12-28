@@ -1,5 +1,7 @@
 # Starts the Pantheon helper. Run by Start-Pantheon.cmd; see helper\Pantheon.Helper.psm1.
 # Exit code 3: the reason it could not start was written in the window, and Start-Pantheon.cmd keeps the window open.
+# Exit code 5 (2026-12-28): it stopped because of an error. In the first minute of a version just installed, the installed copy's
+# launcher then starts the version before it (Pantheon.AppUpdate.psm1: New-PantheonInstallLauncher), so no message is shown here.
 if ("$($ExecutionContext.SessionState.LanguageMode)" -ne 'FullLanguage') {
     # Windows (Smart App Control, or a rule on a work or school PC) limits what scripts may do; Pantheon needs all of it.
     Write-Host 'Pantheon could not start: Windows limits what scripts may do on this PC.'
@@ -29,7 +31,9 @@ try {
 } catch {
     # (without this the reason would stand in a window nobody sees)
     Write-Host "Pantheon stopped: $($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)"
-    if ($note) { [void][Pantheon.StartNote]::Tell("Pantheon stopped because of an error:`n`n$($_.Exception.Message)`n`nStart it again. If it keeps happening, see pantheon-labs-hq.com/help or ask on Discord.") }
+    $code = 5
+    $back = $env:PANTHEON_BEFORE -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..\..\previous.txt'))
+    if ($note -and -not $back) { [void][Pantheon.StartNote]::Tell("Pantheon stopped because of an error:`n`n$($_.Exception.Message)`n`nStart it again. If it keeps happening, see pantheon-labs-hq.com/help or ask on Discord.") }
 } finally {
     if ($note) { [Pantheon.StartNote]::Close() }
     if ($mode -ge 0) { [Pantheon.HelperWindow]::GiveBack($mode) }

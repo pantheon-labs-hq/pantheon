@@ -1,0 +1,62 @@
+# Once a week: the next set of common map tiles (tools/Publish-Tiles.ps1 says what it does and what stops it), written to the
+# branch "tiles", which players' Pantheons read. It publishes by itself (the owner, 2026-12-27). Only in the public
+# repository; everywhere else it is skipped, which costs nothing.
+# What it reads: the branch as it is, the owner's reviewed rooms there, and the map tiles players sent, from Pantheon's
+# relay. The relay lets this one workflow in by the identity token GitHub gives each run (id-token below): there is no
+# password or key. What it may change: this repository's files; it only ever pushes the branch "tiles".
+# By hand (Actions > map tiles > Run workflow): back takes the older set with that number back and rests the weekly run;
+# resume goes on after that; force lets one unusually large week through. A run that stops tells the owner by email.
+name: map tiles
+on:
+  schedule:
+    - cron: '40 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      back:
+        description: Take back to the set with this number
+        default: ''
+      resume:
+        description: Go on after a set was taken back
+        type: boolean
+        default: false
+      force:
+        description: Let an unusually large change through
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: tiles
+  cancel-in-progress: false
+jobs:
+  tiles:
+    if: github.repository == 'pantheon-labs-hq/pantheon' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the branch, or begin it
+        run: |
+          if git fetch --depth 1 origin tiles; then git worktree add -B tiles ../tiles FETCH_HEAD
+          else git worktree add --detach --no-checkout ../tiles && cd ../tiles && git checkout --orphan tiles && git rm -rfq --cached . ; fi
+      - name: Make the set
+        shell: pwsh
+        env:
+          BACK: ${{ inputs.back }}
+          RESUME: ${{ inputs.resume }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $with = @{ Set = '../tiles'; Relay = 'https://relay.pantheon-labs-hq.com' }
+          if ($env:BACK) { $with.Back = [int]$env:BACK }
+          if ($env:RESUME -eq 'true') { $with.Resume = $true }
+          if ($env:FORCE -eq 'true') { $with.Force = $true }
+          tools/Publish-Tiles.ps1 @with | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+      - name: Publish it
+        working-directory: ../tiles
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Map tiles, $(date -u +%F)"
+          git push origin tiles

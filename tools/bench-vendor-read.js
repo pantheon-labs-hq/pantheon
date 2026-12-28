@@ -70,6 +70,7 @@ function spoil(r, p, k, other) {
       if (r() < (both ? (other ? 0.12 : 0.85) : 0.02) * k) { x += t.indexOf(m[4]) * 11; t = m[4]; }   // the number dropped whole
       else if (r() < 0.03 * k) t = m[1] + m[2] + ' ' + m[3] + ' ' + m[4];                     // the slash lost
       else if (r() < 0.015 * k) t = m[1] + m[2] + '1' + m[3] + ' ' + m[4];                    // the slash read as 1
+      else if (m[3].includes(',') && r() < 0.015 * k) t = m[1] + m[2] + '/' + m[3].replace(',', r() < 0.5 ? '1' : '') + ' ' + m[4];   // the price's comma read as 1, or lost (a real panel, 2026-12-27)
     }
     t = t.split('').map(ch => { const l = LOOK[ch.toLowerCase()]; return l && r() < 0.006 * k ? l : ch; }).join('');
     if (r() < 0.004 * k) return;

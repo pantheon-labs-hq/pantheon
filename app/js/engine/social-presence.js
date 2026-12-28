@@ -14,7 +14,7 @@
   const GAP_MS = 2 * 60000;        // published on change, at most every 2 minutes
   const REFRESH_MS = 10 * 60000;   // and again every 10 while unchanged, so it does not lapse
   const DAY_MAX = 400;             // at most 400 a day (the relay takes 500 publishes a day for everything)
-  const clip = v => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60);
+  const clip = v => String(v || '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 60);
 
   // What the player is doing, from /api/live's view (null when EE.log reading is off): Warframe not running is "in
   // Pantheon"; a hub or a mission under way names it; anything else while the game runs is "in Warframe".
@@ -75,7 +75,7 @@
     return out.filter(g => g.list.length);
   }
   // The lines to paste in Warframe's chat (Pantheon never types into the game).
-  const name = n => String(n || '').replace(/[\s\u0000-\u001f\u007f]/g, '');
+  const name = n => String(n || '').replace(/[\s\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
   const inviteLine = n => (name(n) ? '/invite ' + name(n) : null);
   const whisperTo = n => (name(n) ? '/w ' + name(n) + ' ' : null);
 

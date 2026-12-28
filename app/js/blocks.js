@@ -1234,7 +1234,7 @@ function subTabs(page, tabs, opts) {
   };
   tabs.forEach(t => {
     const btn = el('button', { class: 'subtab', type: 'button', role: 'tab', id: 'subtab-' + page + '-' + t.id, onclick: () => show(t.id, false) }, t.label,
-      t.count == null ? null : el('span', { class: 'subtab-count' }, String(t.count)));
+      t.count == null ? null : el('span', { class: 'subtab-count' }, typeof t.count === 'number' ? t.count.toLocaleString(PantheonFormat.locale()) : String(t.count)));
     btn.addEventListener('keydown', e => { const to = B.tabByKey(ids, t.id, e.key); if (to) { e.preventDefault(); show(to, true); } });
     buttons.set(t.id, btn);
     bar.append(btn);

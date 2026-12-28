@@ -118,10 +118,10 @@
       const abilities = (e.abilities || []).map(a => a && a.abilityName).filter(Boolean);
       if (abilities.length) { facts.abilities = abilities; words.push(it.name + '\'s abilities are ' + abilities.join(', ') + '.'); }
       if (facts.health != null) words.push('At rank 0 it has ' + n0(facts.health) + ' health, ' + n0(facts.shield) + ' shields, ' + n0(facts.armor) + ' armor and ' + n0(facts.energy) + ' energy.');
-    } else if (it.kind === 'Mod') {
+    } else if (it.kind === 'Mod' || (it.kind === 'Arcane' && e.levelStats)) {
       for (const k of ['rarity', 'compatName', 'baseDrain', 'fusionLimit']) if (e[k] != null) facts[k] = e[k];
       const top = Array.isArray(e.levelStats) && e.levelStats.length ? e.levelStats[e.levelStats.length - 1] : null;
-      const effect = top && Array.isArray(top.stats) ? top.stats.map(s => String(s).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()).join('; ') : '';
+      const effect = top && Array.isArray(top.stats) ? top.stats.map(s => String(s).replace(/<[^>]+>/g, '').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim()).join('; ') : '';
       if (effect) { facts.effectAtMaxRank = effect; words.push('At max rank ' + it.name + ' gives: ' + effect + '.'); }
       if (e.compatName) words.push('It fits: ' + String(e.compatName).toLowerCase() + '.');
     } else if (e.totalDamage != null || e.criticalChance != null) {
@@ -156,7 +156,7 @@
       words.push(it.name + ' needs Mastery Rank ' + need + '.' + (hasAccount ? ' Your Mastery Rank is ' + mr + ': ' + (mr >= need ? 'high enough to use it.' : 'not high enough, ' + (need - mr) + ' short.') : ''));
     }
     // Whether the player owns it.
-    if (hasAccount && it.kind !== 'Mod' && it.kind !== 'Resource') {
+    if (hasAccount && it.kind !== 'Mod' && it.kind !== 'Resource' && it.kind !== 'Arcane') {   // (the account's gear list holds none of these)
       const o = ownedBy(ctx, it.name);
       out.playerOwnsIt = o.exact.length > 0;
       words.push(o.exact.length ? 'You own ' + it.name + (o.exact[0].rank != null ? ', at rank ' + o.exact[0].rank : '') + (o.exact[0].forma != null ? ', with ' + o.exact[0].forma + ' Forma on it' : '') + '.' : 'You do not own ' + it.name + '.' + (o.nearNames.length ? ' You do own ' + o.nearNames.join(' and ') + ', which is a different item.' : ''));

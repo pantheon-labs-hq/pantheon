@@ -16,7 +16,7 @@
 # What it refuses: a pick that is not in the shape below, a file it cannot read (the .prev copy, then no picks).
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Read- and Save-PantheonOwnFile: a list read and saved whole
 
 $script:AlertUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:AlertKeyPattern = '^[A-Za-z0-9:_/.-]{3,300}$'
@@ -96,6 +96,9 @@ function ConvertTo-PantheonAlertPicks {
         incursions = (Select-PantheonAlertTexts -Values (Get-PantheonAlertProp $Value 'incursions') -Pattern $words -Max 40)
         circuit = (Select-PantheonAlertTexts -Values (Get-PantheonAlertProp $Value 'circuit') -Pattern $words -Max 60)
         items = $items.ToArray()
+        # (2026-12-28) Radio lines, by what they are about or who speaks. Told by Pantheon.Radio.psm1 as they come, in the
+        # mission; nothing here waits for them, so Get-PantheonAlertNeeds leaves them out.
+        lines = (Select-PantheonAlertTexts -Values (Get-PantheonAlertProp $Value 'lines') -Pattern '^(topic|who):[A-Za-z0-9 ''.-]{2,40}$' -Max 100)
     }
 }
 
@@ -115,21 +118,20 @@ function Get-PantheonAlerts {
     foreach ($candidate in @($path, ($path + '.prev'))) { $fi = New-Object System.IO.FileInfo($candidate); if ($fi.Exists) { $stamp += '|' + $fi.Length + '|' + $fi.LastWriteTimeUtc.Ticks } }
     if ($script:AlertKept -and $script:AlertKept.stamp -ceq $stamp) { return $script:AlertKept.state }
     $state = $null
-    foreach ($candidate in @($path, ($path + '.prev'))) {
-        if ($state -or -not [System.IO.File]::Exists($candidate)) { continue }
-        try {
-            $data = [System.IO.File]::ReadAllText($candidate, $script:AlertUtf8) | ConvertFrom-Json
-            if ($null -eq $data) { continue }
-            $sent = @{}
-            $kept = Get-PantheonAlertProp $data 'sent'
-            if ($kept -is [System.Management.Automation.PSCustomObject]) {
-                foreach ($p in @($kept.PSObject.Properties | Select-Object -First 600)) { $ms = 0L; if ($p.Name -match $script:AlertKeyPattern -and [long]::TryParse([string]$p.Value, [ref]$ms) -and $ms -gt 0) { $sent[$p.Name] = $ms } }
-            }
-            $state = @{ picks = (ConvertTo-PantheonAlertPicks -Value (Get-PantheonAlertProp $data 'picks')); sent = $sent }
-        } catch { $state = $null }
+    $data = Read-PantheonOwnFile -Path $path -Needs 'picks'
+    # Held by another program: what this run last read, and nothing kept from the older copy.
+    $held = Test-PantheonOwnFileHeld -Path $path
+    if ($held -and $script:AlertKept -and $script:AlertKept.path -ceq $path) { return $script:AlertKept.state }
+    if ($data) {
+        $sent = @{}
+        $kept = Get-PantheonAlertProp $data 'sent'
+        if ($kept -is [System.Management.Automation.PSCustomObject]) {
+            foreach ($p in @($kept.PSObject.Properties | Select-Object -First 600)) { $ms = 0L; if ($p.Name -match $script:AlertKeyPattern -and [long]::TryParse([string]$p.Value, [ref]$ms) -and $ms -gt 0) { $sent[$p.Name] = $ms } }
+        }
+        $state = @{ picks = (ConvertTo-PantheonAlertPicks -Value (Get-PantheonAlertProp $data 'picks')); sent = $sent }
     }
     if (-not $state) { $state = @{ picks = (ConvertTo-PantheonAlertPicks -Value $null); sent = @{} } }
-    $script:AlertKept = @{ stamp = $stamp; state = $state }
+    if (-not $held) { $script:AlertKept = @{ stamp = $stamp; path = $path; state = $state } }
     return $state
 }
 
@@ -138,9 +140,7 @@ function Save-PantheonAlerts {
     $path = Get-PantheonAlertsPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; picks = $Picks; sent = $Sent }) -Depth 8
-    $tmp = $path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $json, $script:AlertUtf8)
-    Move-PantheonFileOver -From $tmp -To $path -Prev ($path + '.prev')
+    Save-PantheonOwnFile -Path $path -Json $json
     $script:AlertKept = $null
 }
 
@@ -158,7 +158,7 @@ function Add-PantheonAlertsSent {
     param($Settings, [string[]]$Marks, [long]$NowMs)
     $state = Get-PantheonAlerts -Settings $Settings
     $all = @{}; foreach ($k in $state.sent.Keys) { $all[$k] = $state.sent[$k] }
-    foreach ($m in $Marks) { $all[$m] = $NowMs }
+    foreach ($m in $Marks) { $all[$m] = $NowMs; $state.sent[$m] = $NowMs }   # (in what is held too: a save refused just now tells nothing twice)
     $keep = @{}
     foreach ($e in @($all.GetEnumerator() | Where-Object { ($NowMs - [long]$_.Value) -lt $script:AlertSentKeepMs } | Sort-Object -Property Value -Descending | Select-Object -First 400)) { $keep[$e.Key] = [long]$e.Value }
     Save-PantheonAlerts -Settings $Settings -Picks $state.picks -Sent $keep

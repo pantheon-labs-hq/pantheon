@@ -78,6 +78,11 @@
     return l.length === 6 && l.every(e => /^[A-Za-z0-9:_\/.-]{3,300}$/.test(e.key)) && l.every((e, i) => !i || l[i - 1].at <= e.at);
   });
 
+  T('radio lines: only picks that are one are kept, and nothing is worked out for them here', () => {
+    const p = P.clean({ lines: ['topic:can-extract', 'who:Tolvenar Hunra', 'who:Tolvenar Hunra', 'nonsense', 'topic:<b>', 7] });
+    return p.lines.join() === 'topic:can-extract,who:Tolvenar Hunra' && P.needs(p).any === false && P.upcoming(p, ctx()).length === 0 && P.clean(null).lines.length === 0;
+  });
+
   T('the section: nothing picked says so; a picked tier is ticked; a helper without alerts is not asked again', () => {
     if (typeof alertsSection !== 'function') return false;
     const kept = alertsState, own = {};

@@ -87,4 +87,11 @@
     return /at most 8/.test(ninth) && D.planView(doc).roles.length === 8 && kept.sent === 3 && D.planView(D.open(kept.state)).roles.length === 8
       && D.cleanKept({ meta: Object.assign({}, m, { kind: 'chat' }) }) === null && D.cleanKept({ meta: m, state: '%%' }).state === '';
   });
+
+  T('docs: a plan\'s title, notes and roles are shown without characters that turn the reading direction', () => {
+    const d = D.open(), bad = 'Mot\u202e\u2066x\u200f';
+    D.planSet(d, 'title', bad); D.planSet(d, 'notes', bad); D.planRole(d, 'r1', { role: bad });
+    const v = D.planView(d);
+    return v.title.startsWith('Mot') && !/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(JSON.stringify(v));
+  });
 })(window.PantheonTest);

@@ -78,7 +78,7 @@ try {
     }
 
     # --- Keys ---
-    Test-Sig 'The key list this Pantheon ships can be read' { -not (Read-PantheonReleaseKeys).problem }
+    Test-Sig 'The key list this Pantheon ships can be read, and has an everyday key and a spare' { $k = Read-PantheonReleaseKeys; -not $k.problem -and $k.ready -and @($k.keys.Values | Where-Object { $_.use -eq 'spare' }).Count -eq 1 -and @($k.keys.Values | Where-Object { $_.use -eq 'everyday' }).Count -eq 1 }
     Test-Sig 'A private key is written encrypted, with nothing left beside it, and opens only with its passphrase' {
         $text = [IO.File]::ReadAllText((& $keyPath 'everyday'))
         $text.StartsWith('-----BEGIN ENCRYPTED PRIVATE KEY-----') -and -not (Test-Path -LiteralPath ((& $keyPath 'everyday') + '.part')) -and -not $env:PANTHEON_SIGN_PASS -and
@@ -86,8 +86,59 @@ try {
     }
     Test-Sig 'A key is never overwritten' { (Get-Refusal { New-PantheonReleaseKeyFile -Path (& $keyPath 'spare') -Use 'spare' -Passphrase $pass }) -match 'not overwritten' }
 
+    Test-Sig 'A trial shows that a passphrase opens a key Pantheon knows; a wrong passphrase, an unknown key and an empty list are told apart' {
+        $t = Test-PantheonReleaseKeyFile -KeyFile (& $keyPath 'everyday') -Passphrase $pass -KeysPath $both
+        $t.use -eq 'everyday' -and $t.id -eq $pub.everyday.id -and
+            (Get-Refusal { Test-PantheonReleaseKeyFile -KeyFile (& $keyPath 'everyday') -Passphrase 'not the passphrase' -KeysPath $both }) -match 'Is the passphrase right' -and
+            (Get-Refusal { Test-PantheonReleaseKeyFile -KeyFile (& $keyPath 'stranger') -Passphrase $pass -KeysPath $both }) -match 'does not know key' -and
+            (Get-Refusal { Test-PantheonReleaseKeyFile -KeyFile (& $keyPath 'everyday') -Passphrase $pass -KeysPath $none }) -match 'no release keys'
+    }
+    Test-Sig 'A passphrase is taken as typed, Ctrl+V takes the clipboard, and an empty paste or a stray character is refused' {
+        $ctrlV = [regex]::Unescape('\x16')
+        (Read-PantheonPassphrase 'x' -Ask { 'typed in full' } -Paste { 'clipboard' }) -ceq 'typed in full' -and
+            (Read-PantheonPassphrase 'x' -Ask { $ctrlV } -Paste { "from the clipboard`r`n" }) -ceq 'from the clipboard' -and
+            (Get-Refusal { Read-PantheonPassphrase 'x' -Ask { $ctrlV } -Paste { '' } }) -match 'nothing to paste' -and
+            (Get-Refusal { Read-PantheonPassphrase 'x' -Ask { 'abc' + $ctrlV } -Paste { 'clipboard' } }) -match 'not text'
+    }
+    Test-Sig 'A wrong passphrase can be tried again, three times in all' {
+        $script:sigSaid = New-Object System.Collections.Queue; foreach ($w in 'wrong', '', $pass) { $script:sigSaid.Enqueue($w) }
+        $third = (Read-PantheonKeyPassphrase -KeyFile (& $keyPath 'everyday') -Words 'x' -Read { $script:sigSaid.Dequeue() } 6>$null) -ceq $pass
+        foreach ($w in 'wrong', 'wrong', 'wrong', $pass) { $script:sigSaid.Enqueue($w) }
+        $third -and (Get-Refusal { Read-PantheonKeyPassphrase -KeyFile (& $keyPath 'everyday') -Words 'x' -Read { $script:sigSaid.Dequeue() } 6>$null }) -match 'Is the passphrase right' -and $script:sigSaid.Count -eq 1
+    }
+    Test-Sig 'The signing window: how it ended is told, one left open is closed, and nothing odd gets onto its command line' {
+        # (a stand-in for the window: the same PowerShell, which ends with a number or waits; in this console, so that no window comes up over a game)
+        $shell = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $open = { param($a) $script:sigLine = $a; Start-Process -FilePath $shell -ArgumentList "-NoProfile -Command $does" -NoNewWindow -PassThru }
+        $does = 'exit 0'; $a = Open-PantheonSigningWindow -Trial -KeyFile 'C:\made up\x.key' -Open $open; $line = $script:sigLine
+        $does = 'exit 1'; $b = Open-PantheonSigningWindow -Version '0.2.0' -Open $open; $line2 = $script:sigLine
+        $does = 'Start-Sleep 60'; $c = Open-PantheonSigningWindow -Trial -Minutes 0.02 -Open $open
+        "$a $b $c" -ceq 'done failed late' -and $line -match 'Sign-Release\.ps1" -Window -Trial -KeyFile "C:\\made up\\x\.key"$' -and $line2 -match '-Window -Version 0\.2\.0$' -and
+            (Get-Refusal { Open-PantheonSigningWindow -Version '1.0 -x' -Open $open }) -match 'not a version' -and (Get-Refusal { Open-PantheonSigningWindow -KeyFile 'a" -x' -Open $open }) -match 'quote'
+    }
+    Test-Sig 'The spare leaves the PC only on the typed word, after its folder and the upload page were shown, and never when it may be the only key' {
+        $dir = Join-Path $scratch 'spare folder'; New-Item -ItemType Directory -Path $dir | Out-Null
+        foreach ($f in 'everyday.key', 'spare.key') { [IO.File]::WriteAllText((Join-Path $dir $f), 'made up') }
+        $shown = New-Object System.Collections.ArrayList; $show = { param($k, $w) [void]$shown.Add("$k $w") }
+        $alone = (Get-Refusal { Move-PantheonSpareKey -Dir $dir -Show $show -Ask { 'uploaded' } }) -match 'left where it is' -and $shown.Count -eq 0
+        [IO.File]::WriteAllText((Join-Path $dir 'release-keys.json'), 'made up')
+        $spare = Join-Path $dir 'spare.key'
+        $kept = @('', 'yes', 'no' | Where-Object { $word = $_; -not (Move-PantheonSpareKey -Dir $dir -Show $show -Ask { $word }) -and (Test-Path -LiteralPath $spare) }).Count
+        $gone = Move-PantheonSpareKey -Dir $dir -Show $show -Ask { ' Uploaded ' }
+        $alone -and $kept -eq 3 -and $gone -and -not (Test-Path -LiteralPath $spare) -and (Test-Path -LiteralPath (Join-Path $dir 'everyday.key')) -and
+            $shown[0] -match '^page https://drive\.google\.com/' -and $shown[1] -eq "file $spare"
+    }
+
     # --- Getting there: a copy without keys, as all are up to the first signed release ---
     $z2 = & $build 'r2' '0.2.0' $both; $s2 = & $sign $z2 'everyday'; $t2 = [IO.File]::ReadAllText($s2.path)
+    Test-Sig 'Whoever publishes can check the signature without the key; a zip that is unsigned, changed or without keys is told' {
+        $q = & $build 'q2' '0.2.0' $both 'other'
+        $un = (Get-Refusal { Test-PantheonReleaseSigned -ZipPath $q -RepoRoot $rel }) -match 'is not signed'
+        Copy-Item -LiteralPath $s2.path -Destination "$q.signed.txt"
+        (Test-PantheonReleaseSigned -ZipPath $z2 -RepoRoot $rel).keyId -eq $pub.everyday.id -and $un -and
+            (Get-Refusal { Test-PantheonReleaseSigned -ZipPath $q -RepoRoot $rel }) -match 'not the file that was signed' -and
+            (Get-Refusal { Get-PantheonSigningTerms -ZipPath (& $build 'q3' '0.2.0' '') -RepoRoot $rel }) -match 'no release keys'
+    }
     $first = & $meet '0.1.0' $none '0.2.0' $z2 $t2
     Test-Sig 'A copy without keys goes by the checksum, and takes the first signed release' { -not $first.signed -and $first.can -and $first.ok -and $first.current -eq '0.2.0' }
     $noSum = Join-Path $scratch 'zero.txt'; [IO.File]::WriteAllText($noSum, '0' * 64)

@@ -1,7 +1,7 @@
 {
  "_licence": "WARFRAME Wiki (wiki.warframe.com), CC BY-NC-SA 3.0. Converted by hand from the Finisher page's three tables.",
  "readAt": 1795840281920,
- "source": "https://wiki.warframe.com/w/Finisher (page revision 2026-09-23)",
+ "source": "https://wiki.warframe.com/w/Finisher (page revision 2026-09-23; Fist, Sparring and Gunblade ground finishers read again 2026-12-27: 250% x 5 + 100%, 1000% + 100%)",
  "data": {
   "_about": "A finisher's damage as a multiple of the weapon's damage, by the wiki's weapon class; three weapons have a row of their own. ground: a ground finisher (several hits added up). stealth, back, front: multiplied again by one plus the stealth bonus (0.2 a weapon rank, 0.15 for a rank-40 weapon: 8 at top rank). The page's stealth and back columns disagree for some classes; both are kept as written.",
   "stealthBonusAtTopRank": 7,
@@ -48,7 +48,7 @@
     "front": 8
    },
    "Fist": {
-    "ground": 30,
+    "ground": 13.5,
     "stealth": 8,
     "back": 8,
     "front": 8
@@ -60,7 +60,7 @@
     "front": 8
    },
    "Gunblade": {
-    "ground": 10,
+    "ground": 11,
     "stealth": 8,
     "back": 8,
     "front": 8
@@ -120,7 +120,7 @@
     "front": 8
    },
    "Sparring": {
-    "ground": 30,
+    "ground": 13.5,
     "stealth": 8,
     "back": 8,
     "front": 8

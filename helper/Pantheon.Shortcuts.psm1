@@ -40,6 +40,26 @@ function Test-PantheonDevBuild {
     return [bool]($Settings.RepoRoot -and (Test-Path -LiteralPath (Join-Path $Settings.RepoRoot '.git')))
 }
 
+function Test-PantheonOwnerBuild {
+    # (2026-12-28) True in the maintainer's own development folder alone: a git checkout with the remote named "dev"
+    # (tools\Pantheon.DevUpdate.psm1). A clone of the public repository is a development build too, but not this one:
+    # what the privacy notice doesn't tell players of (listening to dialogue) and correcting tiles stay off there. When it
+    # cannot be told: no.
+    param($Settings)
+    try {
+        if (-not $Settings.RepoRoot) { return $false }
+        $git = Join-Path $Settings.RepoRoot '.git'
+        if ([System.IO.File]::Exists($git)) {
+            # (a second working folder of the same checkout: .git names its place, and that names the checkout's)
+            if ([System.IO.File]::ReadAllText($git) -notmatch '(?m)^gitdir:\s*(.+?)\s*$') { return $false }
+            $git = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($Settings.RepoRoot, $Matches[1])); $common = Join-Path $git 'commondir'
+            if ([System.IO.File]::Exists($common)) { $git = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($git, [System.IO.File]::ReadAllText($common).Trim())) }
+        }
+        $config = Join-Path $git 'config'
+        return [bool]([System.IO.File]::Exists($config) -and [System.IO.File]::ReadAllText($config) -cmatch '(?m)^\s*\[remote "dev"\]')
+    } catch { return $false }
+}
+
 function Get-PantheonAppName {
     # (s57) The name on the shortcuts, the window and the tray: "Pantheon", and "Pantheon (dev build)" for a development
     # folder, so the two copies on one PC are told apart.
@@ -193,4 +213,36 @@ function Set-PantheonShortcutIcons {
     return $changed
 }
 
-Export-ModuleMember -Function Test-PantheonDevBuild, Get-PantheonAppName, Get-PantheonLauncher, Get-PantheonIconStyles, Get-PantheonIconPath, Get-PantheonShortcutPlaces, Find-PantheonShortcuts, Test-PantheonShortcutLeft, Find-PantheonLeftShortcuts, Get-PantheonShortcutStatus, New-PantheonShortcuts, Set-PantheonShortcutIcons
+function Move-PantheonShortcuts {
+    # (2026-12-27) A copy the player unpacked was updated, which made the installed copy: this copy's shortcuts (Desktop,
+    # Start menu, a taskbar pin) start that one from now on. Its icons follow at its start. Returns how many were changed.
+    param($Settings, [string]$Launcher)
+    $shell = New-Object -ComObject WScript.Shell
+    $changed = 0
+    foreach ($s in @(Find-PantheonShortcuts -Settings $Settings)) {
+        try {
+            $link = $shell.CreateShortcut($s.path)
+            $link.TargetPath = Join-Path $env:SystemRoot 'System32\cmd.exe'; $link.Arguments = '/c "' + $Launcher + '"'
+            $link.WorkingDirectory = Split-Path -Parent $Launcher; $link.Save(); $changed++
+        } catch { Write-Host "Shortcut $($s.path) not changed: $($_.Exception.Message)" }
+    }
+    return $changed
+}
+
+function Find-PantheonShortcutFolders {
+    # (2026-12-28) The folders whose Start-Pantheon.cmd a shortcut on the Desktop, in the Start menu or on the taskbar starts,
+    # each once: how an older copy is found that a newer one takes the place of (Pantheon.OldCopies.psm1).
+    $places = Get-PantheonShortcutPlaces; $shell = New-Object -ComObject WScript.Shell; $found = New-Object System.Collections.ArrayList
+    foreach ($place in $places.Keys) {
+        if (-not $places[$place] -or -not (Test-Path -LiteralPath $places[$place] -PathType Container)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $places[$place] -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
+            try {
+                $l = $shell.CreateShortcut($f.FullName); $m = [regex]::Match([string]$l.TargetPath + '|' + [string]$l.Arguments, '(?:^|")([^"|]+)[\\/]Start-Pantheon\.cmd(?:"|\||$)', 'IgnoreCase')
+                if ($m.Success -and $found -notcontains $m.Groups[1].Value) { [void]$found.Add($m.Groups[1].Value) }
+            } catch { Write-Verbose 'a shortcut that cannot be read is none of Pantheon''s' }
+        }
+    }
+    return @($found)
+}
+
+Export-ModuleMember -Function Find-PantheonShortcutFolders, Move-PantheonShortcuts, Test-PantheonDevBuild, Test-PantheonOwnerBuild, Get-PantheonAppName, Get-PantheonLauncher, Get-PantheonIconStyles, Get-PantheonIconPath, Get-PantheonShortcutPlaces, Find-PantheonShortcuts, Test-PantheonShortcutLeft, Find-PantheonLeftShortcuts, Get-PantheonShortcutStatus, New-PantheonShortcuts, Set-PantheonShortcutIcons

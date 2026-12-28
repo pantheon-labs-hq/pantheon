@@ -8,6 +8,7 @@ Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 # (after 0.1.92, safe files) Read-PantheonFileSteady and Write-PantheonJsonFile (not -Force: whoever loaded it keeps it)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # why a save failed (Get-PantheonSaveErrorKind); Move-PantheonDamagedAside
 
 # (normalise, 2026-12-19) The fixed game words (Focus schools, Valence elements) come from the shared vocabulary
 # (app/data/vocab.json), the file the page's engine copies; this module keeps no list of its own.
@@ -40,6 +41,8 @@ function Read-PantheonBuildsText {
         return $null
     }
     if ($Path -eq $Main) { [void]$script:BuildsRefused.Remove($leaf) }
+    # (2026-12-27) A power cut can leave a file empty or full of zeros: not the text of any of these, so the .prev is read.
+    if ($null -ne $text -and -not $text.TrimStart().StartsWith('{')) { return $null }
     return $text
 }
 
@@ -50,9 +53,11 @@ function Write-PantheonBuildsFile {
     $why = $(if ($script:BuildsRefused.ContainsKey((Split-Path -Leaf $Path))) { [string]$script:BuildsRefused[(Split-Path -Leaf $Path)] } else { '' })
     if ($why -eq 'held') { throw $script:BuildsHeldText }
     if ($why) { throw ('PantheonFileHeld: Your saved builds could not be saved: their file could not be read (' + $why + '). Nothing was changed.') }
+    Move-PantheonDamagedAside -Path $Path   # (2026-12-27) with both copies damaged, the next save wrote a list of one over them
     try { Write-PantheonJsonFile -Path $Path -Json $Json }
     catch {
         $ex = $_.Exception.GetBaseException()
+        if ((Get-PantheonSaveErrorKind -Err $_) -in 'full', 'protected') { throw }   # (2026-12-27) no other program's doing: told as what it is
         if ($ex -is [System.IO.IOException] -or $ex -is [System.UnauthorizedAccessException]) { throw $script:BuildsHeldText }
         throw
     }

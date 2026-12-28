@@ -11,7 +11,7 @@ const helpGoals = { names: null, namesOf: null };
 // My plan, as Ganesha and Cephalon make it; null until the account, the recipes and the goals are read.
 function helpGoalsPlan() {
   try {
-    if (typeof account === 'undefined' || !account || typeof gameFiles === 'undefined' || !gameFiles || !gameFiles.ExportRecipes || typeof ganeshaGoals === 'undefined' || !ganeshaGoals) return null;
+    if (typeof account === 'undefined' || !account || typeof gameFiles === 'undefined' || !gameFiles || !gameFiles.ExportRecipes || typeof ganeshaGoals === 'undefined' || !goalsRead()) return null;
     const active = ganeshaGoals.filter(g => !g.done), index = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []);
     const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && typeof dropIndex !== 'undefined' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
     const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };

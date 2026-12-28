@@ -13,7 +13,8 @@
 // frame by frame (about 72 frames a second) and are in app/css/archimedea.css.
 // Pantheon unlocks nothing: the Elite bar, the modifier and loadout diamonds only count the points the way the game
 // does; UNLOCK and the Peely Pix slots say what the game would do.
-// Reads: Kairos's world view (archimedea) and PantheonArchimedea.
+// Under the game's screen, Pantheon's own two parts (archimedeaBelow): what next week can bring, as odds, and your past setups.
+// Reads: Kairos's world view (archimedea), PantheonArchimedea, and /api/account/archimedea-weeks for the past setups.
 'use strict';
 
 const archimedeaState = { kind: 'CT_LAB', elite: true, mods: { CT_LAB: [], CT_HEX: [] }, loadout: { CT_LAB: [], CT_HEX: [] }, open: true, note: null };
@@ -271,4 +272,37 @@ function arPulses(stage, v, temporal, again) {
   if (s.note) stage.append(ghPos(el('p', { class: 'ar-note', role: 'status' }, s.note), x - 60, 940, 420));
   stage.append(ghPos(el('div', { class: 'ar-foot', 'aria-hidden': 'true' }, arInfo(), el('span', {}, 'TUTORIAL'), el('span', {}, 'EXIT')), 2204 + AR_RIGHT, 990, 260, 30));
   stage.append(ghPos(el('p', { class: 'ar-where' }, 'In the game: ' + v.place + '. Search Pulses left are shown there.'), x - 60, 1030, 420));
+}
+
+// ---------- under the screen: what next week can bring, and your past setups ----------
+const arPast = { key: null, rows: [], problem: null };   // the kept weeks of the account last asked for
+// The two parts for the Archimedea shown above. redraw: Kairos's own, called once the kept weeks have come.
+function archimedeaBelow(redraw) {
+  if (typeof PantheonArchimedea === 'undefined') return [];
+  const kind = archimedeaState.kind, now = Date.now(), n = PantheonArchimedea.nextWeek(kind, now), day = ms => new Date(ms).toLocaleDateString(PantheonFormat.locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const title = PantheonArchimedea.KINDS[kind].title, r = n.risks, out = [];
+  const table = el('table', { class: 'data ar-odds' }, el('tr', {}, el('th', {}, 'Mission'), el('th', {}, 'Chance'), el('th', {}, 'With one of these deviations')),
+    ...n.missions.map(m => el('tr', {}, el('td', {}, m.name + (m.last ? ' (third mission only)' : '')), el('td', {}, 'about ' + m.percent + '%'), el('td', {}, m.deviations.join(', ')))));
+  out.push(el('section', { class: 'section ar-next' }, el('h2', {}, 'What next week can bring'),
+    el('p', {}, title + ' changes on ' + day(n.from) + ' (00:00 UTC). The game draws each week anew, so nobody can know it before then. These are the chances, from the last ' + n.weeks + ' weeks on record.'),
+    el('div', { class: 'table-wrap' }, table),
+    el('p', {}, el('strong', {}, 'Risks. '), 'Any of these is about as likely as the next: ' + r.any.join(', ') + '.',
+      r.season ? ' ' + r.season + ' can come too, as the 1999 calendar will be in ' + n.season + '; ' + r.notNext.map(x => x.name).join(', ') + ' can\'t.' : '',
+      r.normalOnly.length ? ' ' + r.normalOnly.join(', ') + ' can come too, but never as the extra risk of Elite.' : ''),
+    el('p', {}, el('strong', {}, 'Personal Modifiers. '), 'Four different ones of ' + n.modifiers.names.length + ', so about ' + n.modifiers.percent + '% for each: ' + n.modifiers.names.join(', ') + '.'),
+    el('p', { class: 'dim' }, 'Elite has the same deviation and risk as the normal mission, and one more risk. Your suggested gear and bonuses are drawn for you alone, and are known once you open the screen in the game.')));
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, key = meta && meta.key;
+  if (!key) return out;
+  if (arPast.key !== key) {
+    Object.assign(arPast, { key, rows: [], problem: null });
+    api('/api/account/archimedea-weeks?key=' + key).then(a => { if (arPast.key === key) arPast.rows = (a && a.rows) || []; }, e => { if (arPast.key === key) arPast.problem = plainProblem('Couldn\'t read your past weeks.', e); })
+      .then(() => { if (arPast.key === key && redraw && (arPast.rows.length || arPast.problem)) redraw(); });
+  }
+  const past = PantheonArchimedea.pastSetups([...arPast.rows, ...arSetups()], kind, now);
+  out.push(el('section', { class: 'section ar-past' }, el('h2', {}, 'Your past weeks'),
+    arPast.problem ? plainStatus(arPast.problem) : null,
+    past.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Week of'), ...PantheonArchimedea.LOADOUT_ROWS.map(x => el('th', {}, x))),
+      ...past.slice(0, 26).map(w => el('tr', {}, el('td', {}, day(w.from)), ...w.rows.map(x => el('td', {}, x.items.map(arItemName).join(', ') || 'Not known', x.bonus ? el('div', { class: 'dim' }, x.bonus.text + (x.bonus.guessed ? ' [?]' : '')) : null))))))
+      : el('p', { class: 'dim' }, 'None yet. With EE.log reading on, open ' + title + ' in the game once a week: Pantheon keeps the gear and bonuses it gave you.')));
+  return out;
 }

@@ -60,6 +60,10 @@
     return goal.verdict === 'keep' && /would have to get 1 again/.test(goal.text) && mastery.verdict === 'careful' && /does not show/.test(mastery.text) &&
       levelling.verdict === 'fine' && /not mastered it yet/.test(levelling.text) && done.verdict === 'fine' && /No goal, saved build or keep-rule/.test(done.text);
   });
+  T('guard: the selling check never says fine while the goals or saved builds are unread; a known reason to keep stays', () => {
+    const none = G.sellAdvice({ name: 'Test Prime Chassis', held: 2, unread: true }), keep = G.sellAdvice({ name: 'Test Prime Chassis', held: 1, reserved: 1, goals: ['Test Prime'], unread: true });
+    return none.verdict === 'careful' && /can't tell/.test(none.text) && !/No goal/.test(none.text) && keep.verdict === 'keep';
+  });
   T('guard: Forma on an item a goal uses up, or a build would subsume, is warned about; otherwise nothing', () => {
     const used = G.formaCheck({ name: 'Test Kama', usedBy: ['Test Dual Kamas'] });
     const sub = G.formaCheck({ name: 'Test Rhino', subsumeFor: ['Roar build'] });

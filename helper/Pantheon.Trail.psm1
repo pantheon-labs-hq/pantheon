@@ -25,7 +25,7 @@
 #                       where it breaks); arrow; seconds }, TrailAt.
 
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # Move-PantheonFileOver: a finished file put in place in one step
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.FilePlace.psm1')   # a finished file put in place in one step; the list of missions read and saved whole
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
 $script:TrailScript = {
@@ -101,11 +101,11 @@ $script:TrailScript = {
                 $area = [Pantheon.Vision]::ClientArea($win)
                 }
                 if ($area.Width -lt 200 -or $area.Height -lt 200) { Start-Sleep -Milliseconds 250; continue }
-                # The square around the arrow (65% across, 50% down of the game's picture), 0.40 of the height across;
-                # the matcher works in map pixels of 2 crop pixels at 1080 rows, so the same sizes at any screen size.
+                # The square around the arrow (Vision.LargeArrow: its place follows the picture's shape), 0.40 of the height
+                # across; the matcher works in map pixels of 2 crop pixels at 1080 rows, so the same sizes at any screen size.
                 $side = [int]($area.Height * 0.40)
                 $step = [math]::Max(1, [int][math]::Round(2.0 * $area.Height / 1080))
-                $ax = $area.X + [int]($area.Width * 0.65); $ay = $area.Y + [int]($area.Height * 0.499)
+                $spot = [Pantheon.Vision]::LargeArrow($area.Width, $area.Height); $ax = $area.X + $spot.X; $ay = $area.Y + $spot.Y
                 $corner = $pick -and $pick.Corner
                 if ($corner) { $ax = $area.X + [int][math]::Round($pick.Spot.X); $ay = $area.Y + [int][math]::Round($pick.Spot.Y); $side = 432; $step = 2 }
                 $tr = $(if ($corner) { $trS } else { $trB }); $m = $tr.M; $trip = $tr.Trip; $Box.Corner = [bool]$corner
@@ -128,12 +128,12 @@ $script:TrailScript = {
                 elseif (-not $frame) {
                     # The square of the game window's own picture (its own pixels); no picture (minimised, hung, busy,
                     # black): no look this time, and not taken for a lost map.
-                    $part = New-Object System.Drawing.Rectangle(([int]($area.Width * 0.65) - [int]($side / 2)), ([int]($area.Height * 0.499) - [int]($side / 2)), $side, $side)
+                    $part = New-Object System.Drawing.Rectangle(($spot.X - [int]($side / 2)), ($spot.Y - [int]($side / 2)), $side, $side)
                     # Every few seconds the whole see-through map as well, out of the same picture (nothing more is asked of
                     # the game). Only where the whole square lies in the window.
                     $ws = 0
                     if ($wide -and $wide.Due($now)) {
-                        $ws = [int]($area.Height * [Pantheon.TrailWide]::Part); $wr = New-Object System.Drawing.Rectangle(([int]($area.Width * 0.65) - [int]($ws / 2)), ([int]($area.Height * 0.499) - [int]($ws / 2)), $ws, $ws)
+                        $ws = [int]($area.Height * [Pantheon.TrailWide]::Part); $wr = New-Object System.Drawing.Rectangle(($spot.X - [int]($ws / 2)), ($spot.Y - [int]($ws / 2)), $ws, $ws)
                         if ($wr.X -lt 0 -or $wr.Y -lt 0 -or $wr.Right -gt $area.Width -or $wr.Bottom -gt $area.Height) { $ws = 0 }
                     }
                     if ($ws -gt 0) { $two = [Pantheon.Vision]::CaptureParts($win, [System.Drawing.Rectangle[]]@($part, $wr)); if ($two) { $shot = $two[0]; $far = $two[1] } }
@@ -154,9 +154,9 @@ $script:TrailScript = {
                     $pick.Looked($f.Ok -or [string]$f.Why -notlike '*hidden*')
                     if ($pick.SearchCorner) {
                         if ($ck -and -not $ck.off -and (-not $frame -or $wholeFrames)) { & $keepCorner $frame $win $area.Height $null $now }
-                        $sr = [Pantheon.MiniMap]::SearchArea($area.Height)
+                        $sr = [Pantheon.MiniMap]::SearchArea($area.Height); $hud = [Pantheon.HudPlace]::Of($area.Width, $area.Height)
                         $nook = $(if ($frame) { $frame.Clone($sr, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb) } else { [Pantheon.Vision]::CopyFromLook($win, $sr) })
-                        if ($nook) { try { $pick.Found([Pantheon.MiniMap]::Find($nook, $sr.X, $sr.Y, $area.Height)) } finally { $nook.Dispose() } }
+                        if ($nook) { try { $pick.Found([Pantheon.MiniMap]::Find($nook, $sr.X, $sr.Y, $area.Height, $hud.Scale, $hud.Shift)) } finally { $nook.Dispose() } }
                     }
                     if ($frame) { $frame.Dispose(); $frame = $null }
                     if ($trS.Trip.Fixed -gt $trB.Trip.Fixed) { $Box.Trip = $trS.Trip; $Box.Other = $trB.Trip } else { $Box.Trip = $trB.Trip; $Box.Other = $trS.Trip }
@@ -181,7 +181,7 @@ $script:TrailScript = {
                     # Straight to the overlay (its Box, when the helper has given it): the helper's own loop is slower.
                     $out = $Box.Out
                     # band: the mission's trail within the trail window (0.3 of the height around the arrow), x, y pairs.
-                    if ($out -and @($Box.Recent).Count -ge 2) { $out.Trail = @{ at = $now; points = $Box.Recent; band = $(if (-not $Box.Band) { $null } elseif ($corner) { , [Pantheon.MiniMap]::Band($m.BandView(260), $pick.Spot) } else { $m.BandView($area.Height * 0.3) }); thin = $(if ($corner) { 0.5 } else { 1.0 }); arrow = @($ax, $ay); seconds = [int]$Box.Seconds; colour = [string]$Box.Colour }; $out.TrailAt = [DateTime]::UtcNow }
+                    if ($out -and @($Box.Recent).Count -ge 2) { $out.Trail = @{ at = $now; points = $Box.Recent; band = $(if (-not $Box.Band) { $null } elseif ($corner) { , [Pantheon.MiniMap]::Band($m.BandView(260), $pick.Spot) } else { , $m.BandView($area.Height * 0.3) }); thin = $(if ($corner) { 0.5 } else { 1.0 }); edge = $(if ($corner) { , $pick.Spot.Edge } else { $null }); arrow = @($ax, $ay); seconds = [int]$Box.Seconds; colour = [string]$Box.Colour }; $out.TrailAt = [DateTime]::UtcNow }
                 } else {
                     $Box.Misses = $m.Misses; $Box.Why = $f.Why
                     if ($missSince -eq 0) { $missSince = $now }
@@ -250,6 +250,9 @@ function Get-PantheonTrailKeys {
 # missions only. (2026-12-19, step 2c) One folder per account: written for the account playing, read for the one chosen
 # in Pantheon (Pantheon.AccountStores.psm1); <DataRoot>\trails with no account.
 $script:TrailKeep = 300
+# (2026-12-27, the owner: "the players need a place to see the last week's worth of map replays") Beyond that number every
+# mission of the last seven days stays, up to TrailKeepWeek in all (the limit in bytes below holds for them too).
+$script:TrailKeepWeek = 500
 # (2026-12-21, the owner: "I want a map printout available of the last mission with a toggle for traversal trail") The
 # big view's layers: <startedAt>.map.png (the map alone, at most TrailLayerSide px) and <startedAt>.path.json (the path
 # as points in that picture's pixels). Kept for the newest TrailLayerKeep missions, TrailLayerMaxBytes of files at most
@@ -259,6 +262,17 @@ $script:TrailKeep = 300
 $script:TrailLayerSide = 1600
 $script:TrailLayerKeep = 300
 $script:TrailLayerMaxBytes = 60MB
+# (2026-12-28) A trail that began more than this into its mission (ms) misses part of it: Pantheon was started or updated
+# during the mission, or the map was not open. Of the first missions kept, the latest that was followed from its start began at 73 s.
+$script:TrailLateMs = 90000
+function Get-PantheonTrailLate {
+    # How late (whole s) a trail began that misses the beginning of its mission, else 0. -Pages: when its levels began (Unix ms), or
+    # -Path: the file of a kept mission's path, which says so.
+    param([long]$StartedAt, $Pages = @(), [string]$Path = '')
+    if ($Path) { $Pages = @(foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($Path), '"pageMs":(\d{12,14})')) { [long]$m.Groups[1].Value }) }
+    $first = @($Pages | Sort-Object)[0]; if (-not $first -or $StartedAt -le 0) { return 0 }
+    $late = [long]$first - $StartedAt; return $(if ($late -gt $script:TrailLateMs) { [int][math]::Round($late / 1000) } else { 0 })
+}
 $script:TrailWideSide = 3200   # the whole map's longer side at most (the viewer takes 4096)
 
 function Get-PantheonTrailFolder {
@@ -269,12 +283,20 @@ function Get-PantheonTrailFolder {
 
 function Get-PantheonTrailRecords {
     # The kept missions' rows, newest first (an empty list when there are none or the index cannot be read). -Folder:
-    # that trails folder (Save-PantheonTrailRecord's), else the chosen account's.
-    param($Settings, [string]$Folder = '')
+    # that trails folder (Save-PantheonTrailRecord's), else the chosen account's. -ToSave: the list is saved whole from
+    # these rows, so a list held open just now is said (PantheonFileHeld), never taken for an empty or an older one.
+    param($Settings, [string]$Folder = '', [switch]$ToSave)
     if (-not $Folder) { $Folder = Get-PantheonTrailFolder -Settings $Settings }
     $path = Join-Path $Folder 'index.json'
-    if (-not (Test-Path -LiteralPath $path)) { return @() }
-    try { return @(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json) | Where-Object { $_ }) } catch { return @() }
+    $doc = Read-PantheonOwnFile -Path $path -List
+    if ($ToSave) { Assert-PantheonOwnFileRead -Path $path }
+    return @($(if ($doc) { $doc.items }))
+}
+
+function Save-PantheonTrailRows {
+    # The rows (newest first) written as the folder's list, the one before kept as index.json.prev.
+    param([string]$Folder, $Rows)
+    Save-PantheonOwnFile -Path (Join-Path $Folder 'index.json') -Json (ConvertTo-Json -InputObject @($Rows) -Depth 4 -Compress)
 }
 
 # (2026-12-23) The mission's lock (TrailMission.Gate), which the reader holds for each look: a save takes it only while it
@@ -294,13 +316,58 @@ function Exit-PantheonTrailGate {
     [System.Threading.Monitor]::Exit($Gate)
 }
 
+function Get-PantheonTrailKeepCount {
+    # How many of the rows (newest first) stay: TrailKeep, or all of the last seven days when they are more, up to TrailKeepWeek.
+    param($Rows, [DateTimeOffset]$Now = [DateTimeOffset]::UtcNow)
+    $week = $Now.AddDays(-7).ToUnixTimeMilliseconds(); $young = 0
+    foreach ($r in @($Rows)) { if ([long]$r.startedAt -ge $week) { $young++ } }
+    return [math]::Max($script:TrailKeep, [math]::Min($script:TrailKeepWeek, $young))
+}
+
+# ---- (2026-12-28) the open worlds, whose maps never change --------------------------------------------------------------------
+# The Plains of Eidolon, the Orb Vallis, the Cambion Drift and Duviri (app/data/world-maps.json). The trail reader sees only scraps of
+# them; a mission there is shown on the whole map instead (app/js/engine/world-map.js), with the places the game's log gave.
+$script:WorldMapNames = $null
+function Get-PantheonWorldPlace {
+    # Which of them a mission is on: its id ("plains"), or ''. By the levels it loaded (-Levels: their paths), else by its name.
+    param([string[]]$Levels = @(), [string]$Name = '')
+    if ($null -eq $script:WorldMapNames) {
+        # Read once; only the names stay in memory.
+        $data = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\app\data\world-maps.json')) | ConvertFrom-Json
+        $script:WorldMapNames = @($data.maps | ForEach-Object { @{ id = [string]$_.id; levels = @($_.levels); nodes = [string]$_.nodes } })
+    }
+    foreach ($l in @($Levels)) {
+        if (-not $l) { continue }
+        $parts = @(($l -replace '\.\w+$', '') -split '/' | Where-Object { $_ })
+        foreach ($w in $script:WorldMapNames) { if (@($w.levels | Where-Object { $parts -ccontains $_ }).Count) { return $w.id } }
+    }
+    # Duviri's own level isn't known yet: a mission there is told by its name (The Circuit, played in its Undercroft, is none).
+    foreach ($w in $script:WorldMapNames) { if ($Name -and $Name -cmatch $w.nodes) { return $w.id } }
+    return ''
+}
+$script:WorldPlacesMax = 400
+function ConvertTo-PantheonWorldPlaces {
+    # A mission's places in the log as one text, "ms-from-its-start x z kind;...": kind 1 the player's own, 0 near the squad.
+    # At most 400: all of the player's own there is room for, and every so-manieth of the others.
+    param([long]$StartedAt, $Own = @(), $Near = @())
+    $own = @(@($Own) | Where-Object { $_ -and @($_.pos).Count -eq 3 } | Select-Object -Last $script:WorldPlacesMax)
+    $rest = @(@($Near) | Where-Object { $_ -and @($_.pos).Count -eq 3 }); $room = $script:WorldPlacesMax - $own.Count
+    if ($room -le 0) { $rest = @() } elseif ($rest.Count -gt $room) { $every = [int][math]::Ceiling($rest.Count / $room); $rest = @(for ($i = 0; $i -lt $rest.Count; $i += $every) { $rest[$i] }) }
+    $all = @(@($own | ForEach-Object { @{ at = [long]$_.at - $StartedAt; pos = $_.pos; kind = 1 } }) + @($rest | ForEach-Object { @{ at = [long]$_.at - $StartedAt; pos = $_.pos; kind = 0 } }) | Where-Object { $_ -and $_.at -ge 0 } | Sort-Object { $_.at })
+    return (@($all | ForEach-Object { '{0} {1} {2} {3}' -f $_.at, [int][math]::Round([double]$_.pos[0]), [int][math]::Round([double]$_.pos[2]), $_.kind }) -join ';')
+}
+
 function Save-PantheonTrailRecord {
     # Saves a mission's trail (a Pantheon.TrailMission) as its picture and a row of numbers, replacing an earlier save
     # of the same mission (its start, ms). Returns the row, or $null when there was nothing to keep.
-    param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$MaxSide = 480, [int]$Keep = $script:TrailKeep, [int]$LayerSide = $script:TrailLayerSide, [int]$LayerKeep = $script:TrailLayerKeep, [long]$LayerMaxBytes = $script:TrailLayerMaxBytes, $Wide = $null, [string]$TileSet = '', [string]$Place = '', $Jumps = @(), $Places = @(), $Events = @(), $Health = @(), $ClockOff = $null, $Other = $null, [switch]$KeepLooks)
+    param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$MaxSide = 480, [int]$Keep = $script:TrailKeep, [int]$LayerSide = $script:TrailLayerSide, [int]$LayerKeep = $script:TrailLayerKeep, [long]$LayerMaxBytes = $script:TrailLayerMaxBytes, $Wide = $null, [string]$TileSet = '', [string]$Place = '', $Jumps = @(), $Places = @(), $Near = @(), $Events = @(), $Health = @(), $ClockOff = $null, $Other = $null, $TagMission = '', $TagEvents = @(), [switch]$KeepLooks, [string]$World = '', $Woke = @())
+    # -World: the open world it was on (Get-PantheonWorldPlace): no picture and no layers are made, nothing is learned from its scraps,
+    # and the row says which map it is (place) and where the log had the player (places; -Woke: about where).
     if (-not $Trip -or $Trip.Looks -le 0 -or $StartedAt -le 0) { return $null }
     $dir = Get-PantheonTrailFolder -Settings $Settings -Play
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    # Read before anything is drawn: when the list can't be read, nothing is done yet, and the caller tries again.
+    $before = @(Get-PantheonTrailRecords -Settings $Settings -Folder $dir -ToSave | Where-Object { [long]$_.startedAt -ne $StartedAt })
     $file = "$StartedAt.png"
     # (2026-12-23) The reader changes the maps while it looks: the pictures are made under the mission's lock (the reader
     # waits at most for this copy), and encoded and written after it.
@@ -312,9 +379,14 @@ function Save-PantheonTrailRecord {
         $levels = @($Trip.Pages | Where-Object { $_.BandCount -gt 0 }).Count
         $whole = (@($Trip.Pages | Where-Object { $_.BandCount -gt 0 -and $_.CutShort }).Count -eq 0)
         $distance = [math]::Round($Trip.Length)
+        $began = @($Trip.Pages | Where-Object { $_.BandCount -gt 0 } | ForEach-Object { [long]$_.StartedMs })
     } finally { Exit-PantheonTrailGate -Gate $gate -Clock $clock }
-    $pic = $sheet.Picture($MaxSide)
-    if ($LayerKeep -gt 0) { $layer = $sheet.MapLayer($LayerSide, [ref]$pathJson) }
+    # The paths on the other of the game's two maps count too. What is late teaches no tile tags: how often something is seen in a
+    # tile would be counted wrong by a mission that shows only its end.
+    if ($Other -and $Other.Mission -eq $Trip.Mission) { $clock = Enter-PantheonTrailGate -Gate $Other.Gate; try { $began += @($Other.Pages | Where-Object { $_.BandCount -gt 0 } | ForEach-Object { [long]$_.StartedMs }) } finally { Exit-PantheonTrailGate -Gate $Other.Gate -Clock $clock } }
+    $late = Get-PantheonTrailLate -StartedAt $StartedAt -Pages $began; if ($late) { $TagMission = ''; $TagEvents = @() }
+    if ($World) { $TagMission = ''; $TagEvents = @() } else { $pic = $sheet.Picture($MaxSide) }
+    if ($LayerKeep -gt 0 -and -not $World) { $layer = $sheet.MapLayer($LayerSide, [ref]$pathJson) }
     if ($pic) {
         $tmp = Join-Path $dir "$file.tmp"
         try { $pic.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $pic.Dispose() }
@@ -346,33 +418,52 @@ function Save-PantheonTrailRecord {
         }
         $blinks = New-Object 'System.Collections.Generic.List[long]'; foreach ($t in @($Trip, $Other)) { if ($t -and $t.Mission -eq $Trip.Mission) { $clock = Enter-PantheonTrailGate -Gate $t.Gate; try { $blinks.AddRange($t.Blinks) } finally { Exit-PantheonTrailGate -Gate $t.Gate -Clock $clock } } }
         $Wide.ClearPaths(); foreach ($q in $paths) { if ($q[5]) { $Wide.AddPath(-$q[0], ($q[1] + [Pantheon.TrailWide]::CornerLevel), $q[2], $q[3], $q[4]) } else { $Wide.AddPath($q[0], $q[1], $q[2], $q[3], $q[4]) } }
-        # The tile library is one for this PC, like the atlas (the tile module's): lines and doors, nothing of the mission.
-        $Wide.Set = $TileSet; $Wide.Place = $Place; $Wide.ClearLog(); $Wide.Blinks = $blinks; foreach ($j in @($Jumps)) { if ($j) { $Wide.LogJumps.Add([long]$j) } }; foreach ($o in @($Places)) { if ($o -and @($o.pos).Count -eq 3) { $Wide.AddLog([long]$o.at, [double]$o.pos[0], [double]$o.pos[2]) } }; $Wide.LibPath = Join-Path $Settings.DataRoot 'tiles\library\tiles.bin'
+        # The tile library is one for this PC, as the tiles are the game's: lines and doors, nothing of the mission.
+        $Wide.Set = $TileSet; $Wide.Place = $Place; $Wide.ClearLog(); $Wide.Blinks = $blinks; foreach ($j in @($Jumps)) { if ($j) { $Wide.LogJumps.Add([long]$j) } }; foreach ($o in @($Places)) { if ($o -and @($o.pos).Count -eq 3) { $Wide.AddLog([long]$o.at, [double]$o.pos[0], [double]$o.pos[2]) } }
+        # Things the log gives a place for: the player was at some of them, which is all CheckLog needs. Not a squad mate's.
+        foreach ($o in @($Near)) { if ($o -and @($o.pos).Count -eq 3) { $Wide.AddThing([long]$o.at, [double]$o.pos[0], [double]$o.pos[2]) } }
+        $lack = $(if ($null -ne $ClockOff) { [long]$ClockOff } else { 0L })
+        foreach ($o in @($Events)) {
+            if ($o -isnot [System.Collections.IDictionary] -or @($o['pos']).Count -ne 3 -or [string]$o['who'] -eq 'mate') { continue }
+            $Wide.AddThing(([long]$o['at'] + $lack), [double]$o['pos'][0], [double]$o['pos'][2])
+        }
+        $Wide.LibPath = Join-Path $Settings.DataRoot 'tiles\library\tiles.bin'
+        # What marks a tile (Get-PantheonTileTagEvents, given by the helper): the map says afterwards which tile it was in.
+        $Wide.TagEvents.Clear(); $Wide.TagMission = [string]$TagMission
+        foreach ($e in @($TagEvents)) { if ($e) { $Wide.TagEvents.Add([Pantheon.TagEvent]::Of($e)) } }
         # Development builds keep what the map is made of (lines and places, no picture) for the newest two missions, so that a
         # map that came out badly can be made again elsewhere: TrailWide.FromKept.
+        if ('Pantheon.TileFixes' -as [type]) { [Pantheon.TileFixes]::KeepCuts = [bool]$KeepLooks }   # (and the map as it was cut, for Daedalus' page Correct tiles)
         if ($KeepLooks) {
             $keepDir = Join-Path $Settings.DataRoot 'tiles\dev-looks'; $Wide.KeepTo = Join-Path $keepDir "$StartedAt.looks"
             foreach ($old in @(Get-ChildItem -LiteralPath $keepDir -Filter '*.looks' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ne "$StartedAt" } | Sort-Object Name -Descending | Select-Object -Skip 1)) { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
         }
         $Wide.Finish((Join-Path $dir $mapFile), (Join-Path $dir $pathFile), $(if ($file) { Join-Path $dir $file } else { '' }), $script:TrailWideSide, $MaxSide)
     } elseif ($Wide) {
-        $Wide.LibPath = Join-Path $Settings.DataRoot 'tiles\library\tiles.bin'; $Wide.Note($(if ($mapFile) { 'too few pictures of the map' } else { 'no map from the trail' }))
+        $Wide.LibPath = Join-Path $Settings.DataRoot 'tiles\library\tiles.bin'; $Wide.Note($(if ($World) { 'fixed map' } elseif ($mapFile) { 'too few pictures of the map' } else { 'no map from the trail' }))
     }
     $row = [ordered]@{ startedAt = $StartedAt; name = $Name; savedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); levels = $levels
         distance = $distance; movingS = [math]::Round($Trip.MovingMs / 1000); stillS = [math]::Round($Trip.StillMs / 1000); lostS = [math]::Round($Trip.LostMs / 1000); hiddenS = [math]::Round($Trip.HiddenMs / 1000)
         looks = $Trip.Looks; fixed = $Trip.Fixed; picture = $file; mapLayer = $mapFile; pathLayer = $pathFile
         whole = $whole }
+    if ($World) { $row.place = $World; $where = ConvertTo-PantheonWorldPlaces -StartedAt $StartedAt -Own $Places -Near (@($Near) + @($Woke)); if ($where) { $row.places = $where } }
+    if ($late -and -not $World) { $row.lateS = $late }   # the trail misses the mission's first so many seconds
     # (2026-12-25) What the log told of the mission as it went (the live view's events: chosen by the mission's type, no
     # names), and what its times lack to the PC's clock, for the big view.
     $told = @(@($Events) | Where-Object { $_ -and $_.at -and $_.text } | Select-Object -First 200 | ForEach-Object {
         $from = $_; $e = [ordered]@{ at = [long]$_.at; kind = [string]$_.kind; text = [string]$_.text }
         # who: whom a down or a revive was about (you, mate, companion, unknown); owner: whose companion (you, mate).
-        foreach ($k in 'who', 'owner') {
+        # (2026-12-28) mark: which mission event it is (trail-map.js draws each), step: its start, end or loss, or once; n: which
+        # of several; boss: the mission's own or one that roams; pos: the thing's own place in the level, in metres.
+        foreach ($k in 'who', 'owner', 'mark', 'step', 'n', 'boss') {
             $v = $(if ($from -is [System.Collections.IDictionary]) { $from[$k] } elseif ($from.PSObject.Properties[$k]) { $from.$k } else { $null })
-            if ($v) { $e[$k] = [string]$v }
+            if ($null -ne $v -and "$v") { $e[$k] = [string]$v }
         }
+        $v = $(if ($from -is [System.Collections.IDictionary]) { $from['pos'] } elseif ($from.PSObject.Properties['pos']) { $from.pos } else { $null })
+        if (@($v).Count -eq 3) { $e['pos'] = @($v | ForEach-Object { [math]::Round([double]$_, 1) }) }
         $e })
     if ($told.Count) { $row.events = $told }
+    if ($Wide -and $mapFile -and $Wide.Taken -ge 3 -and $TagMission) { $row.taught = 2 }   # its map teaches what happens in the tiles by itself (Get-PantheonTileTagMissions)
     # (2026-12-25, the owner: "I want the replay data from the mission to also include like defense targets health", "As it
     # changes") points: "at until value;..." (ms since startedAt by the PC's clock), at most some 300 of each, as one text:
     # it stays small in the index. Kept as long as the big map is.
@@ -387,7 +478,10 @@ function Save-PantheonTrailRecord {
         [ordered]@{ key = [string]$_.key; name = [string]$_.name; unit = [string]$_.unit; max = [double]$_.max; points = ($texts -join ';') } })
     if ($guard.Count) { $row.health = $guard }
     if ($null -ne $ClockOff) { $row.clockOffMs = [int]$ClockOff }
-    $rows = @(@($row) + @(Get-PantheonTrailRecords -Settings $Settings -Folder $dir | Where-Object { [long]$_.startedAt -ne $StartedAt }) | Sort-Object { [long]$_.startedAt } -Descending)
+    $rows = @(@($row) + $before | Sort-Object { [long]$_.startedAt } -Descending)
+    if ($Keep -eq $script:TrailKeep -and $rows.Count -gt $Keep) {
+        $Keep = Get-PantheonTrailKeepCount -Rows $rows; if ($LayerKeep -eq $script:TrailLayerKeep) { $LayerKeep = $Keep }
+    }
     $kept = @($rows | Select-Object -First $Keep)
     foreach ($old in @($rows | Select-Object -Skip $Keep)) { if ($old.picture -and $old.picture -match '^\d+\.png$') { Remove-Item -LiteralPath (Join-Path $dir $old.picture) -Force -ErrorAction SilentlyContinue } }
     # Only the newest LayerKeep missions keep their big layers, and only while they fit in LayerMaxBytes (the newest always
@@ -398,20 +492,18 @@ function Save-PantheonTrailRecord {
         $n++
         foreach ($ext in 'map.png', 'path.json') { $f = "$($r.startedAt).$ext"; if ($sizes.ContainsKey($f)) { $bytes += $sizes[$f] } }   # by name: the oldest rows have no layer fields
         if ($n -le $LayerKeep -and $n -le $Keep -and ($n -eq 1 -or $bytes -le $LayerMaxBytes)) { continue }
-        if ($r -is [System.Collections.IDictionary]) { if ($r.Contains('health')) { $r.Remove('health') } } elseif ($r.PSObject.Properties['health']) { $r.PSObject.Properties.Remove('health') }
+        foreach ($k in 'health', 'places') { if ($r -is [System.Collections.IDictionary]) { if ($r.Contains($k)) { $r.Remove($k) } } elseif ($r.PSObject.Properties[$k]) { $r.PSObject.Properties.Remove($k) } }
         foreach ($k in @('mapLayer', 'pathLayer')) {
             $p = $r.PSObject.Properties[$k]; if (-not $p -and $r -is [System.Collections.IDictionary]) { if ($r.Contains($k)) { $v = $r[$k] } else { continue } } elseif ($p) { $v = $p.Value } else { continue }
             if ($v -and [string]$v -match '^\d+\.(map\.png|path\.json)$') { Remove-Item -LiteralPath (Join-Path $dir ([string]$v)) -Force -ErrorAction SilentlyContinue }
             if ($r -is [System.Collections.IDictionary]) { $r[$k] = $null } else { $r.$k = $null }
         }
     }
-    $tmpI = Join-Path $dir 'index.json.tmp'
-    [System.IO.File]::WriteAllText($tmpI, (ConvertTo-Json -InputObject @($kept) -Depth 4 -Compress), (New-Object System.Text.UTF8Encoding $false))
-    Move-PantheonFileOver -From $tmpI -To (Join-Path $dir 'index.json')
+    Save-PantheonTrailRows -Folder $dir -Rows $kept
     return $row
 }
 
-# ---- (2026-12-22, plan 56b: the tile atlas) each level's map, kept for learning its tiles -------------------------------
+# ---- (2026-12-22, plan 56b) each level's map, as older versions kept them for learning its tiles -------------------------------
 # (2026-12-25) No longer called after a mission: the tile library learns from the whole map itself (TrailWide.Finish), so no
 # new maps are kept, and with them went the limits that deleted old ones. Those on disk stay as they are; the checks still
 # make some with this.
@@ -425,7 +517,7 @@ function Save-PantheonTrailRecord {
 # tiles are the game's, not an account's); the newest TrailLevelKeep levels only. tileset and tiles stay empty until
 # the level is paired with the log's level.
 $script:TrailLevelKeep = 300
-$script:TrailLevelMaxBytes = 100MB   # and at most this much of them (the tile atlas trims the same way)
+$script:TrailLevelMaxBytes = 100MB   # and at most this much of them
 
 function Save-PantheonTrailLevels {
     param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$Keep = $script:TrailLevelKeep, [long]$MaxBytes = $script:TrailLevelMaxBytes)
@@ -553,4 +645,4 @@ function Get-PantheonTrailPicture {
     'data:image/png;base64,' + [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path))
 }
 
-Export-ModuleMember -Function Save-PantheonTrailLevels, Get-PantheonTrailFolder, Start-PantheonTrailReader, Stop-PantheonTrailReader, Get-PantheonTrailKeys, Get-PantheonTrailRecords, Get-PantheonTrailRecordNear, Save-PantheonTrailRecord, Get-PantheonTrailPicture, Get-PantheonTrailDrawn, Get-PantheonTrailLayers
+Export-ModuleMember -Function Save-PantheonTrailLevels, Get-PantheonTrailFolder, Start-PantheonTrailReader, Stop-PantheonTrailReader, Get-PantheonTrailKeys, Get-PantheonTrailRecords, Get-PantheonTrailLate, Get-PantheonWorldPlace, ConvertTo-PantheonWorldPlaces, Get-PantheonTrailRecordNear, Save-PantheonTrailRecord, Get-PantheonTrailPicture, Get-PantheonTrailDrawn, Get-PantheonTrailLayers

@@ -38,8 +38,9 @@ Every place Pantheon gets Warframe information from, which part reads it, what i
 
 ## 2 and 3. Drop tables
 
-- The community list (`Drops`) becomes `dropIndex`: item name to its sources (`PantheonDrops.buildDropIndex`). **Joined by name** (`PantheonDrops.norm`), because drop tables have no ids. Names that match nothing are listed in Mimir's data review.
-- DE's own page (`DeDrops`) is kept apart and used to audit rewards (Lachesis).
+- `dropIndex` holds every item name with its sources (`PantheonDrops.buildDropIndex(copy, de)`). DE's own page (`DeDrops`) is used where it is downloaded (2026-12-27): the community list (`Drops`) leaves out the Fornax bounties (`tauRewards`), relics from enemies and some enemies' items, and folds two missions of one node into one. The community list stands in when DE's page isn't there, and is the only one with syndicate offerings. **Joined by name** (`PantheonDrops.norm`), because drop tables have no ids. Names that match nothing are listed in Mimir's data review.
+- DE's own page is also what rewards are audited against (Lachesis).
+- The helper's alerts (`app/js/engine/watch.js`) still read the community list alone.
 - Known oddity: the community list files syndicate offerings as "drops", so a thing a syndicate sells can show under both "Sold by" and "Drops" in Ganesha.
 
 ## 4. DE world state
@@ -56,6 +57,7 @@ Converted from the wiki's Lua data modules by `tools/data/update_wiki_tables.py`
 
 | File | Module | Joined by | Used by |
 |---|---|---|---|
+| `../world-maps.json` (by hand, 2026-12-28) | the interactive maps `Map:Plains_of_Eidolon`, `Map:Orb_Vallis`, `Map:Cambion_Drift`, `Map:Duviri`: places and names; the shapes are traced and simplified from their pictures | the mission's level, else its name | Lachesis' mission maps (app/js/engine/world-map.js), the helper's saving of a mission's trail |
 | `damage-types.json` | `Module:DamageTypes/data` | health class name | Hephaestus, Mimir |
 | `enemies.json` | `Module:Enemies/data/<faction>` | enemy name | Hephaestus targets, Mimir |
 | `weapon-attacks.json` | `Module:Weapons/data/*` | game id (`InternalName`) | Hephaestus |
@@ -68,16 +70,26 @@ Converted from the wiki's Lua data modules by `tools/data/update_wiki_tables.py`
 | `modular.json` (`--modular`) | `Module:Modular/data` | part name | Kitgun and Zaw numbers from their parts (app/js/engine/modular.js), worked out as the wiki's Module:Modular does |
 | `stances.json` (`--stances`) | `Module:Stances/data` | stance name | Omoikane build planner (stance combos) |
 | `market.json` (`--market`) | `Module:Blueprints/data` | **name** of what the blueprint builds | Ganesha |
-| `research.json` (`--research`) | `Module:Research/data` | **name** of the thing researched | Ganesha |
+| `research.json` (`--research`) | `Module:Research/data`; Dagath's Hollow, which the module lacks, from warframe-public-export-plus (`ExportDojoRecipes.json`, 0.6.15) | **name** of the thing researched | Ganesha |
+| `nightwave-acts.json` (`update_nightwave_acts.py`) | the wiki's Nightwave/Acts page (icons); names, tasks, targets and standing from warframe-public-export-plus (`ExportNightwave.json`, `dict.en.json`), older acts from WFCD's `languages.json` | the last part of the act's game id | Kairos, when DE's index has no `ExportNightwave`; the live feed |
 | `abilities.json` (`--abilities`) | `Module:Ability/data`, `Module:Warframes/data`, each ability's page (`AbilityU10.3`) | game id (`InternalName`), then name | Mimir (a frame's abilities), the ability engine |
 
 `corrections.json` holds sourced fixes applied on top.
 
+### Is it still what the game says?
+
+`tools/data/check_game_data.py` (developer only; no release holds it) compares these tables with the game's own files and names what is new since a person last looked: weapon, melee, Railjack and companion stats, ability costs, the Operator's arcanes, Kitgun and Zaw parts, the Helminth, standing, shops, what can be traded, Market prices, research, enemies, quests, places, Nightwave and the 1999 calendar. It also lists what a game update added.
+
+- The game's files come from **warframe-public-export-plus** (MIT, by the makers of browse.wf), a package made from the game after each update, from `registry.npmjs.org` with its SHA-512 checked. Digital Extremes' own public export has a part of it only. Both leave out how strong a faction is against a damage type, the names of bounty stages and how long the open worlds' days last, so those are not compared.
+- `tools/data/game-data-known.json` holds the differences somebody has looked at and left. Many are the wiki's word against a placeholder in the game's files (exalted weapons, thrown weapons' heavy attacks, archwing melee reach).
+- `tools/data/game-fixes.json` holds the values the game's files prove wrong in a table, each with its reason. After a table is read afresh, `check_game_data.py --fix` puts them in again, and says so when the wiki has changed the value itself.
+- GitHub runs the comparison every Thursday (`.github/workflows/game-data.yml`). The run fails when something new differs, and its summary names it.
+
 ## 6. Shop wares (`app/data/wiki/vendors.json`)
 
-- Converted by `tools/data/update_vendor_table.py` from the shop data of the owner's Syndicates & Vendors tool, which reads the wiki's syndicate and vendor pages and links each ware to its game id. Pantheon keeps only linked wares and only shop, vendor, price, currency, rank, rotation kind and note.
+- Made by `tools/data/update_vendor_table.py` from Pantheon's own shop table, `app/data/wiki/shops.json`, so the two cannot drift apart (until 2026-12-27 it came from the owner's Syndicates & Vendors tool and was a month behind). Run it after every change to `shops.json`; `--check` says whether it is up to date, and the cloud tests ask. Pantheon keeps only linked wares and only shop, vendor, price, currency, rank, rotation kind and note.
 - Joined by game id, with store-item ids folded to the plain form (`vendorKey` in `app/js/engine/goals.js`). A blueprint ware is also found by what it builds.
-- That tool's own index of sources is its `SOURCES.md`. Pantheon does not read its folder while it runs.
+- The Tradeable mark in `shops.json` (`trade`) follows the game's own flags where it has one (mods, arcanes, weapons, cosmetics), by way of `game-fixes.json`.
 
 ## 7. The player's account
 
@@ -238,6 +250,14 @@ The helper runs that engine once for each game version (`helper/Pantheon.Catalog
 
 Run once on 2026-11-27 (one module, one page query). Archwing and Necramech polarities were already in `frame-slots.json`.
 
+## 11b. Deep and Temporal Archimedea (`app/js/engine/archimedea.js`)
+
+- **What a week is drawn from, and how often each mission type came** (`POOLS`): counted over 63 weeks of each (13 October 2025 to 28 December 2026, one week missing) in the public archive of DE's world state, https://github.com/calamity-inc/warframe-worldstate-history, read 2026-12-28 [V]. To count again: take each `Conquests` entry once by its `Type` and `Activation`, then its `Missions` and `Variables`.
+- **Names and descriptions**: the game's own texts by their language keys, in https://github.com/calamity-inc/wf.browse.oracle (`dicts/en.json`, commit afb0f4b), read 2026-12-28 [V]. What Update 44 added, two numbers the game fills in itself and the bonuses' figures: https://wiki.warframe.com/w/Deep_Archimedea, read 2026-12-28 [S].
+- **Can the next week be told?** No way was found. The weeks don't depend on those before, the archive never holds a week before it starts, and the week's published number (`RandomSeed`) gives its picks by none of the rules tried.
+- **Your own gear and bonuses** are fixed for the week by that number and your player name: the log's line names both (`seed: a + b`; a is `RandomSeed`, b the CRC-32 of the name). How the game goes from there to the picks is not known yet.
+- The wiki says the four Personal Modifiers come one from each of four groups. The archive says no: 15 of 126 draws fit, about as many as chance gives (13).
+
 ## 12. warframe.market (a community trading site)
 
 What players pay each other is in no data from DE. warframe.market publishes the finished trades of every tradeable item; Pantheon reads one address, `https://api.warframe.market/v1/items/<item>/statistics` (`payload.statistics_closed["90days"]`: one row a day with `volume`, `median`, `min_price`, `max_price`; checked live 2026-11-27 with `braton_prime_set`).
@@ -318,7 +338,15 @@ Over the game, in 1999 missions, the Hex Overrides in force are listed (`Get-Pan
 
 How many you have of the calendar's prizes, over the game (`helper/Pantheon.CalendarOwned.psm1`, `helper/PantheonCalendar.cs`): the log says when the ship's 1999 computer opens and closes (`RetroMessenger.lua: DBG: HudVis 1` and `0`; no line names the calendar or a day), a picture of the game's window gives the month (told by its blank cells) and the day picked, the world state's day gives the two prizes, and the account's kept `inventory.json` gives the counts (`MiscItems`, `Recipes`, `Consumables`, `FusionPoints`, `Boosters`). The places and colours were measured on the game's calendar in July 1999 of December 2026; winter's and spring's look, and a day already claimed, have not been seen [?]. The prizes' order on the screen is taken from the world state, checked against the blue ground of a blueprint's tile [?]. Prize pool: https://wiki.warframe.com/w/1999_Calendar, read 2026-12-25 [S].
 
-The Riven check (`helper/Pantheon.RivenScreen.psm1`, `/api/riven-check`, `app/js/riven-check.js`): the card's text comes from the Warframe window (Windows' own text recognition) and is read by `rivens()` in `app/js/engine/screenread.js`. The stats and their bases are DE's `ExportUpgrades` Riven entries, the weapons DE's `ExportWeapons` with the wiki's classes (`app/data/wiki/weapon-slots.json`, `weapon-extras.json`), kept cut down once per game build in `readers/riven-<build>.json`. A roll is where the value stands in the Riven formula's range (`app/js/engine/riven.js`). Readings are compared with the inventory copy's own rolls (`compareRead`) and written nowhere. How well the stats suit the weapon (`app/js/engine/riven-suit.js`, `app/js/riven-suit-page.js`) is Pantheon's own calculation with the same mods, weapons and enemy data Hephaestus uses; no outside Riven list or price is used.
+The numbers under a Fornax Spy vault's code (`helper/PantheonVault.cs`): the order of the five terminals (moon, hook, cross in a ring, star, flower, from left to right) comes from the maintainer and one full picture of a vault, 2026-12-27 [S]. The small pictures the symbols are told by are means of real ones from that day's play.
+
+The marks on that vault's consoles (`helper/Pantheon.VaultMarks.psm1`, `VaultSigns` and `VaultSteps` in `helper/PantheonVault.cs`): the consoles stand in a row, a V or a diamond, each symbol once (the maintainer, 2026-12-27) [S]. The first press puts a small sign of its symbol, turned to the left, over the pillar, the second an upright one beside it (one full picture, code star, flower, cross) [S]. `EE.log` has a line for each press (`CipherAction::DoPostAction`, 6 vaults of 6), but the game writes it in blocks, too late to go by. A right press also has a sound of its own (the maintainer, 2026-12-27): the marks can take one from a listener (`Add-PantheonVaultPress`), but nothing tells that sound yet.
+
+The sound of a console pressed in that vault (development builds, `helper/PantheonPressCue.cs`): that there is one comes from the maintainer (2026-12-27) [S]. When each press was comes from the game's log (`CipherAction::DoPostAction for`, three presses and a fourth for the data, 6 of 6 vaults), exact but late; the sound itself is learned from Warframe's own sound around those times. The first real Spy (2026-12-28, three vaults, 12 presses): 0.26 to 0.36 s after each press comes a rush of high tones, and its loudness in three bands (about 4,600, 7,700 and 12,500 Hz, every 32 ms) takes the same course each time to within about 1 dB, apart from the last press of one vault; pairs of tones, tried first, found nothing the presses share. That is the rule now: a course two presses share is the sound, unless it also comes without a press. Played again from those numbers under noise, it is known about a quarter of a second after it begins; on 78 minutes of two other games' music and effects one false hearing came near enough. Not yet used in a real vault.
+
+The hum of a syndicate medallion (development builds, `helper/PantheonPickupCue.cs`): that medallions hum on Fornax and in Albrecht's Laboratories, each tileset with its own sound and a wavering in it, comes from the maintainer (2026-12-28) [S]. In the first nightwalk listened to (Fornax, 2026-12-28) it was one recording that begins anew every 17.8 seconds and ends with the pickup. The game's log opens its reward popup at each pickup (`Created /Lotus/Interface/SurvivalReward.swf`), but for many other rewards too, and loads the medallion's picture (`TauFornaxDogTagJack` and the like) only the first time in a mission: a named one teaches the hum when the player stood beside it for two rounds, and the hum tells the others. On that nightwalk 88 to 100 % of the numbers fitted the hum just before each of the seven popups (the player counted six medallions), at most 82 % at 160 other moments; the limit, 86 %, comes from the same nightwalk, so a second one must confirm it. Albrecht's Laboratories has not been listened to yet.
+
+The Riven check (`helper/Pantheon.RivenScreen.psm1`, `/api/riven-check`, `app/js/riven-check.js`): the card's text comes from the Warframe window (Windows' own text recognition) and is read by `rivens()` in `app/js/engine/screenread.js`. The stats and their bases are DE's `ExportUpgrades` Riven entries, the weapons DE's `ExportWeapons` with the wiki's classes (`app/data/wiki/weapon-slots.json`, `weapon-extras.json`), kept cut down once per game build in `readers/riven2-<build>.json`. A roll is where the value stands in the Riven formula's range (`app/js/engine/riven.js`). Readings are compared with the inventory copy's own rolls (`compareRead`) and written nowhere. How well the stats suit the weapon (`app/js/engine/riven-suit.js`, `app/js/riven-suit-page.js`) is Pantheon's own calculation with the same mods, weapons and enemy data Hephaestus uses; a Kitgun's and a Zaw's numbers come from their parts (`modular.json`), and the rules of combo and heavy attacks from the wiki's Melee Combo page (read 2026-12-27); no outside Riven list or price is used.
 
 ## 13. Ad and tracker filter lists (Iris)
 

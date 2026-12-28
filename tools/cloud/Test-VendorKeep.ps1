@@ -104,17 +104,40 @@ try {
     # 1 s nor one opened as the reader began; kept as one kind, its ware under detail.
     $told = { @($state.StepErrors.Values | Where-Object { $_.about -and $_.about['type'] -eq 'Pantheon.WrongResult' -and $_.message -eq 'A price panel was not read' }) }
     if (-not $state.PSObject.Properties['StepErrors']) { $state | Add-Member StepErrors @{} }
-    $w1 = $state.VendorWatch; $state.StepErrors.Clear(); $dialog = { param($from, $to) [void]$live.tradeText.Append("$from.000 $($dlg)DBG: HudVis 2`n$from.050 $($dlg)PopulateInfo->/Lotus/StoreItems/Types/Madeup/Gun`n$to.000 $($dlg)DBG: HudVis 1`n") }
+    $w1 = $state.VendorWatch; $state.StepErrors.Clear(); $dialog = { param($from, $to, $ware = 'Types/Madeup/Gun') [void]$live.tradeText.Append("$from.000 $($dlg)DBG: HudVis 2`n$from.050 $($dlg)PopulateInfo->/Lotus/StoreItems/$ware`n$to.000 $($dlg)DBG: HudVis 1`n") }
     $w1['onSince'] = & $now; & $dialog 180 182; $w1.track.off = $off - 200000; & $tick; $n1 = @(& $told).Count
-    $w1['onSince'] = [long]1; & $dialog 185 186; $w1.track.off = $off - 200000; & $tick; $n2 = @(& $told).Count
-    $w1['onSince'] = [long]1; & $dialog 190 192; $w1.track.off = $off - 200000; & $tick; $w1['onSince'] = [long]1; & $dialog 195 197; $w1.track.off = $off - 200000; & $tick; $n3 = @(& $told)
-    & $check 'a panel no look read is told only when the reader looked all the while and it was up long enough' ($n1 -eq 0 -and $n2 -eq 0 -and $n3.Count -eq 1 -and $n3[0].count -eq 2 -and $n3[0].about.detail -like '*/Madeup/Gun, up for 2000 ms') "$n1 $n2 $($n3 | ConvertTo-Json -Depth 4 -Compress)"
+    $w1['onSince'] = [long]1; & $dialog 185 186; $w1.track.off = $off - 200000; & $tick; $n2 = @(& $told).Count; $m2 = $box.Missed.Count
+    # A pack of Platinum, sold for real money: no miss, and no picture asked for.
+    $w1['onSince'] = [long]1; & $dialog 187 189 'Packages/2026PlatPackMadeup'; $w1.track.off = $off - 200000; & $tick; $nMoney = @(& $told).Count; $m2 = $box.Missed.Count - $m2
+    # (2026-12-27) Nor a gift: windows for the player and the message lay over that panel.
+    $w1['onSince'] = [long]1; $g2 = $box.Missed.Count; [void]$live.tradeText.Append("189.100 $($dlg)DBG: HudVis 2`n189.150 $($dlg)PopulateInfo->/Lotus/StoreItems/Types/Madeup/Gun`n189.200 Script [Info]: InputDialog.lua: InputDialog::_SetCaption(/Lotus/Language/Menu/GiftEnterMessage)`n189.900 $($dlg)DBG: HudVis 1`n".Replace('189.900', '191.900')); $w1.track.off = $off - 200000; & $tick; $nGift = @(& $told).Count + $box.Missed.Count - $g2
+    $w1['onSince'] = [long]1; & $dialog 192 194; $w1.track.off = $off - 200000; & $tick; $w1['onSince'] = [long]1; & $dialog 195 197; $w1.track.off = $off - 200000; & $tick; $n3 = @(& $told)
+    & $check 'a panel no look read is told only when the reader looked all the while and it was up long enough, never for a pack sold for real money or a gift' ($nGift -eq 0 -and $n1 -eq 0 -and $n2 -eq 0 -and $nMoney -eq 0 -and $m2 -eq 0 -and $n3.Count -eq 1 -and $n3[0].count -eq 2 -and $n3[0].about.detail -like '*/Madeup/Gun, up for 2000 ms') "$n1 $n2 $nMoney $m2 $($n3 | ConvertTo-Json -Depth 4 -Compress)"
 
     # (2026-12-25, a real visit) The setting turned on with the shop already open: the vendor is named from the lines kept
     # from before the watch, and nothing is looked for because of them.
     $hw = @{ hintUntil = [long]0; vendor = ''; seen = 0; track = $null }
     & $vp { param($w) Add-PantheonVendorHistory -Watch $w -Text "50.000 Script [Info]: Starting dialogue MadeupKeeperVendor`n" } $hw
     & $check 'a vendor talked to before the setting was on is named' ($hw.vendor -eq 'Madeup Keeper' -and [long]$hw.hintUntil -eq 0) ($hw | ConvertTo-Json -Compress)
+
+    # (2026-12-27) A log read from its start in pieces: the last piece comes with the log caught up, and is history too.
+    $pw = @{ hintUntil = [long]0; vendor = ''; seen = 0; track = $null }; $pt = New-Object Text.StringBuilder; $pn = @()
+    foreach ($x in @(@('one', $false), @('two', $true), @('three', $true))) { [void]$pt.Append($x[0]); $pn += & $vp { param($w, $t, $c) Get-PantheonVendorNewText -Watch $w -Text $t -Caught $c } $pw $pt $x[1] }
+    & $check 'after a restart the last piece of the log read again is history, the next line is new' (($pn -join '|') -eq '||three') ($pn -join '|')
+
+    # (2026-12-27) The development build's pictures: of the sure ones one of each kind stays, of the unsure and of the looks at
+    # missed panels the newest ten; every line stays, and another program's file is not touched.
+    Import-Module (Join-Path $root 'tools/Pantheon.VendorKeep.psm1') -Force -DisableNameChecking
+    $kd = Join-Path $scratch 'keep'; [void](New-Item -ItemType Directory $kd); $rows = @(); $t0 = [long]1800000000000
+    foreach ($i in 1..30) {
+        $rows += '{"at":' + ($t0 + $i) + ',"use":"test","sure":' + $(if ($i -le 6) { 'true' } else { 'false' }) + ',"costs":[{"amount":5,"currency":"' + $(if ($i % 2) { 'Chips' } else { 'Credits' }) + '"}]}'
+        foreach ($e in 'first', 'last') { [IO.File]::WriteAllText((Join-Path $kd "$($t0 + $i)-$e.png"), 'x') }
+    }
+    foreach ($i in 101..113) { [IO.File]::WriteAllText((Join-Path $kd "$($t0 + $i)-first.png"), 'x') }
+    [IO.File]::WriteAllText((Join-Path $kd 'other.png'), 'x'); [IO.File]::WriteAllLines((Join-Path $kd 'panels.jsonl'), [string[]]$rows)
+    $kg = @((Limit-PantheonVendorKeep -Root $kd), (Limit-PantheonVendorKeep -Root $kd)) -join ' '
+    $kl = (@([IO.Directory]::GetFiles($kd, '*-first.png') | ForEach-Object { [long]([IO.Path]::GetFileName($_).Split('-')[0]) - $t0 } | Sort-Object)) -join ' '
+    & $check 'of the kept panel pictures only examples stay, once and for all' ($kg -eq '39 0' -and $kl -eq ((5, 6 + 21..30 + 104..113) -join ' ') -and [IO.File]::Exists((Join-Path $kd 'other.png')) -and [IO.File]::ReadAllLines((Join-Path $kd 'panels.jsonl')).Count -eq 30) "$kg / $kl"
 
     # 3. A name read clearly that the log contradicts is not called sure.
     $r3 = (& $look (& $panel 'Madeup Gun' @('1/64 Madeup Fluid')) -First).answer.merged
@@ -123,6 +146,13 @@ try {
 
     $packs = & $vp { param($d) $m = Get-PantheonVendorPathNames -RawDir $d; (@('AuraFormaThreePack', 'BaroTreasureBox', 'MadeupThing') | ForEach-Object { Get-PantheonVendorItemName -Path "/Lotus/StoreItems/Types/Madeup/$_" -Map $m }) -join '|' } $settings.DataRoot
     & $check 'packs and boxes the game data has no name for have the name of Pantheon''s own table' ($packs -eq 'Omni Forma Bundle|Void Surplus|') $packs
+
+    # (2026-12-27) Glyphs and other cosmetics are named by ExportFlavour, for the title on the panel and for the log's path.
+    $flavour = Join-Path $settings.DataRoot 'flavour'; [void](New-Item -ItemType Directory $flavour -Force)
+    [IO.File]::WriteAllText((Join-Path $flavour 'ExportResources.json'), '{"ExportResources":[]}')
+    [IO.File]::WriteAllText((Join-Path $flavour 'ExportFlavour.json'), '{"ExportFlavour":[{"uniqueName":"/Lotus/Types/StoreItems/AvatarImages/MadeupGlyph","name":"Madeup Glyph","codexSecret":false}]}')
+    $glyph = & $vp { param($d, $app) $m = Get-PantheonVendorPathNames -RawDir $d; $n = Get-PantheonVendorNames -AppRoot $app -RawDir $d -CachePath ''; "$(Get-PantheonVendorItemName -Path '/Lotus/StoreItems/Types/StoreItems/AvatarImages/MadeupGlyph' -Map $m)|$(@(($n | ConvertFrom-Json).items) -contains 'Madeup Glyph')" } $flavour $settings.AppRoot
+    & $check 'a glyph is named from the game''s list of cosmetics, by its title and by its path' ($glyph -eq 'Madeup Glyph|True') $glyph
 
     # (2026-12-26) A pack the game data has no name for: its path in the log and a title two looks read alike make it sure; the
     # title read once, or no path, does not.

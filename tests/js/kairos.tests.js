@@ -100,6 +100,11 @@
     const now = of(run([{ key, at: MONDAY + 1000 }])), early = of(run([{ key, at: MONDAY - 1000 }]));
     return now.done && now.fromLog && now.progress === 30 && !early.done && !early.fromLog && !of(run(null)).done;
   });
+  // (2026-12-27) The act table gives the game's own target: the words' first number is not always it.
+  T('kairos: an act\'s own target and standing go before the first number of its words ("Kill 20 enemies in 5 seconds" is done once)', () => {
+    const a = K.actFromWiki('/Lotus/Types/Challenges/Seasons/Weekly/SeasonWeeklyBloodthirsty', { byPath: { seasonweeklybloodthirsty: { name: 'Bloodthirsty', task: 'Kill 20 enemies in 5 seconds.', required: 1, standing: 4500 } }, acts: {} });
+    return a.required === 1 && a.standing === 4500 && a.name === 'Bloodthirsty';
+  });
   // (s57) With DE's Nightwave export missing from its index, an act is named from its game path (WFCD's names) or
   // the wiki's table (its icon file), with the target from its words and the standing by kind.
   T('kairos: an act named from its game path (target from its words, standing by kind), else from the wiki table by its icon and kind; a Permanent Weekly keeps its numeral', () => {

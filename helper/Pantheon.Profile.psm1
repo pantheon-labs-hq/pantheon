@@ -39,6 +39,7 @@
 # The old content.warframe.com/dynamic/...?n=<name> form answers 404 and the cdn form with ?n= answers empty.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 # Shared helpers (same account key, same safe write). Imported here because nested sibling modules under
 # the helper cannot see each other's exports.
@@ -96,9 +97,9 @@ function Invoke-PantheonProfileFetch {
     $url = ($target -split '\?', 2)[0]
     try {
         # (perf pass 3, 2026-12-18) A lookup the player asks for runs on the helper's thread: 15 s, not 20, for DE's
-        # answer to begin (the limit is for its beginning; the profile itself may take longer to come). A server that
+        # answer to begin, and a minute for all of it. A server that
         # does not answer is not asked again before the retry's wait (Import-PantheonProfile), so only one press waits.
-        $answer = Invoke-WebRequest -Uri $target -UseBasicParsing -TimeoutSec 15
+        $answer = Invoke-PantheonWebRead -Uri $target -TimeoutSec 15 -WholeSec 60 -MaxBytes 67108864
         $text = [string]$answer.Content
         if ($script:ProfileUtf8.GetByteCount($text) -gt $script:MaxProfileBytes) { return [pscustomobject]@{ status = 200; text = ''; url = $url; problem = 'The profile answer was unexpectedly large' } }
         return [pscustomobject]@{ status = [int]$answer.StatusCode; text = $text; url = $url; problem = '' }

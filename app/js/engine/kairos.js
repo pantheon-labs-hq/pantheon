@@ -260,7 +260,9 @@
     const target = text => { const n = /\d[\d,]*/.exec(String(text || '')); return n ? Number(n[0].replace(/,/g, '')) : 1; };
     // First by its game path (WFCD's names, doc.byPath: "Short Circuit", "Mission Complete XVII"), which pairs exactly.
     const named = doc.byPath && doc.byPath[short.toLowerCase()];
-    if (named && named.name) return { name: named.name, task: named.task || '', required: target(named.task), standing: NW_STANDING[kind], kind };
+    // (2026-12-27) The game's own target and standing where the table has them: the words' first number isn't always the
+    // target ("Kill 20 enemies in 5 seconds" is done once, not 20 times, and never read as done).
+    if (named && named.name) return { name: named.name, task: named.task || '', required: named.required || target(named.task), standing: named.standing || NW_STANDING[kind], kind };
     const stem = m[2].toLowerCase().replace(/[^a-z0-9]/g, '');
     const hits = Object.entries(acts).filter(([, a]) => a && a.file && a.file.replace(/\.png$/i, '').toLowerCase().replace(/[^a-z0-9]/g, '') === stem);
     if (!hits.length) return null;

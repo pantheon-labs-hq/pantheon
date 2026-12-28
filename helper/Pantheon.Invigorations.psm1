@@ -21,6 +21,7 @@ Set-StrictMode -Version 2.0
 
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1')   # (2026-12-23) Write-PantheonJsonFile (not -Force: whoever loaded it keeps it)
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.WebRead.psm1')   # one outside read that always ends
 
 $script:InvUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:InvSuit = '^/Lotus/Powersuits/[A-Za-z0-9]{1,40}/[A-Za-z0-9]{1,60}$'
@@ -259,7 +260,7 @@ function Invoke-PantheonInvigorationLookup {
     try {
         if ($isWeb) {
             $query = ConvertTo-Json -Compress -InputObject ([ordered]@{ n = $name.name; s = @($suits); p = $peek })
-            $r = Invoke-WebRequest -Uri ($source + '?' + [Uri]::EscapeDataString($query)) -UseBasicParsing -TimeoutSec $script:InvTimeoutSec -UserAgent 'Pantheon'
+            $r = Invoke-PantheonWebRead -Uri ($source + '?' + [Uri]::EscapeDataString($query)) -TimeoutSec $script:InvTimeoutSec -UserAgent 'Pantheon' -MaxBytes 1048576
             $text = [string]$r.Content
         } else {
             $text = [System.IO.File]::ReadAllText($source, $script:InvUtf8)

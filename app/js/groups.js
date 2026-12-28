@@ -92,16 +92,25 @@ function groupsFlushLater() {
 }
 // The edits waiting, one merged update per group (every 50th sent as a snapshot, so a member who missed some catches
 // up from it). Also run when Pantheon starts, for edits made just before it closed.
+// (2026-12-27) Each group is taken as it is when its turn comes: an edit made while the one before it was sent was put
+// back to how it was. A send that could not be handed to the helper leaves the edit waiting for the next one.
 async function groupsFlush() {
   clearTimeout(groupsState.flushTimer); groupsState.flushTimer = null;
   let n = 0;
-  for (const g of groupsAll()) {
-    if (!g.pending) continue;
+  for (const id of groupsAll().map(x => x.meta.id)) {
+    const g = groupsFind(id);
+    if (!g || !g.pending) continue;
     const kept = Object.assign({}, g, { sent: g.sent + 1, pending: '', pendingSince: 0 });
     await groupsPut(kept);
     if (g.left) continue;
-    if (PantheonDocs.snapshotDue(kept.sent)) await groupsSend(kept, 'doc.snapshot', { group: g.meta.id, s: kept.state }, null, null, []);
-    else await groupsSend(kept, 'doc.update', { group: g.meta.id, u: g.pending }, null, null, []);
+    try {
+      if (PantheonDocs.snapshotDue(kept.sent)) await groupsSend(kept, 'doc.snapshot', { group: g.meta.id, s: kept.state }, null, null, []);
+      else await groupsSend(kept, 'doc.update', { group: g.meta.id, u: g.pending }, null, null, []);
+    } catch (e) {
+      const last = groupsFind(id);   // with what was edited meanwhile
+      if (last) await groupsPut(Object.assign({}, last, { sent: Math.max(0, last.sent - 1), pending: PantheonDocs.merge(g.pending, last.pending), pendingSince: g.pendingSince || Date.now() }));
+      throw e;
+    }
     n++;
   }
   return n;
@@ -170,7 +179,10 @@ async function groupsTakeUpdate(r, bytesText, kind) {
   const doc = groupsDoc(g), res = PantheonDocs.apply(doc, bytesText);
   if (!res.ok) return false;
   if (res.changed) {
-    const kept = await groupsKeepDoc(g, doc);
+    // (2026-12-27) One that makes the document too large to keep is left out, also of the copy in memory: my own edits went on
+    // failing with it until Pantheon was started again.
+    let kept;
+    try { kept = await groupsKeepDoc(g, doc); } catch (e) { groupsState.docs.delete(g.meta.id); return false; }
     const got = (Array.isArray(r.data.got) ? r.data.got : []).filter(m => PantheonDocs.isMember(g.meta, m));
     await groupsSend(kept, kind, kind === 'doc.snapshot' ? { group: g.meta.id, s: bytesText } : { group: g.meta.id, u: bytesText }, null, r.from, got);
   }
@@ -226,8 +238,9 @@ async function groupsMembersFor(g) {
 async function groupsRemindCheck() {
   const now = Date.now();
   let due = null;
-  for (const g of groupsAll()) {
-    if (g.meta.kind !== 'plan' || g.left) continue;
+  for (const id of groupsAll().map(x => x.meta.id)) {
+    const g = groupsFind(id);   // as it is now, not as it was before the last one was saved
+    if (!g || g.meta.kind !== 'plan' || g.left) continue;
     const v = PantheonDocs.planView(groupsDoc(g), g.meta);
     if (PantheonDocs.reminderDue(v, now, g.remindedFor)) { due = { id: g.meta.id, title: v.title || g.meta.name, when: v.when }; await groupsPut(Object.assign({}, g, { remindedFor: v.when })); }
     else if (groupsState.remind && groupsState.remind.id === g.meta.id && now >= v.when) groupsState.remind = null;

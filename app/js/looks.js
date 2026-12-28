@@ -16,17 +16,25 @@ function looksNameOf(path) {
 }
 
 // (Looks, step 4) The equipped looks from the public profile Pantheon read for this account (source-de-profile.json's
-// equippedLooks: [{ slot, item, config }], game paths and colours only), read once per account; [] when there are none.
+// equippedLooks: [{ slot, item, config }], game paths and colours only), read once for each reading of the account's
+// profile (2026-12-27: a newer profile was not looked at until a restart); [] when there are none.
 let looksProfile = { key: null, list: null, asked: null };
+const looksProfileKey = meta => (meta && meta.key ? meta.key + '|' + (meta.profileAt || '') + '|' + (meta.importedAt || '') : null);
+// The list already read for the account shown now, else null (never the one of the account before).
+function looksProfileNow() {
+  const key = looksProfileKey(typeof currentAccountMeta === 'function' ? currentAccountMeta() : null);
+  return key && looksProfile.key === key ? looksProfile.list : null;
+}
 function looksProfileList() {
-  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  if (!meta || !meta.key) return Promise.resolve([]);
-  if (looksProfile.key === meta.key && looksProfile.list) return Promise.resolve(looksProfile.list);
-  if (looksProfile.key === meta.key && looksProfile.asked) return looksProfile.asked;
-  looksProfile = { key: meta.key, list: null, asked: null };
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, key = looksProfileKey(meta);
+  if (!key) return Promise.resolve([]);
+  if (looksProfile.key === key && looksProfile.list) return Promise.resolve(looksProfile.list);
+  if (looksProfile.key === key && looksProfile.asked) return looksProfile.asked;
+  looksProfile = { key, list: null, asked: null };
   looksProfile.asked = api('/api/account/file?key=' + encodeURIComponent(meta.key) + '&name=source-de-profile.json')
-    .then(p => PantheonAccountShare.cleanLooks(p && p.equippedLooks), () => [])
-    .then(list => { if (looksProfile.key === meta.key) looksProfile.list = list; return list; });
+    // (No profile kept is a 404: no looks. Any other failure is asked again the next time.)
+    .then(p => PantheonAccountShare.cleanLooks(p && p.equippedLooks), e => (/\b404\b/.test(String(e && e.message)) ? PantheonAccountShare.cleanLooks(null) : null))
+    .then(list => { if (looksProfile.key === key) { looksProfile.list = list; looksProfile.asked = null; } return list || []; });
   return looksProfile.asked;
 }
 
@@ -189,9 +197,10 @@ function looksDraw(box, own) {
         ...looksConfig(c, { kind: looksKindOf(own.group), share: { kind: typeof PantheonLookCode !== 'undefined' ? PantheonLookCode.kindOf(own.group) : 'O', item: own.type, config: e.config } }));
       return true;
     };
-    if (looksProfile.list && fromProfile(looksProfile.list)) return;
+    const read = looksProfileNow();
+    if (read && fromProfile(read)) return;
     say('empty', r.none ? 'Your ' + title + ' has no appearance configs saved in the game yet.' : 'None of its appearance configs has a look of its own: every part and colour is the game’s default.');
-    if (!looksProfile.list) looksProfileList().then(list => fromProfile(list, true), () => {});
+    if (!read) looksProfileList().then(list => fromProfile(list, true), () => {});
     return;
   }
   const worn = L.wornBy(account.presets, account.vehicles, own.id);
@@ -217,10 +226,14 @@ function looksDraw(box, own) {
 // Where a colour sits in DE's palettes (engine/looks.js nameColour), as a line: 'Classic, row 3, column 2 (yours)'; up to 3,
 // the player's own palettes first; 'custom' when it is in none. The palette index is built once per catalogue.
 let looksPaletteIndex = null, looksPaletteOf = null;
-function looksPlace(hex, reader) {
+// The index itself, or null without game data.
+function looksPalettes() {
   if (typeof catalogue === 'undefined' || !catalogue) return null;
   if (looksPaletteOf !== catalogue) { looksPaletteIndex = PantheonLooks.palettes(catalogue); looksPaletteOf = catalogue; }
-  if (!looksPaletteIndex.list.length) return null;
+  return looksPaletteIndex.list.length ? looksPaletteIndex : null;
+}
+function looksPlace(hex, reader) {
+  if (!looksPalettes()) return null;
   const owned = PantheonLooks.ownedPalettes(typeof accountInventory !== 'undefined' ? accountInventory : null);
   const n = PantheonLooks.nameColour(looksPaletteIndex, hex, owned, 3);
   if (n.custom) return { text: 'custom' };
@@ -231,7 +244,7 @@ function looksPlace(hex, reader) {
 
 // (Looks, step 3) A config's "Copy look code" button: the look as a PANL1 code (engine/look-code.js), game paths and
 // colours only. share: { kind, item, config }.
-function looksShareRow(share) {
+function looksShareRow(share, look, pic) {
   const note = el('span', { class: 'dim', role: 'status' }, '');
   const btn = el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
     const r = PantheonLookCode.encode(share.kind, share.item, share.config, { skins: PantheonLooks.skinIndex(typeof accountInventory !== 'undefined' ? accountInventory : null) });
@@ -240,7 +253,9 @@ function looksShareRow(share) {
     try { await navigator.clipboard.writeText(r.code); note.textContent = ' Copied. Send it to a friend in any chat: it holds the parts and colours, nothing about your account.' + left; }
     catch (e) { note.textContent = ' Copying didn\u2019t work here. The code: ' + r.code; }
   } }, 'Copy look code');
-  return el('div', { class: 'row-actions' }, btn, note);
+  // (2026-12-28) The look as a picture to share: fashion-card.js.
+  const card = look && typeof fashionOpen === 'function' ? el('button', { class: 'btn btn-secondary', type: 'button', 'aria-haspopup': 'dialog', onclick: () => fashionOpen(look, share, pic || null) }, 'Make a fashion card') : null;
+  return el('div', { class: 'row-actions' }, card, btn, note);
 }
 
 // (Looks, step 5) A config's picture: taken of the game window on the Arsenal (the game's own window, in front or not (2026-12-23); the
@@ -465,7 +480,7 @@ function looksBody(c, o) {
 // to mark the parts they don't have (a pasted look); opts.kind: the item's kind for the body layout ('F', 'W', 'C', 'O').
 function looksConfig(c, opts) {
   const o = opts || {}, out = [];
-  if (o.share && typeof PantheonLookCode !== 'undefined') out.push(looksShareRow(o.share));
+  if (o.share && typeof PantheonLookCode !== 'undefined') out.push(looksShareRow(o.share, c, o.picture));
   if (o.picture) out.push(looksPictureRow(o.picture));
   if (c.parts.length) out.push(el('h3', {}, 'Parts'), looksBody(c, o));
   if (c.unresolved) out.push(el('p', { class: 'dim' }, c.unresolved + (c.unresolved === 1 ? ' part is a skin' : ' parts are skins') + ' you own that Pantheon’s copy of your account doesn’t name yet.'));

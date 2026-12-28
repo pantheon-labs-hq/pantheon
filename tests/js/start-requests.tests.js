@@ -234,5 +234,6 @@
   });
 
   T('start requests (E): the Helminth logs are asked for together, and a log not there yet reads as none', () =>
-    /const logOf = name => api\('\/api\/account\/file\?key=' \+ meta\.key \+ '&name=' \+ name\)\.then\(v => \(Array\.isArray\(v\) \? v : \[\]\), \(\) => \[\]\);\s*\[accountInfusionLog, accountFeedingLog\] = await Promise\.all\(\[logOf\('infusions\.json'\), logOf\('feedings\.json'\)\]\);/.test(src));
+    /const logOf = \(name, had\) => api\('\/api\/account\/file\?key=' \+ meta\.key \+ '&name=' \+ name\)\.then\(v => \(Array\.isArray\(v\) \? v : \[\]\), e => \{ if \(\/\\b404\\b\/\.test\(String\(e && e\.message\)\)\) return \[\];/.test(src)
+    && /\[accountInfusionLog, accountFeedingLog\] = await Promise\.all\(\[logOf\('infusions\.json', accountInfusionLog\), logOf\('feedings\.json', accountFeedingLog\)\]\);/.test(src));
 })(window.PantheonTest);

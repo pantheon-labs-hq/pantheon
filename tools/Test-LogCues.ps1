@@ -175,10 +175,58 @@ try {
     }
     $op = '{0}.000 Script [Info]: OperatorTransference.lua: Creating OperatorAvatar /Lotus/Types/Operator/MadeUp at Vector(10.5, -2, 7) for {1}'
     $live = New-PantheonLiveState -Path 'none'
-    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($op -f 40, 'OtherTenno'), ($op -f 50, ('MadeUpTenno' + [char]0xE000)), ($op -f 55, 'MadeUpTennoTwo'))
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($op -f 40, 'OtherTenno'), ($op -f 50, ('"MadeUpTenno\uE000"' | ConvertFrom-Json)), ($op -f 55, 'MadeUpTennoTwo'))
     $view = (Get-PantheonLiveView -Live $live -NowMs ($zero + 60000)).activity
     Test-Cue 'EE.log live (2026-12-25): the player''s own places are kept as their Operator comes out, never a squad member''s' {
         @($view.ownPositions).Count -eq 1 -and $view.ownPositions[0].at -eq $zero + 50000 -and ($view.ownPositions[0].pos -join ',') -eq '10.5,-2,7'
+    }
+    # More places where a player stood: the player's own by the body's number, a tear by nobody's name.
+    $body = '{0}.000 Sys [Info]: {1} with ID 5 [made-up] has new player: {2}'; $say = '{0}.000 Script [Info]: {1}'
+    $graps = 'LaunchActionClone.lua: Starting grapple for: TennoAvatar{0} with suit: MadeUp, from Vector({1}, 0, 0) to Vector(99, 99, 99), angle = 14'
+    $grape = 'LaunchActionClone.lua: [Grapple] finished, targetPos = Vector(99, 99, 99), distance = 3.8, pos = Vector({0}, 0, 0), simPos = Vector(98, 98, 98)'
+    $live = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, '24.000 Sys [Info]: GameRulesImpl - changing state from SS_WAITING to SS_STARTED', ($body -f 25, 'TennoAvatar7', 'MadeUpTenno'), ($body -f 25, 'TennoAvatar8', 'OtherTenno'),
+        ($say -f 40, ($graps -f 7, 1)), ($say -f 41, ($grape -f 2)), ($say -f 50, ($graps -f 8, 3)), ($say -f 50, ($grape -f 4)), ($say -f 60, 'EidolonMP.lua: EIDOLONMP: Avatar left the zone: TennoAvatar7, player pos: Vector(5, 0, 0)'),
+        ($say -f 70, 'EntratiSwarmMission.lua: Collected 1 tear at Vector(6, 0, 0) :: index = 2'), ($say -f 75, 'TeleportAndFade.lua: TeleportAndFade: 5 TennoAvatar7 -> Vector(7, 0, 0)'),
+        ($body -f 80, 'AdultOperatorAvatar9', 'MadeUpTenno'), ($say -f 81, 'TeleportAndFade.lua: TeleportAndFade: 5 TennoAvatar7 -> Vector(8, 0, 0)'))
+    $act = (Get-PantheonLiveView -Live $live -NowMs ($zero + 90000)).activity
+    $spots = "$(@($act.ownPositions | ForEach-Object { $_.pos[0] }) -join ',') | $(@($act.nearPositions | ForEach-Object { $_.pos[0] }) -join ',') | $(@($act.jumps).Count)"
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "spots: $spots" }
+    Test-Cue 'EE.log live (2026-12-28): places where the player stood: own grapples, a zone left, a teleport of the body they are in, never the one left behind; a tear is only near' { $spots -eq '1,2,5,7 | 6 | 1' }
+    # The fixed open-world maps (2026-12-28): the squad's bodies as the game lists them, a rider getting off, and where it woke enemies.
+    $bodyAt = '{0}.000 AI [Info]:   PlayerAv {1} human MadeUpPlayer id 0 pos ({2}, 5, {3}, 0) procTile none'
+    $wokeAt = '{0}.000 AI [Info]: ENCMGR: Encounter /Lotus/Types/Gameplay/MadeUp/Encounters/{1} started at {2} at pos [({3}, -9.5, {4}, 0)]'
+    $live = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, '24.000 Sys [Info]: GameRulesImpl - changing state from SS_WAITING to SS_STARTED', ($body -f 25, 'TennoAvatar7', 'MadeUpTenno'), ($body -f 25, 'TennoAvatar8', 'OtherTenno'),
+        ($bodyAt -f 30, 'TennoAvatar7', 11, -12), ($bodyAt -f 30, 'TennoAvatar8', 900, 900), '35.000 Game [Info]: Rider avatar at start of detach is Pos:(13, 1, 14, 1) Sim:(99, 99, 99, 1)',
+        ($wokeAt -f 40, 'Animals', '/DynamicRandomEncounterHint5', 15.26, 1.5e1), ($wokeAt -f 41, 'Camp', '/Layer255/Layer0/GrineerCampEncounterHint', 700, 700), ($wokeAt -f 42, 'Animals', '/DynamicRandomEncounterHint', 17, 18))
+    $wa = $live.activity; $xz = { param($l) @(@($l) | Where-Object { $_ } | ForEach-Object { "$($_.pos[0]) $($_.pos[2])" }) -join ',' }
+    $wsaid = "$(& $xz $wa['ownPositions']) | $(& $xz $wa['nearPositions']) | $(& $xz $wa['wokePositions'])"
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "world: $wsaid" }
+    Test-Cue 'EE.log live (2026-12-28): the player''s own listed place, not a squad mate''s; a rider getting off is near; where the game woke enemies round the squad, never a fixed camp' { $wsaid -eq '11 -12 | 13 14 | 15.3 15,17 18' }
+    Import-Module (Join-Path $repo 'helper/Pantheon.Trail.psm1') -Force -DisableNameChecking
+    Test-Cue 'Open-world maps (2026-12-28): a mission''s map is told by its level, else by its name; the Circuit and other missions have none' {
+        (Get-PantheonWorldPlace -Levels @('/Lotus/Levels/Proc/PlayerShip', '/Lotus/Levels/Proc/TheNewWar/PartOne/PostWarEidolonLandscape/123.lp') -Name 'x') -eq 'plains' -and
+            (Get-PantheonWorldPlace -Levels @('/Lotus/Levels/Proc/CivilianHubs/VenusLandscape') -Name 'x') -eq 'vallis' -and (Get-PantheonWorldPlace -Levels @('/Lotus/Levels/Proc/Infestation/InfestedMicroplanetLandscape')) -eq 'cambion' -and
+            (Get-PantheonWorldPlace -Name 'Cetus (Earth) - MADE UP') -eq 'plains' -and (Get-PantheonWorldPlace -Name 'The Duviri Experience') -eq 'duviri' -and
+            (Get-PantheonWorldPlace -Name 'The Circuit') -eq '' -and (Get-PantheonWorldPlace -Levels @('/Lotus/Levels/Proc/Corpus/MadeUp', '') -Name 'Made up (Venus)') -eq ''
+    }
+    Test-Cue 'Open-world maps (2026-12-28): the places kept with a mission are one text, at most 400, the player''s own first of all' {
+        $few = ConvertTo-PantheonWorldPlaces -StartedAt 1000 -Own @(@{ at = 3000; pos = @(1.4, 9, -2.6) }) -Near @(@{ at = 2000; pos = @(5, 9, 6) }, @{ at = 500; pos = @(7, 9, 8) }, $null)
+        $many = @((ConvertTo-PantheonWorldPlaces -StartedAt 0 -Own @(1..5 | ForEach-Object { @{ at = $_; pos = @(1, 1, 1) } }) -Near @(1..2000 | ForEach-Object { @{ at = $_; pos = @(2, 2, 2) } })) -split ';')
+        $few -eq '1000 5 6 0;2000 1 -3 1' -and $many.Count -le 400 -and $many.Count -gt 200 -and @($many | Where-Object { $_ -like '* 1' }).Count -eq 5 -and (ConvertTo-PantheonWorldPlaces -StartedAt 0) -eq ''
+    }
+    # (Saving names System.Drawing's picture format, which only Windows has.)
+    if ($env:OS -eq 'Windows_NT') {
+        Test-Cue 'Open-world maps (2026-12-28): a mission there is kept with its map''s name and its places, and no picture is made of the scraps' {
+            $wset = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'world') }; $sheet = New-Object psobject
+            $trip = [pscustomobject]@{ Gate = $null; Looks = 3; Length = 5.0; MovingMs = 1000; StillMs = 0; LostMs = 0; HiddenMs = 0; Fixed = 0; Mission = 'm'; Pages = @([pscustomobject]@{ BandCount = 2; CutShort = $false; StartedMs = [long]900000 }) }
+            $trip | Add-Member -MemberType ScriptMethod -Name Shot -Value { $sheet }.GetNewClosure()
+            $wrow = Save-PantheonTrailRecord -Settings $wset -Trip $trip -Name 'Made-up bounty' -StartedAt 1000 -World 'plains' -Places @(@{ at = 2000; pos = @(1, 2, 3) }) -Woke @(@{ at = 3000; pos = @(4, 5, 6) })
+            $wkept = @(Get-PantheonTrailRecords -Settings $wset)
+            $wkept.Count -eq 1 -and $wkept[0].place -eq 'plains' -and $wkept[0].places -eq '1000 1 3 1;2000 4 6 0' -and -not $wkept[0].picture -and -not $wkept[0].mapLayer -and -not $wrow.Contains('lateS') -and
+                @(Get-ChildItem -LiteralPath $wset.DataRoot -Recurse -File | Where-Object { $_.Extension -eq '.png' }).Count -eq 0
+        }
     }
     $log = [IO.File]::ReadAllText((Join-Path $repo 'tests/fixtures/eelog/EE.log'))
     $read = ConvertFrom-PantheonEeLog -Text $log
@@ -193,7 +241,7 @@ try {
     $ask = '{0}.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Purchase {1} for {2}{3}?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)'
     $yes = "{0}.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/PurchaseInProgress, title= leftItem=nil, rightItem=nil)`n{0}.200 Sys [Info]: Created /Lotus/Interface/PurchaseCelebration.swf"
     $slot = 'additional appearance config slot for this item'
-    $shop = (@($head, ($ask -f 30, $slot, [char]0xE07C, 20), ($yes -f 31), ($ask -f 40, 'Made-up Thing', [char]0xE062, '1,500'), ($yes -f 41), ($ask -f 50, $slot, ([string][char]0xEE + [char]0x81 + [char]0xBC), 20), ($yes -f 51),
+    $shop = (@($head, ($ask -f 30, $slot, [char]0xE07C, 20), ($yes -f 31), ($ask -f 40, 'Made-up Thing', [char]0xE062, '1,500'), ($yes -f 41), ($ask -f 50, $slot, ('"\u00EE\u0081\u00BC"' | ConvertFrom-Json), 20), ($yes -f 51),
         ($ask -f 60, 'Test Blade', 'Live Heartcell x ', 10), ($yes -f 61), ($ask -f 70, $slot, [char]0xE07C, 20)) -join "`n") + "`n"
     $told = { param($s) @($s.purchases | ForEach-Object { "$($_.name)=$($_.priceAmount) $($_.priceCurrency) $($_.outcome)" }) -join '; ' }
     $want = "$slot=20 Platinum done; Made-up Thing=1500  done; $slot=20 Platinum done; Test Blade=10 Live Heartcell done"
@@ -201,11 +249,42 @@ try {
         (& $told (ConvertFrom-PantheonEeLog -Text $shop)) -eq $want -and (& $told (ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $shop))) -eq $want -and
             (& $told @{ purchases = @(ConvertFrom-PantheonEePurchases -Text $shop -StartMs 0 -EveryLine) }) -eq $want
     }
+    Test-Cue 'log lines (2026-12-27): each word looked for beside the rules names what takes the line, a gift''s, an agent''s and the last one alike' {
+        (Get-PantheonLiveLineRule -Line '1.0 Dialog::CreateOk(description=/Lotus/Language/Menu/GiftSuccess') -eq 'trade' -and (Get-PantheonLiveLineRule -Line '1.0 OnAgentCreated /Npc/MadeUpAgent12') -eq 'agent' -and
+            (Get-PantheonLiveLineRule -Line '1.0 WaveDefend.lua: Next spawn') -eq 'nextSpawn'
+    }
+    # (2026-12-27) A gift bought in the Market: kept with how many and the price of one, never with whom it went to; one asked and not sent is none.
+    $giveAsk = '{0}.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to give a {1} for {2}20 each to Madeup.Tenno-7? You will be charged a total of {2}60., title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)'
+    $giveSent = '{0}.000 Script [Info]: Dialog.lua: Dialog::CreateOk(description=/Lotus/Language/Menu/GiftSuccess, title= leftItem=/Menu/Confirm_Item_Ok)'
+    $icon = '"\uE071"' | ConvertFrom-Json
+    $giving = (@($head, '29.000 Script [Info]: ThemedDetailedPurchaseDialog.lua: PopulateInfo->/Lotus/StoreItems/Types/Items/MiscItems/MadeupThing', ($giveAsk -f 30, 'Madeup Thing x 3', $icon), ($giveSent -f 33), ($giveAsk -f 40, 'Madeup Hat', $icon)) -join "`n") + "`n"
+    $gave = { param($s) @($s.purchases | ForEach-Object { "$($_.name)=$($_.count) of $($_.priceAmount) $($_.priceCurrency) $($_.outcome) $($_['gift'])" }) -join '; ' }
+    Test-Cue 'EE.log records (2026-12-27): a gift from the Market is a purchase with its number and price, without the player it went to, and one not sent is none' {
+        $proof = Get-PantheonEeEvidence -Text $giving; $wantGift = 'Madeup Thing=3 of 20 Platinum done True'
+        $gl = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $gl -Lines @($giving -split "`n"); $gv = Get-PantheonLiveView -Live $gl -NowMs ($zero + 80000)
+        (& $gave (ConvertFrom-PantheonEeLog -Text $giving)) -eq $wantGift -and (& $gave (ConvertFrom-PantheonEeLog -Text $proof)) -eq $wantGift -and
+            (& $gave @{ purchases = @(ConvertFrom-PantheonEePurchases -Text $giving -StartMs 0 -EveryLine) }) -eq $wantGift -and
+            $proof -notmatch 'Tenno-7' -and (ConvertTo-Json $gv -Depth 8) -notmatch 'Tenno-7' -and
+            @($gv.events | Where-Object { $_.text -eq 'Given as a gift: 3 x Madeup Thing for 60 Platinum' }).Count -eq 1
+    }
+    # (2026-12-27) A window that names the ware and, some ms later, its blueprint is the ware's; a blueprint opened by itself stays one.
+    $pop = { param($t, $path) "$t Script [Info]: ThemedDetailedPurchaseDialog.lua: PopulateInfo->/Lotus/StoreItems/Types/$path" }
+    $both = (@($head, (& $pop '30.000' 'Items/MiscItems/MadeupThing'), (& $pop '30.002' 'Recipes/Madeup/MadeupThingBlueprint'), ($yes -f 31), (& $pop '40.000' 'Recipes/Madeup/MadeupHatBlueprint'), ($yes -f 41)) -join "`n") + "`n"
+    Test-Cue 'EE.log records (2026-12-27): a ware whose window names its blueprint too is kept as the ware' {
+        (@(ConvertFrom-PantheonEePurchases -Text $both -StartMs 0 | ForEach-Object { ([string]$_.item).Split('/')[-1] + ' ' + $_.outcome }) -join '; ') -eq 'MadeupThing done; MadeupHatBlueprint done'
+    }
+    # (2026-12-27) A purchase read while it went through stood in the timeline twice; a gift's price is for one.
+    Import-Module (Join-Path $repo 'helper/Pantheon.Events.psm1') -DisableNameChecking; Import-Module (Join-Path $repo 'helper/Pantheon.Timeline.psm1') -DisableNameChecking
+    $buy = { param($at, $name, $how, $n = 1, $gift = $false) $bd = [ordered]@{ at = [long]$at; item = $null; name = $name; count = $n; priceCurrency = 'Platinum'; priceAmount = 20; outcome = $how }; if ($gift) { $bd.gift = $true }; New-PantheonAccountEvent -Kind 'ee-purchase' -Source 'eelog' -At $at -SourceTime $at -Identity "$at$name" -Data $bd }
+    Test-Cue 'timeline (2026-12-27): a purchase kept as not finished and a second later as done is told once, one never finished says so, and a gift has its whole price' {
+        $tn = @(); $tl = Get-PantheonTimelineEntries -Events @((& $buy 1000 'Hat' 'unconfirmed'), (& $buy 2400 'Hat' 'done'), (& $buy 500000 'Lamp' 'unconfirmed'), (& $buy 600000 'Thing' 'done' 3 $true)) -Notes ([ref]$tn)
+        (@($tl | ForEach-Object { $_.summary }) -join '; ') -eq 'Given as a gift: Thing x3 for 60 Platinum; Bought Lamp for 20 Platinum (not seen to finish); Bought Hat for 20 Platinum'
+    }
     $live = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $live -Lines @($shop -split "`n")
     $view = Get-PantheonLiveView -Live $live -NowMs ($zero + 80000)
     Test-Cue 'EE.log live (2026-12-25): such a purchase is told live; without a known currency no price is made up' {
-        @($view.purchases).Count -eq 4 -and (@($live.events | Where-Object { $_.kind -eq 'purchase' } | ForEach-Object { $_.text }) -join '; ') -eq "Bought $slot for 20 Platinum; Bought Made-up Thing; Bought $slot for 20 Platinum; Bought Test Blade for 10 Live Heartcell"
+        @($view.purchases).Count -eq 4 -and (@($live.events | Where-Object { $_.kind -eq 'purchase' } | ForEach-Object { $_.text }) -join '; ') -eq "Bought an $slot for 20 Platinum; Bought Made-up Thing; Bought an $slot for 20 Platinum; Bought Test Blade for 10 Live Heartcell"
     }
     $visit = (@($head, '20.000 Script [Info]: Conversation.lua: Conversation option selected: /Lotus/Language/MadeUp/MadeUpFavors',
         '21.000 Script [Info]: EventVendor.lua: Queuing new transmission: DMadeUpOpenStore0350Testa', '30.000 Script [Info]: ThemedDetailedPurchaseDialog.lua: PopulateInfo->/Lotus/StoreItems/MadeUp/One',
@@ -289,6 +368,13 @@ try {
         Add-PantheonLiveLines -Live $live -Lines @($head, "22.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/$($h[0])/MADEUP.lp. Sending CMSG_LOAD_COMPLETE to server.", "22.500 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location $($h[1])")
         [string]$live.activity.name })
     Test-Cue 'EE.log live (2026-12-25): the hubs come back to after a mission are named, the Sanctum by its level (it writes the code of the Necralisk)' { ($hubs -join '; ') -eq "Chrysalith; Sanctum Anatomica; Necralisk; H$([char]0xF6)llvania Central Mall; Pontis Tower" }
+    # Tonight's Sanctum: its line comes again with each change of loadout or companion; only a level loaded again is a return.
+    $live = New-PantheonLiveState -Path 'none'
+    $lab = '{0}.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/TauPrequel/EntratiLabHubTauPrequel/MADEUP{1}.lp. Sending CMSG_LOAD_COMPLETE to server.'; $pvp = '{0}.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location DeimosHub'
+    Add-PantheonLiveLines -Live $live -Lines @($head, ($lab -f 22, 1), ($pvp -f 23), ($pvp -f 110), ($pvp -f 125), ($pvp -f 600), ($lab -f 700, 2), ($pvp -f 705))
+    $stays = (@($live.events | Where-Object { $_.kind -eq 'hub' } | ForEach-Object { "$(($_.at - $zero) / 1000) $($_.text)" }) -join '; ')
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "stays: $stays" }
+    Test-Cue 'EE.log live (2026-12-28): a hub''s line written again during the stay is no new arrival, and the Sanctum keeps its name' { $stays -eq '23 In Sanctum Anatomica; 705 In Sanctum Anatomica' }
     # A Railjack mission from a hub, its lines in the order of a real one: the ship leaves while the hub is still the
     # place, the warp tunnel ("...Dojo") loads, then the settings; the results; the hub again.
     $hubSet = @('{0}.500 Sys [Info]: Init town game rules - hub level name: JadeShadows2HUB_HUB', '{0}.600 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location JadeShadows2HUB', '{0}.900 Sys [Info]: LotusHub HMSG_JOIN: channel=MADEUP, location=JadeShadows2HUB')
@@ -332,6 +418,25 @@ try {
     Test-Cue 'EE.log live (2026-12-25): downs and revives say who: you, a squad mate, your companion or a squad mate''s; a companion''s death is never its owner''s; a respawn ends the down' {
         $known -eq "50 down companion of you [Your companion was downed]; 52 down companion of mate [A squad mate's companion was downed]; 55 revived companion of you [Your companion was revived]; 60 down you [You were downed]; 65 revived you [You were revived]; 70 down mate [A squad mate was downed]; 75 revived mate [A squad mate was revived]; 80.01 down companion of you [Your companion died]; 90.01 down companion of mate [A squad mate's companion died]; 100 down companion of mate [A squad mate's companion died]; 105 down companion [A squad companion was downed]; 110 down you [You were downed]; 120 down you [You were killed]; 122 revived you [You respawned] | companion downed MadeUpTenno up, companion downed OtherTenno, player downed  up, player downed  up, companion killed OtherTenno, companion downed , player downed  up, player killed  up"
     }
+    # Down, off as the Operator, back into the same Warframe as a squad mate revives it: revived, not respawned. A new Warframe is.
+    $live = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($in -f 24), ($who -f 25, 7, 'MadeUpTenno'), ($fell -f 50, 'MadeUpTenno', 'downed'), ($who -f 64, 7, 'MadeUpTenno'), ($up -f 65, 'TennoAvatar7'), ($fell -f 80, 'MadeUpTenno', 'downed'), ($who -f 90, 9, 'MadeUpTenno'))
+    $back = (@($live.events | Where-Object { $_.kind -eq 'squad' } | ForEach-Object { $_.text -replace ' by .*' }) -join '; ')
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "back: $back" }
+    $live = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go.Replace('EXTERMINATION', 'EXCAVATE'), ($in -f 24), ($who -f 25, 7, 'MadeUpTenno'), '60.000 Game [Info]: Excavator was killed by 5,286 / 665,999 damage from a /Layer0/Layer9/Prefab16/LotusExcavationState0',
+        '70.000 Game [Info]: MadeUpTenno was downed by 900 / 400 damage from a /Layer0/Layer9/Prefab16/MadeUpTrap3')
+    $dig = (@($live.events | Where-Object { $_.kind -eq 'squad' } | ForEach-Object { $_.text }) -join '; ')
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "dig: $dig" }
+    Test-Cue 'EE.log live (2026-12-28): an excavator that leaves its site is no companion killed, and no path of the level is told' { $dig -eq 'You were downed' }
+    # Sirius and Orion are one Warframe with two bodies: changing between them while down is no respawn.
+    $ctl = '{0}.000 Sys [Info]: TennoAvatar{1} - changing anim controller to SiriusOrionAnimController'
+    $live = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($in -f 24), ($who -f 25, 7, 'MadeUpTenno'), ($ctl -f 26, 7), ($fell -f 50, 'MadeUpTenno', 'downed'), ($who -f 55, 8, 'MadeUpTenno'), ($up -f 65, 'TennoAvatar8'))
+    $two = (@($live.events | Where-Object { $_.kind -eq 'squad' } | ForEach-Object { $_.text -replace ' by .*' }) -join '; ')
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "two bodies: $two" }
+    Test-Cue 'EE.log live (2026-12-28): a Warframe of two bodies that changes while down has not respawned' { $two -match '^You were downed[^;]*; You were revived$' }
+    Test-Cue 'EE.log live (2026-12-28): back in the same Warframe is a revive, a new Warframe is a respawn' { $back -match '^You were revived; You were downed[^;]*; You respawned$' }
     Test-Cue 'EE.log live (2026-12-25): a companion no line ties to a player is told without an owner, and a name nobody can place is unknown; neither name goes on the map' {
         $loose -match '50 down companion \[A companion was downed\]' -and $loose -match '105 down companion \[A squad companion was downed\]' -and $loose -notmatch 'Madeupname' -and
             $blind -match '105 down unknown \[Someone was downed\]' -and $blind -notmatch 'Madeupname'
@@ -397,6 +502,18 @@ try {
     Test-Cue 'Panel pictures (2026-12-26): one mission in three is only for measuring, the whole of it' {
         (@(foreach ($s in 0..5) { Get-PantheonPanelKeepPart -Mission (1798000000000 + 1000 * $s) }) -join ' ') -match '^(test tune tune |tune test tune |tune tune test ){2}$|^((test tune tune|tune test tune|tune tune test) ?){2}$' }
     Test-Cue 'Panel pictures (2026-12-26): a Netracell and an Assassination are looked at every 10 seconds, an unknown mode never' { ($more -join ' ') -eq 'False True False True False False' }
+    # (2026-12-28) Two screens of another shape and the panel under the small map: each keeps an example of its own, the older of one kind goes.
+    $shapeDir = Join-Path $scratch 'panel-shapes'; [void][IO.Directory]::CreateDirectory($shapeDir); $shapeText = @()
+    foreach ($g in @(0, 2100, 900, 0), @(1, 2100, 900, 0), @(2, 2100, 900, 0), @(3, 2100, 900, 0), @(4, 1600, 900, 0), @(5, 1600, 900, 0), @(6, 1600, 900, 0), @(7, 1600, 900, 148), @(8, 1600, 900, 148)) {
+        $at = 1798400000000 + 5000 * $g[0]; [IO.File]::WriteAllText((Join-Path $shapeDir "$at.png"), 'x')
+        $shapeText += '{"at":' + $at + ',"mission":7,"type":"MT_DEFENSE","mode":"defense","width":' + $g[1] + ',"height":' + $g[2] + ',"down":' + $g[3] + ',"read":[{"value":90}],"settled":{"target":{"value":90,"at":' + $at + '}}}'
+    }
+    [IO.File]::WriteAllLines((Join-Path $shapeDir 'looks.jsonl'), [string[]]$shapeText)
+    $shapeGone = Limit-PantheonPanelKeep -Root $shapeDir
+    $shapeLeft = @([IO.Directory]::GetFiles($shapeDir, '*.png') | ForEach-Object { ([long][IO.Path]::GetFileNameWithoutExtension($_) - 1798400000000) / 5000 } | Sort-Object) -join ' '
+    Test-Cue 'Panel pictures (2026-12-28): each shape of screen, and the panel under the small map, keeps examples of its own' {
+        if ("$shapeGone | $shapeLeft" -ne '4 | 0 3 6 7 8') { Write-Host "panel shapes: $shapeGone | $shapeLeft" }
+        "$shapeGone | $shapeLeft" -eq '4 | 0 3 6 7 8' }
     $young = Clear-PantheonPanelKeep -Root $panelDir -OlderThanDays 3; $all = Clear-PantheonPanelKeep -Root $panelDir
     Test-Cue 'Panel pictures (2026-12-25, development build): every 3 s until a health is read, then every 10 s, 150 a mission, only where something is defended; only the panel''s part; those older than asked go, or all' {
         ($due -join ',') -eq 'True,False,True,False,False,True,False' -and $kept -and $young -eq 0 -and $all -eq 1 -and -not (Test-Path -LiteralPath $panelDir)
@@ -589,11 +706,65 @@ try {
     $plain = & $count $none
     $known = & $count @{ types = @{ MadeUpSteady = @(400, 399); MadeUpRealGhost = @(100, 20); MadeUpCrawler = @(50, 50) }; never = @{}; alias = @{ MadeUpGhost = 'MadeUpRealGhost' } }
     $pet = & $count @{ types = @{}; never = @{ MadeUpCrawler = $true }; alias = @{} }
+    # Learned while a mission is played: this one's count goes on as it was, the next one's goes by it.
     Set-PantheonLiveKillShares -Shares $none
-    if ($env:PANTHEON_CUES_SHOW) { Write-Output "plain $plain | known $known | pet $pet" }
+    $l = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $l -Lines (@($head, $go, ($in -f 24)) + $crowd[0..69])
+    Set-PantheonLiveKillShares -Next -Shares @{ types = @{ MadeUpGhost = @(100, 20); MadeUpSteady = @(100, 20) }; never = @{}; alias = @{} }
+    Add-PantheonLiveLines -Live $l -Lines $crowd[70..83]
+    $k = (Get-PantheonLiveView -Live $l -NowMs ($zero + 140000)).activity.kills; $midway = "$($k.kills) $($k.margin) $($k.exact)"
+    $l = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $l -Lines (@($head, $go, ($in -f 24)) + $crowd)
+    $after = (Get-PantheonLiveView -Live $l -NowMs ($zero + 140000)).activity.kills.kills
+    Test-Cue 'EE.log live (2026-12-27): what is learned of enemies during a mission does not change its kill count, only the next one''s' { $midway -eq $plain -and $after -lt 30 }
+    Set-PantheonLiveKillShares -Shares $none
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "midway $midway | after $after"; Write-Output "plain $plain | known $known | pet $pet" }
     Test-Cue 'EE.log live (2026-12-25): the kill count leaves out what dies by itself and holds what "Spawned" misses, by what the game counted before, and says how far it may be off' {
         $plain -eq '78 9 False' -and $known -eq '65 5 False' -and $pet -eq '76 9 False'
     }
+    # --- (2026-12-27) The pause menu: one mission played without and with a stay of 60 s in it comes to the same numbers. ---
+    $esc = '{0}.000 Sys [Info]: Executing command: /EE/Editor/ToolMenus/Commands/CmdShowPauseMenu', '{0}.000 Sys [Info]: Created /Lotus/Interface/TopMenu.swf', '{0}.000 Script [Info]: HudRedux.lua: DBG: HudVis 1', '{0}.000 Input [Info]: ActivateActionSet: Menu'
+    $back = '{0}.000 Script [Info]: HudRedux.lua: DBG: HudVis 0', '{0}.000 Input [Info]: ActivateActionSet: Warframe', '{0}.000 Input [Info]: ActivateActionSet: Menu', '{0}.000 Input [Info]: ActivateActionSet: Warframe'
+    $clock = '{0}.000 Script [Info]: SurvivalMission.lua: Survival: State Change: ENDLESS'
+    $made = { param([int]$Sec, [int]$N) $agent -f $Sec, 'MadeUpSteady', $N, 5, $N, '' }
+    $play = {
+        param([int]$Held, [string]$How = 'both')   # how the stay is written; the mission goes on Held seconds later
+        $l = New-PantheonLiveState -Path 'none'
+        $lines = @($head, $go.Replace('EXTERMINATION', 'SURVIVAL'), ($in -f 24)) + $(if ($How -eq 'squad') { @(($who -f 25, 7, 'MadeUpTenno'), ($who -f 25, 8, 'OtherTenno')) } else { @($who -f 25, 7, 'MadeUpTenno') }) + @($clock -f 30) + @(1..90 | ForEach-Object { & $made (30 + $_) $_ })
+        Add-PantheonLiveLines -Live $l -Lines $lines
+        $o = $l.activity.objective; $o.lsSteps = New-Object System.Collections.ArrayList; $o.panel = @{}; $o.panelMax = @{}
+        foreach ($k in 0..9) { [void]$o.lsSteps.Add(@{ at = $zero + 1000 * (90 + 3 * $k); value = [double](90 - $k) }) }
+        $o.panel['lifeSupport'] = @{ value = 81; of = $null; at = $zero + 117000; x = 80; y = 120 }
+        if ($Held) {
+            # (the command alone, a few seconds before: no menu came)
+            Add-PantheonLiveLines -Live $l -Lines (@($esc[0] -f 118) + @($esc | ForEach-Object { $_ -f 121 }))
+            if ($How -eq 'open') { return $l }
+            Add-PantheonLiveLines -Live $l -Lines @(if ($How -eq 'runs') { & $made 126 91 }; $(if ($How -eq 'set') { $back[1] } else { $back }) | ForEach-Object { $_ -f (121 + $Held) })
+        }
+        foreach ($k in 1..3) { [void]$o.lsSteps.Add(@{ at = $zero + 1000 * (117 + $Held + 3 * $k + 3); value = [double](81 - $k - 1) }) }
+        $o.panel['lifeSupport'] = @{ value = 77; of = $null; at = $zero + 1000 * (129 + $Held); x = 80; y = 120 }
+        Add-PantheonLiveLines -Live $l -Lines @(92..101 | ForEach-Object { & $made (30 + $_ + $Held) $_ })
+        return $l
+    }
+    $told = {
+        param($L, [int]$Sec, [int]$Held)
+        $at = $zero + 1000 * ($Sec + $Held); $a = $L.activity; $k = Get-PantheonLiveKillRate -Activity $a -NowMs $at; $s = Get-PantheonLiveLifeSupportLeft -Activity $a -NowMs $at
+        "$($k.perMin)/$($k.lastMin) $(if ($s) { "$($s.seconds) $([long]$s.until - $at)" } else { '-' }) $(($at - $a.objective.clockAt) / 1000) $((Get-PantheonLivePausedMs -Activity $a -From $a.startedAt -To $at) / 1000)"
+    }
+    $pzPlain = & $told (& $play 0) 132 0; $pzHeld = & $told (& $play 60) 132 60; $pzSet = & $told (& $play 60 'set') 132 60; $pzLong = & $told (& $play 600) 132 600
+    $pzL = & $play 60 'open'; $pzOpen = @(122, 150, 180 | ForEach-Object { $k = Get-PantheonLiveKillRate -Activity $pzL.activity -NowMs ($zero + 1000 * $_); "$($k.perMin)/$($k.lastMin) $((Get-PantheonLiveLifeSupportLeft -Activity $pzL.activity -NowMs ($zero + 1000 * $_)).seconds)" }) -join ' | '
+    $pzView = (Get-PantheonLiveView -Live $pzL -NowMs ($zero + 150000)).activity
+    $pzRuns = @(foreach ($how in 'runs', 'squad') { Get-PantheonLivePausedMs -Activity (& $play 60 $how).activity -From $zero -To ($zero + 300000) }) -join ' '
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "pause: plain $pzPlain; held $pzHeld; set $pzSet; long $pzLong; open $pzOpen; $($pzView.pausedAt - $zero) $($pzView.pausedMs); runs $pzRuns" }
+    Test-Cue 'Pause menu (2026-12-27): alone, a stay in it changes neither kills per minute, life support''s time left nor the survival clock, however long and however it is written' {
+        ($pzPlain -replace ' \S+$', '') -eq ($pzHeld -replace ' \S+$', '') -and ($pzPlain -replace ' \S+$', '') -eq ($pzSet -replace ' \S+$', '') -and ($pzPlain -replace ' \S+$', '') -eq ($pzLong -replace ' \S+$', '') -and $pzPlain -match '^\d+/\d+ \d+ \d+ 102 0$' -and $pzHeld.EndsWith(' 60') -and $pzLong.EndsWith(' 600')
+    }
+    Test-Cue 'Pause menu (2026-12-27): while it is open the numbers stand still, and the page is told since when' { $pzP = $pzOpen -split ' \| '; $pzP[0] -eq $pzP[1] -and $pzP[1] -eq $pzP[2] -and $pzP[0] -match '^\d+/\d+ \d+$' -and $pzView.pausedAt -eq $zero + 121000 -and $pzView.pausedMs -eq 0 }
+    Test-Cue 'Pause menu (2026-12-27): in a squad, or when enemies go on being made, nothing is taken out' { $pzRuns -eq '0 0' }
+    $pzA = (& $play 60).activity; $pzA.steelPath = $true; $pzA.missionType = 'MT_SURVIVAL'
+    [void]$pzA.bosses.Add(@{ name = 'Made Up'; level = $null; spawnedAt = $zero + 100000; killedAt = $zero + 110000; escaped = $false })
+    $pzNext = (Get-PantheonLiveForecast -Activity $pzA).boss.base - $zero
+    $pzA.bosses[0].killedAt = $zero + 200000; $pzRing = (Get-PantheonLiveBossRing -Activity $pzA -NowMs ($zero + 205000)).note
+    Test-Cue 'Pause menu (2026-12-27): the next boss is expected later by the stay, and a boss''s time leaves it out' { $pzNext -eq 170000 -and $pzRing -eq 'Last killed in 0:40' }
     Import-Module (Join-Path (Split-Path $PSScriptRoot) 'helper/Pantheon.KillCheck.psm1') -Force
     $set = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'kills') }; $key = '0' * 64
     $dir = Join-Path (Join-Path $set.DataRoot 'accounts') $key
@@ -602,17 +773,35 @@ try {
     $prof = { param($at, $done, $kills) $rows = @(foreach ($k in $kills.Keys) { [ordered]@{ type = "/Lotus/Types/Enemies/MadeUp/$k"; kills = $kills[$k] } }); Add-PantheonKillCheckReading -Settings $set -Key $key -NowMs $at -Lists ([ordered]@{ enemies = $rows }) -Stats ([ordered]@{ MissionsCompleted = $done }) }
     $h = 3600000
     & $prof (1 * $h) 10 @{ SteadyAvatar = 100; SteadyAvatarLeader = 5; GhostAvatar = 7 }
-    & $prof (3 * $h) 12 @{ SteadyAvatar = 148; SteadyAvatarLeader = 7; GhostAvatar = 11 }
-    & $prof (5 * $h) 13 @{ SteadyAvatar = 160; SteadyAvatarLeader = 7; GhostAvatar = 11; OtherAvatar = 3 }
-    & $prof (7 * $h) 14 @{ SteadyAvatar = 170; SteadyAvatarLeader = 7; GhostAvatar = 11; OtherAvatar = 3 }
+    & $prof (3 * $h) 12 @{ SteadyAvatar = 348; SteadyAvatarLeader = 7; GhostAvatar = 11 }
+    & $prof (5 * $h) 13 @{ SteadyAvatar = 360; SteadyAvatarLeader = 7; GhostAvatar = 11; OtherAvatar = 3 }
+    & $prof (7 * $h) 14 @{ SteadyAvatar = 370; SteadyAvatarLeader = 7; GhostAvatar = 11; OtherAvatar = 3 }
     $early = @((Resolve-PantheonKillCheck -Settings $set -Key $key).games.Keys).Count
-    [IO.File]::WriteAllLines((Join-Path $dir 'missions.jsonl'), [string[]]@((& $row 'a' (2 * $h) 1 'succeeded' @{ Steady = 30; Ghost = 20 }), (& $row 'b' (2.5 * $h) 1 'succeeded' @{ SteadyAgentNoCover = 20 }),
+    [IO.File]::WriteAllLines((Join-Path $dir 'missions.jsonl'), [string[]]@((& $row 'a' (2 * $h) 1 'succeeded' @{ Steady = 230; Ghost = 20 }), (& $row 'b' (2.5 * $h) 1 'succeeded' @{ SteadyAgentNoCover = 20 }),
         (& $row 'c' (4 * $h) 4 'succeeded' @{ Steady = 40; Ghost = 4 }), (& $row 'd' (5 * $h + 60000) 1 'succeeded' @{ Steady = 10 })))
     $check = Resolve-PantheonKillCheck -Settings $set -Key $key
     $matched = (@($check.games.Keys | Sort-Object | ForEach-Object { $g = $check.games[$_]; "$_ $($g.kills) $($g.exact) $($g.own)" }) -join '; ') + ' | ' + (@($check.shares.Keys | Sort-Object | ForEach-Object { "$_ $($check.shares[$_] -join '/')" }) -join '; ') + " | $(@($check.open).Count) open"
     if ($env:PANTHEON_CUES_SHOW) { Write-Output "$early $matched" }
     Test-Cue 'Kill check (2026-12-25): the profile''s growth is matched to its missions, exact for one alone, shared out for more, your own in a squad; only solo ones teach; one that ends as the profile is read goes where the game''s count of missions has it' {
-        $early -eq 0 -and $matched -eq 'a 34 False False; b 20 False False; c 15 True True; d 10 True False | Ghost 20/4; Steady 60/60 | 0 open' -and (Get-PantheonKillShares -Settings $set).types['Ghost'][1] -eq 4 -and (Get-PantheonKillShares -Settings $set).types['GhoulExpired'][0] -eq 23
+        $early -eq 0 -and $matched -eq 'a 234 False False; b 20 False False; c 15 True True; d 10 True False | Ghost 20/4; Steady 260/260 | 0 open' -and (Get-PantheonKillShares -Settings $set).types['Ghost'][1] -eq 16 -and (Get-PantheonKillShares -Settings $set).types['GhoulExpired'][0] -eq 23
+    }
+    # Two Spy missions of enemies left alone, then a Survival of the same ones: the first teach nothing.
+    & $prof (9 * $h) 16 @{ SteadyAvatar = 370; SteadyAvatarLeader = 7; GhostAvatar = 11; OtherAvatar = 3; GuardAvatar = 7 }
+    & $prof (11 * $h) 17 @{ SteadyAvatar = 370; SteadyAvatarLeader = 7; GhostAvatar = 11; OtherAvatar = 3; GuardAvatar = 807 }
+    [IO.File]::AppendAllText((Join-Path $dir 'missions.jsonl'), (((& $row 'e' (8 * $h) 1 'succeeded' @{ Guard = 24 }), (& $row 'f' (8.5 * $h) 1 'succeeded' @{ Guard = 24 })) -join "`n") + "`n")
+    $spy = Resolve-PantheonKillCheck -Settings $set -Key $key; $spyKills = [int]$spy.games['e'].kills + [int]$spy.games['f'].kills; $spyTaught = $spy.shares.ContainsKey('Guard')
+    [IO.File]::AppendAllText((Join-Path $dir 'missions.jsonl'), (& $row 'g' (10 * $h) 1 'succeeded' @{ Guard = 820 }) + "`n")
+    $surv = Resolve-PantheonKillCheck -Settings $set -Key $key
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "spy $spyKills $spyTaught, then $($surv.shares['Guard'] -join '/')" }
+    Test-Cue 'Kill check (2026-12-27): enemies left alive in a Spy teach nothing, though its kills are still told; a mission where nearly all were killed does' { $spyKills -in 7, 8 -and -not $spyTaught -and ($surv.shares['Guard'] -join '/') -eq '820/800' }
+    $v1 = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'killsV1') }; $v1Dir = Join-Path (Join-Path $v1.DataRoot 'accounts') $key; $v1File = Join-Path $v1Dir 'kill-check.json'
+    [void](New-Item -ItemType Directory -Path $v1Dir -Force)
+    [IO.File]::WriteAllText($v1File, '{"v":1,"last":{"at":1000,"missions":3,"kills":{"Guard":7}},"open":[],"shares":{"Guard":[48,7]},"games":{"x":{"kills":7,"exact":true,"own":false,"at":900,"to":1000}}}')
+    $v1Used = (Get-PantheonKillShares -Settings $v1).types.ContainsKey('Guard')
+    foreach ($n in 1, 2) { Add-PantheonKillCheckReading -Settings $v1 -Key $key -NowMs (1000 + $n) -Lists ([ordered]@{ enemies = @([ordered]@{ type = '/L/GuardAvatar'; kills = 7 }) }) -Stats ([ordered]@{ MissionsCompleted = 3 }) }
+    $v2 = [IO.File]::ReadAllText($v1File) | ConvertFrom-Json
+    Test-Cue 'Kill check (2026-12-27): shares learned before are set aside, not used and not lost; the missions'' kills stay' {
+        -not $v1Used -and $v2.v -eq 2 -and ($v2.sharesV1.Guard -join '/') -eq '48/7' -and @($v2.shares.PSObject.Properties).Count -eq 0 -and $v2.games.x.kills -eq 7
     }
     Test-Cue 'Kill check (2026-12-25): the log''s and the profile''s names for an enemy come to one' {
         (@('RifleLancerAgentNoCover', '/Lotus/Types/Enemies/A/RifleLancerAvatarLeader', '/L/E/HeavyFemaleGrineerAvatarDesert', 'MinigunBombard', 'FortressGrineerFemale' | ForEach-Object { ConvertTo-PantheonKillType -Name $_ }) -join ' ') -eq 'RifleLancer RifleLancer HeavyFemaleGrineer HeavyFemaleGrineer FortressFemaleGrineer'
@@ -627,12 +816,18 @@ try {
     $live = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go, ($in -f 24), ($who -f 25, 7, 'MadeUpTenno'), ($who -f 25, 8, 'OtherTenno'),
         '60.000 Phys [Warning]: made-up objects made while playing:', '    TeleportToElevatorScriptTrigger', ($jump -f 70, 'TennoAvatar8', '1, 1, 1'), ($jump -f 71, 'HealthIncrease', '2, 2, 2'), ($jump -f 72, 'TennoAvatar7', '-40, -0.96876, -21.75'),
-        ($gone -f 80, 'MadeUpSet/HubElevatorSpawn/Scope'), ($gone -f 80, 'MadeUpSet/HubElevatorSpawn/Scope'), ($gone -f 80, 'MadeUpSet/TileTwo/Scope'))
+        ($gone -f 80, 'MadeUpSet/HubElevatorSpawn/Scope'), ($gone -f 80, 'MadeUpSet/HubElevatorSpawn/Scope'), ($gone -f 80, 'MadeUpSet/SafeCaps/WallOne/Scope'), ($gone -f 80, 'MadeUpSet/TileTwo/Scope'))
     $view = (Get-PantheonLiveView -Live $live -NowMs ($zero + 90000)).activity
     Test-Cue 'EE.log live (2026-12-25): a teleport beacon is told by when it came, and the player''s own jump by time and place, never a squad mate''s or a pickup''s' {
         $view.beaconAt -eq $zero + 60000 -and @($view.jumps).Count -eq 1 -and $view.jumps[0].at -eq $zero + 72000 -and ($view.jumps[0].pos -join ',') -eq '-40,-0.97,-21.75'
     }
     Test-Cue 'EE.log live (2026-12-25): the tiles a level lets go of are kept by name, each once' { ($view.tileNames -join ',') -eq 'HubElevatorSpawn,TileTwo' }
+    Test-Cue 'EE.log live (2026-12-28): the same tiles in the level''s own order, one used twice twice, a closing wall with its number' { "$($view.tileList.set): $($view.tileList.names -join ',')" -eq 'MadeUpSet: HubElevatorSpawn,HubElevatorSpawn,WallOne,TileTwo' }
+    # A mission picked in a hub: the hub's tiles go while it loads.
+    $live = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Made Up (Neptune)', ($gone -f 12, 'MadeUpSet/HubRoom/Scope'), $go, ($in -f 24))
+    $view = (Get-PantheonLiveView -Live $live -NowMs ($zero + 90000)).activity
+    Test-Cue 'EE.log live (2026-12-28): the tiles of the hub just left are not the mission''s' { $view.state -eq 'playing' -and -not $view.tileList -and -not $view.tileNames }
     $down = '{0}.000 Game [Info]: {1} was downed by 900 / 400 damage from a level 60 Made Up Lancer'
     $live = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $live -Lines @($head, '10.000 Sys [Info]: Logged in MadeUpTenno', $go.Replace('EXTERMINATION', 'ARTIFACT'), ($load -f 22, 'ZarimanMade/MadeUp'), ($in -f 24), ($who -f 25, 7, 'MadeUpTenno'), ($who -f 25, 8, 'OtherTenno'),
@@ -758,10 +953,55 @@ try {
         $crSaid -eq 'Supply crate: 2 minutes to collect its keys and open it; Supply crate: key 1 picked up; Supply crate: key 2 picked up; Supply crate opened; A Scaldra vehicle brings troops; All enemies killed: go to extraction' -and ($v.activity.objective.detail.crateDoneAt - $v.activity.objective.detail.crateAt) -eq 71000
     }
     # (2026-12-27) A mission's end: those still alive are half counted, but not in a Survival, which the player leaves.
-    $keSaid = @(foreach ($mode in 'extermination', 'survival') { & (Get-Module Pantheon.Live) { param($md, $t) $a = New-PantheonLiveActivity -Kind 'mission' -Name 'Made Up' -At $t; $a.objective.mode = $md
+    $keSaid = @(foreach ($mode in 'extermination', 'survival', 'MT_INTEL') { & (Get-Module Pantheon.Live) { param($md, $t) $a = New-PantheonLiveActivity -Kind 'mission' -Name 'Made Up' -At $t; $a.objective.mode = $md; if ($md -like 'MT_*') { $a.missionType = $md }
         Add-PantheonLivePopulation -Activity $a -At ($t + 1000) -LiveCount 60 -Spawned 160 -Allies 0; $a.endedAt = $t + 60000; $r = Get-PantheonLiveKillRate -Activity $a -NowMs ($t + 60000); "$($r.kills)" } $mode $zero }) -join ' '
     if ($env:PANTHEON_CUES_SHOW) { Write-Output "kills at the end: $keSaid" }
-    Test-Cue 'EE.log live (2026-12-27): at a mission''s end half of those alive are counted as killed, none of them in a Survival' { $keSaid -eq '130 100' }
+    Test-Cue 'EE.log live (2026-12-27): at a mission''s end half of those alive are counted as killed, none of them in a Survival or a Spy' { $keSaid -eq '130 100 100' }
+    # --- (2026-12-27) What 92 kept missions showed told wrongly: made-up lines of the same form ---
+    $rpl = { param([string]$Type, [string[]]$More) $l = New-PantheonLiveState -Path 'none'; $l.self = 'MeMadeUp'
+        Add-PantheonLiveLines -Live $l -Lines (@($head, $go.Replace('MT_EXTERMINATION', $Type), ($in -f 24)) + $More); $l }
+    $kill = @('100.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!', '120.000 Script [Info]: LotusGameRules.lua: persistent enemy was killed!')
+    $next = @(foreach ($t in 'MT_EXTERMINATION', 'MT_MOBILE_DEFENSE', 'MT_SURVIVAL') { $l = & $rpl $t $kill; [bool](Get-PantheonLiveForecast -Activity $l.activity).boss }) -join ' '
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "next boss: $next" }
+    Test-Cue 'EE.log live (2026-12-27): after a boss, no second one is promised in an Exterminate or a Mobile Defense; in a Survival it is' { $next -eq 'False False True' }
+    $l = & $rpl 'MT_EXTERMINATION' @('30.000 Script [Info]: CrewMember.lua: Setup crew member', '31.000 Script [Info]: CrewMember.lua: Setup crew member',
+        '40.000 Game [Info]: MeMadeUp was downed by 315 / 314 damage from MeMadeUp using a MadeUpLauncher', '50.000 Sys [Info]: MISSION_SCORE SolNode30', '51.000 Script [Info]: BalloonConsoleControl.lua: Paratrooper Console: Completed paratrooper reinforcements call')
+    $onceSaid = (@($l.events | Where-Object { $_.text -match 'crewmate|downed|Paratroop' } | ForEach-Object { $_.text }) -join '; ')
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "told once: $onceSaid" }
+    Test-Cue 'EE.log live (2026-12-27): crewmates who join together are one line, your own weapon downing you is told as that, and nothing is told of a mission that is over' {
+        $onceSaid -match "^A crewmate joined you \(.2\); You were downed by your own damage" -and $onceSaid -notmatch 'MeMadeUp|Paratroop' }
+    $l = New-PantheonLiveState -Path 'none'; $hub = '{0} Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location 1999Hub'
+    Add-PantheonLiveLines -Live $l -Lines @($head, ($hub -f '10.000'), ($hub -f '12.500'))
+    Test-Cue 'EE.log live (2026-12-27): a hub whose line is written twice is one stay' { @($l.events | Where-Object { $_.kind -eq 'hub' }).Count -eq 1 }
+    # --- (2026-12-27) Lines read for the first time, as the kept logs write them, names and numbers made up ---
+    $dlg = '{0}.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/{1}'; $cap = '{0}.000 Script [Info]: SurvivalMission.lua: Survival: Spawned {1} life support capsule with id 4'
+    $newSaid = { param($L) (@($L.events | Where-Object { $_.text -match 'Extraction is open|capsule has|target|Sentients|hidden cache|dig site|coming next|Focus from' } | ForEach-Object { $_.text }) -join '; ') }
+    $sv = & $rpl 'MT_SURVIVAL' @('26.000 Script [Info]: SurvivalMission.lua: Survival: State Change: ENDLESS', ($cap -f 27, 'usable'), ($cap -f 60, 'incoming'), ($cap -f 91, 'usable'), ($dlg -f 200, 'MadeUp/DExtractUrgent0110Aoi'), ($dlg -f 290, '1999/MadeUp/DExtraction0210Lettie'), ($dlg -f 590, '1999/MadeUp/DExtraction0210Lettie'),
+        '600.000 Script [Info]: RewardFocus.lua: AdultOperatorAvatar12 killed DuviriRagdoll, rewarding 2500 focus XP', '610.000 Script [Info]: RewardFocus.lua: AdultOperatorAvatar12 killed DuviriRagdoll, rewarding 2500 focus XP', '620.000 Script [Info]: KuvaPath.lua: Waiting for event to start: SignalBridgeEventScriptTrigger')
+    $cp = & $rpl 'MT_CAPTURE' @('25.000 Script [Info]: SabotageCaches.lua: Sabotage: Spawned 3 caches', '40.000 Script [Info]: CaptureNew.lua: Capture: Target fleeing. Total: 1, Captured: 0, Escaped: 0', '50.000 Script [Info]: SentientTrooperSpawnScript.lua:  THEY ARE INCOMING',
+        '71.000 Script [Info]: CaptureNew.lua: Capture: Target Captured. Total: 1, Captured: 1, Escaped: 0', ($dlg -f 72, '1999/MadeUp/DExtraction0210Lettie'))
+    $svSaid = & $newSaid $sv; $cpSaid = & $newSaid $cp
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "new lines: $svSaid | $cpSaid" }
+    Test-Cue 'EE.log live (2026-12-27): when an endless mission may be left, a life support capsule landing, focus from kills and Icebind''s next event are told, each once' {
+        $svSaid -match '^A life support capsule has landed; Extraction is open: leave when you like; Focus from kills \(.2\): 5,000 so far; Icebind, coming next: Signal Chain$' }
+    # As a client: only the voice tells of a capsule. The line after it names the same sound and is no second one.
+    $vo = '{0}.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/{1}'; $load = '{0}.000 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/{1}'
+    $tau = 'FornaxMissions/TauSurvival/DTauSurvivalLifeSuppIncoming1250Ikki', 'FornaxMissions/TauSurvival/DTauSurvivalInterimCap1290Ikki', '1999/ScaldraSurvival/DIntCapsule0210Amir'
+    $asClient = & $rpl 'MT_SURVIVAL' @(($vo -f 60, $tau[0]), ($load -f 60, $tau[0]), ($vo -f 91, $tau[1]), ($load -f 91, $tau[1]), ($vo -f 400, $tau[2]))
+    $asHost = & $rpl 'MT_SURVIVAL' @(($cap -f 60, 'incoming'), ($vo -f 91, $tau[2]), ($cap -f 91, 'usable'), ($cap -f 153, 'incoming'), ($cap -f 184, 'usable'), ($vo -f 184, $tau[2]))
+    $capSaid = @(foreach ($l in $asClient, $asHost) { @($l.events | Where-Object { $_.text -match 'capsule' } | ForEach-Object { $_.text }) -join '; ' }) -join ' | '
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "capsules: $capSaid" }
+    Test-Cue 'EE.log live (2026-12-27): when someone else hosts, the voice tells of life support capsules; a host is not told twice' {
+        $capSaid -match '^A life support capsule is on its way: about 30 s; A life support capsule has landed; A life support capsule has landed \| A life support capsule is on its way: about 30 s \(.2\); A life support capsule has landed \(.2\)$' }
+    Test-Cue 'EE.log live (2026-12-27): a Capture''s target, the hidden caches and the Sentients on their way are told; extraction there is no news' {
+        $cpSaid -eq 'There are 3 hidden caches here; The target is running: catch it; Sentients are on their way; Target captured: go to extraction' }
+    # Someone else hosted: the squad's kills come from the host's game, just after the mission is closed.
+    $told = { param([string[]]$More) $l = & $rpl 'MT_RACKET' (@('300.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location 1999Hub', '300.000 AI [Info]: AIDIR: InitializeHostMigration') + $More)
+        $r = Get-PantheonLiveKillRate -Activity $l.previous -NowMs ($zero + 320000); if ($r) { "$($r.kills) $($r.margin) $($r.exact)" } else { 'none' } }
+    $lastHand = '{0}.000 AI [Info]: FinalizeHostMigration - num killed agents: {1}'
+    $handed = (& $told ($lastHand -f 301, 428)) + ', ' + (& $told ($lastHand -f 301, 0)) + ', ' + (& $told ($lastHand -f 340, 9))
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "handed over: $handed" }
+    Test-Cue 'EE.log live (2026-12-27): with another host, the squad''s kills are taken from the host''s game as the mission closes, not from a later one, and a 0 is no count' { $handed -eq '428 0 True, none, none' }
     # --- (2026-12-27) An elite squad, a dropship, a safe and the last kill in another faction's Exterminate, made up but for the lines' form ---
     $crl = New-PantheonLiveState -Path 'none'; $exm = '{0}.000 Script [Info]: ExterminateMissionFlowManager.lua: SpawnEliteEnemy {1}: /Npc/{2}Agent7 Spawned!'
     Add-PantheonLiveLines -Live $crl -Lines @($head, $go, ($in -f 24), '25.000 Script [Info]: LockedSafe.lua: Key spawn: /Layer1/Layer2/SafeDepositKeyWaypoint3', ($exm -f 80, 'Leader', 'HMTauDaxMountedKnockbackCommander'), ($exm -f 80, 'Squad Memember', 'HMTauDaxMountedRanged'),
@@ -902,7 +1142,7 @@ try {
     # The rules' keys looked for in one pass: the same key as one after the other, on lines made of the keys themselves.
     $fdBad = & (Get-Module Pantheon.Live) { $keys = $script:LiveKeys; $bad = 0; $rnd = New-Object Random 7; $t = [Pantheon.LiveKeys]
         $own = [string[]]@('bcd', 'abcde', 'cd', 'x', 'bc'); [void]$t::First('zz', $own)
-        foreach ($l in 'abcd', 'abcde', 'zcdz', 'bcx', 'aabc', '', ('ab' + [char]0xE9 + 'cde')) { if ($t::First($l, $own) -ne $t::Each($l, $own)) { $bad++ } }
+        foreach ($l in 'abcd', 'abcde', 'zcdz', 'bcx', 'aabc', '', ('"ab\u00E9cde"' | ConvertFrom-Json)) { if ($t::First($l, $own) -ne $t::Each($l, $own)) { $bad++ } }
         foreach ($i in 0..3999) { $a = $keys[$rnd.Next($keys.Length)]; $b = $keys[$rnd.Next($keys.Length)]; $x = $rnd.Next($a.Length + 1); $y = $rnd.Next($b.Length)
             $l = '12.000 Sys [Info]: ' + $a.Substring(0, $x) + $(if ($i % 3) { '' } else { ' ' + [char]0x20AC }) + $b.Substring($y) + $(if ($i % 2) { $a } else { '' })
             if ($t::First($l, $keys) -ne $t::Each($l, $keys)) { $bad++ } }
@@ -932,6 +1172,22 @@ try {
     Test-Cue 'Panel (2026-12-25): an excavator''s health, shields and power are read, a lost or wrong digit is not taken, and its ring follows the block down' {
         ($ringSaid -join ',') -eq ',100@190,100@190,100@190,100@190,100@190,91@237,87@237' -and $pan.excavatorShields.value -eq 0 -and $pan.excavatorPower.value -eq 84 -and @(Get-PantheonLiveTargetHealth -Activity $exl.activity | ForEach-Object { $_.name }) -contains 'Excavator'
     }
+    # An Excavation with an end: no reward line. The first of two is let go by its own site, the last ends as the way out opens.
+    $gone = '{0}.000 Game [Info]: Excavator was killed by 5,286 / 665,999 damage from a {1}'; $open = '{0}.000 Script [Info]: TRANSMISSION: Sending /Lotus/Sounds/Dialog/Excavation/DExcavExtraction300Lotus to Tenno'
+    $digs = { param([string[]]$More) $l = New-PantheonLiveState -Path 'none'
+        Add-PantheonLiveLines -Live $l -Lines (@($head, $go.Replace('EXTERMINATION', 'EXCAVATE'), ($in -f 24)) + $More)
+        (@($l.activity.mapEvents | Where-Object { $_.Contains('mark') -and $_.mark -eq 'excavator' } | ForEach-Object { "$(($_.at - $zero) / 1000) $($_.step)" }) -join '; ') + " | $($l.activity.objective.detail['digs'])" }
+    $dA = ($dig -f 30, 'SetObjective ExcavatorAvatar995'); $dB = ($dig -f 98, 'SetObjective ExcavatorAvatar996'); $site = '/Layer0/Layer9/Prefab16/LotusExcavationState0'
+    $ends = @((& $digs @($dA, $dB, ($gone -f 133, $site), ($open -f 198))), (& $digs @($dA, ($dig -f 131, 'Survival: Gave reward tier 1'), ($gone -f 131, $site), ($open -f 131))), (& $digs @($dA, $dB, ($gone -f 110, 'level 48 Made Up Lancer using a MadeUpRifle'), ($open -f 150))))
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "ends of digs: $($ends -join ' # ')" }
+    Test-Cue 'EE.log live (2026-12-28): a dig ends without a reward line too, once, and an excavator killed by an enemy is lost' {
+        ($ends -join ' # ') -eq '30 start; 98 start; 133 end; 198 end | 2 # 30 start; 131 end | 1 # 30 start; 98 start; 110 lost | ' }
+    $sites = @(foreach ($part in @($dA, ($gone -f 133, $site)), @($dA, ($dig -f 131, 'Survival: Gave reward tier 1'), ($gone -f 131, $site)), @($dA, ($gone -f 110, 'level 48 Made Up Lancer using a MadeUpRifle'))) {
+        $dl = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $dl -Lines @(@($head, $go.Replace('EXTERMINATION', 'EXCAVATE'), ($in -f 24)) + $part)
+        @($dl.activity['mapEvents'] | Where-Object { $_['mark'] -eq 'excavator' } | ForEach-Object { "$($_['step']) $($_['path'])" }) -join ', ' }) -join ' # '
+    Test-Cue 'EE.log live (2026-12-28): a finished dig carries its site''s path, with a reward line and without one' {
+        if ($sites -ne 'start , end /Layer0/Layer9/Prefab16 # start , end /Layer0/Layer9/Prefab16 # start , lost ') { Write-Host "sites: $sites" }
+        $sites -eq 'start , end /Layer0/Layer9/Prefab16 # start , end /Layer0/Layer9/Prefab16 # start , lost ' }
     # A new dig on the same run, as today's looks ran: shields hit at once, a cell put in, FULL read as a 1, power out.
     $dl = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $dl -Lines @($head, $go.Replace('EXTERMINATION', 'EXCAVATE'), ($in -f 24), ($dig -f 30, 'SetObjective ExcavatorAvatar995'))
@@ -967,6 +1223,26 @@ try {
     $box = @{}; & (Get-Module Pantheon.Helper) { param($b, $l) Set-PantheonTrailLog -Box $b -Live $l } $box $live
     Test-Cue 'Movement trail (2026-12-25): the map saved after a mission gets its events, the player''s jumps and the log''s clock from the live reading' {
         @($box['Events']).Count -eq 200 -and $box.Events[0].text -eq 'A Demolyst reached conduit B' -and $box['ClockOff'] -eq 640 -and @($box['Jumps']).Count -eq 1 -and $box.Jumps[0] -eq $zero + 72000 + 640 -and $box['TileSet'] -like 'Zariman*'
+    }
+    # (2026-12-28, a review of the night's code) The log is read in short looks: a moment behind is no pause for the trail.
+    $tb = & (Get-Module Pantheon.Helper) {
+        $saves = New-Object System.Collections.ArrayList
+        function Get-PantheonUserSettings { param([switch]$Shared, $Settings) [pscustomobject]@{ liveTrail = 'on'; liveScreen = 'on'; liveOverlay = 'on' } }
+        function Save-PantheonTrailNow { param($State, [switch]$Over) [void]$saves.Add([bool]$Over) }
+        function Save-PantheonTrailTileNames { param($Box) }
+        $noScreen = $env:PANTHEON_NO_SCREEN; $noOverlay = $env:PANTHEON_OVERLAY; $noTrail = $env:PANTHEON_TRAIL; $env:PANTHEON_NO_SCREEN = $null; $env:PANTHEON_OVERLAY = $null; $env:PANTHEON_TRAIL = $null
+        try {
+            $box = @{ Ended = $false; On = $true; Mission = 'm'; MissionAt = [long]1000 }
+            $st = [pscustomobject]@{ Settings = $null; Overlay = $null; Trail = [pscustomobject]@{ Box = $box }; Live = @{ offset = [long]900; fileLength = [long]1000; escMenuAt = $null; activity = @{ kind = 'mission'; state = 'playing'; startedAt = [long]1000; name = 'Made up' } } }
+            Update-PantheonTrail -State $st; Update-PantheonTrail -State $st; "$($saves.Count) $($box.On)"            # behind, the mission going on
+            $st.Live.escMenuAt = [long]5; Update-PantheonTrail -State $st; "$($saves -join ',') $($box.On)"          # the Esc menu is a pause
+            $box.On = $true; $saves.Clear(); $st.Live.escMenuAt = $null; $st.Live.activity.startedAt = [long]2000; Update-PantheonTrail -State $st; "$($saves -join ',') $($box.On)"   # another mission began
+            $box.On = $true; $saves.Clear(); $st.Live.activity.startedAt = [long]1000; Update-PantheonTrail -State $st; $n = $saves.Count; $st.Live.offset = [long]1000; $st.Live.activity.state = 'ended'; Update-PantheonTrail -State $st; "$n $($saves -join ',') $($box.On)"   # its end was in the lines not read yet
+        } finally { $env:PANTHEON_NO_SCREEN = $noScreen; $env:PANTHEON_OVERLAY = $noOverlay; $env:PANTHEON_TRAIL = $noTrail }
+    }
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "trail while the log is behind: $($tb -join '; ')" }
+    Test-Cue 'Movement trail (2026-12-28): while the log is only a moment behind, the trail goes on and nothing is saved; the Esc menu, another mission and the end still save it' {
+        ($tb -join '; ') -eq '0 True; False False; True False; 0 True False'
     }
     # (2026-12-26) The records' reader (Pantheon.EeLog.psm1): an Archimedea's three missions, each a record of its own that
     # names its run. Made-up lines, shaped as the owner's logs have them (2026-12-25): the first one's settings
@@ -1256,10 +1532,20 @@ $($rlFile | ConvertTo-Json -Compress -Depth 4)" }
     $lsSay = { param($t, $s, $l) $m = @(Merge-PantheonLiveLifeSupport -Tokens $t -Seen $s -Low $l); "$(@($m | Where-Object { $_.kind -eq 'percent' } | ForEach-Object { $_.value }) -join ',')/$(@($m | Where-Object { $_.kind -eq 'number' }).Count)" }
     $lsAll = @((& $lsSay (& $lsT 41 22.3) (& $lsR 47 0.709 0.038 0.674)), (& $lsSay (& $lsT 55 8) (& $lsR 65 0.726 0.019 0.732)), (& $lsSay (& $lsT 5 0) (& $lsR 15 0.678 0.016 0.605)), (& $lsSay (& $lsT 72 19) (& $lsR 31 0.5 0.05 0.3)),
         (& $lsSay @() (& $lsR 20 0.653 0.013 0.555)), (& $lsSay @() (& $lsR 36 0.565 0.02 0.449)), (& $lsSay @() (& $lsR 12 0.8 0.001 0.7)), (& $lsSay @() (& $lsR 12 0.4 0.001 0.2) (& $lsR 93 0.75 0.03 0.7)), (& $lsSay @() $null $null),
-        (& $lsSay @(@{ kind = 'percent'; value = 98; x = 114; y = 187; lead = 9 }) (& $lsR 12 0.4 0.001 0.2) (& $lsR 93 0.744 0.04 0.69)), (& $lsSay @(@{ kind = 'percent'; value = 98; x = 114; y = 187; lead = 9 }) $null (& $lsR 93 0.744 0.02 0.69))) -join ' '
+        (& $lsSay @(@{ kind = 'percent'; value = 98; x = 114; y = 187; lead = 9 }) (& $lsR 12 0.4 0.001 0.2) (& $lsR 93 0.744 0.04 0.69)), (& $lsSay @(@{ kind = 'percent'; value = 98; x = 114; y = 187; lead = 9 }) $null (& $lsR 93 0.744 0.02 0.69)),
+        (& $lsSay (& $lsT 40 5) (& $lsR 46 0.795 0.0025 0.74)), (& $lsSay (& $lsT 60 5) (& $lsR 65 0.776 0.0084 0.75)),
+        (& $lsSay (& $lsT 65 6.65) (& $lsR 68 0.807 0.0106 0.765)), (& $lsSay (& $lsT 40 6.42) (& $lsR 60 0.732 0.0175 0.615)), (& $lsSay (& $lsT 37 6.5) (& $lsR 87 0.852 0.0114 0.931)), (& $lsSay (& $lsT 65 6.65) (& $lsR 68 0.807 0.008 0.765)), (& $lsSay (& $lsT 40 8) (& $lsR 60 0.732 0.0175 0.615))) -join ' '
     Test-Cue 'Panel (2026-12-26): life support''s own reading goes over the panel''s when it is surer, both are left when they differ and neither is, and the panel''s other numbers stay' {
         if ($env:PANTHEON_CUES_SHOW) { Write-Host "life support: $lsAll" }
-        $lsAll -eq '47/1 /1 15/1 72/1 20/0 /0 /0 93/0 /0 93/0 /0' }
+        $lsAll -eq '47/1 /1 15/1 72/1 20/0 /0 /0 93/0 /0 93/0 /0 /1 65/1 68/1 60/1 /1 /1 /1' }
+    # (2026-12-27, the owner's Survival with the small map open: life support came up to 15 s late) The same under the small map.
+    $lsLow = { param($t) foreach ($x in $t) { $n = @{} + $x; $n.y += [PantheonCues.NumberAt]::UnderMap; $n } }
+    $lsDown = { param($t, $s, $d) $m = @(Merge-PantheonLiveLifeSupport -Tokens $t -Seen $s -Low $null -Down $d); $v = ConvertTo-PantheonPanelValues -Mode 'survival' -Tokens $m; "$($v.lifeSupport.value)@$($v.lifeSupport.y)" }
+    $lsM = [pscustomobject]@{ Value = 88; Score = 0.72; Lead = 0.03; Sign = 0.7; X = 114; Y = 287 }
+    $lsMap = @((& $lsDown @(& $lsLow (& $lsT 68 5)) $lsM 148), (& $lsDown @(& $lsLow (& $lsT 74 19)) $null 148), (& $lsDown @(@(& $lsLow (& $lsT 74 19)) + @{ kind = 'percent'; value = 31; x = 118; y = 240; lead = 9 }) $null 148), (& $lsDown @(& $lsT 41 22) $null 0)) -join ' '
+    Test-Cue 'Panel (2026-12-27): under the small map life support is taken from its place there, by the same rules, before a number that stands elsewhere' {
+        if ($lsMap -ne '88@294 74@295 74@295 41@147') { Write-Host $lsMap }
+        $lsMap -eq '88@294 74@295 74@295 41@147' -and [PantheonCues.NumberAt]::LifeSupportMap.Top -eq 284 }
     # (2026-12-26) The other numbers read at their own place: asked for when the panel's reader missed them or has a digit off.
     $nwA = @{ objective = @{ mode = 'armageddon'; panel = @{}; panelOf = @{} } }
     $nwT = { param($v, $x, $y) @{ kind = 'number'; value = $v; of = $null; x = $x; y = $y; after = $true; lead = 9; hue = 'red' } }
@@ -1294,11 +1580,17 @@ $($rlFile | ConvertTo-Json -Compress -Depth 4)" }
     $nwAll = @((& $nwRun 'interception' @{} @(@('75%', 276, 144), @('5%', 290, 144), @('0%', 290, 192)) @(@{ kind = 'percent'; value = 5; of = $null; x = 288; y = 152; after = $true; lead = 9; hue = '' })),
         (& $nwRun 'alchemy' @{} @(@('0%', 59, 202), @('59%', 251, 211)) @()), (& $nwRun 'alchemy' @{} @(, @('3%', 114, 201)) @()), (& $nwRun 'netracell' @{} @(, @('66%', 194, 243)) @()), (& $nwRun 'disruption' @{} @(, @('01:56', 250, 278)) @()),
         (& $nwRun 'excavation' @{ excavatorHealth = @{ value = 15469 }; excavatorShields = @{ value = 3867 } } @(@('3867', 179, 186), @('15469', 234, 187), @('01:39', 135, 209), @('19%', 269, 215)) @()),
-        (& $nwRun 'excavation' @{} @(@('0', 179, 233), @('00:35', 135, 257), @('54%', 269, 262)) @()), (& $nwRun 'defense' @{ cryopodHealth = @{ value = 98193 }; cryopodShields = @{ value = 4460 } } @(@('4460', 77, 136), @('98193', 124, 137)) @())) -join ' | '
+        (& $nwRun 'excavation' @{} @(@('0', 179, 233), @('00:35', 135, 257), @('54%', 269, 262)) @()), (& $nwRun 'defense' @{ cryopodHealth = @{ value = 98193 }; cryopodShields = @{ value = 4460 } } @(@('4460', 77, 136), @('98193', 124, 137)) @()),
+        # (2026-12-27) Mobile Defense and Sabotage: the same line lower or higher; a health above the full one of the log is none.
+        (& $nwRun 'mobiledefense' @{} @(@('17736', 79, 114), @('13264', 137, 117)) @(@{ kind = 'number'; value = 17736; of = $null; x = 79; y = 121; after = $false; lead = 9; hue = 'cyan' })),
+        (& $nwRun 'mobiledefense' @{ target = @{ value = 13264 }; targetShields = @{ value = 14807 } } @(@('14795', 78, 114), @('9948', 137, 117)) @()),
+        (& $nwRun 'sabotage' @{ target = @{ value = 3904 } } @(@('2062', 77, 189), @('3904', 124, 191)) @(@{ kind = 'number'; value = 206; of = $null; x = 77; y = 196; after = $false; lead = 9; hue = 'cyan' })),
+        (& $nwRun 'sabotage' @{} @(@('2062', 77, 189), @('3904', 124, 191)) @())) -join ' | '
     # A sure 7% inside a doubtful 97% is not taken; a health read without its first digit goes when the whole is read; scenery that fits a relic badly is none.
     $nwP = @(Get-PantheonLiveNumberWants -Activity @{ objective = @{ mode = 'interception'; panel = @{}; panelOf = @{} } } -Tokens @()); $nwP2 = @($nwP | Where-Object { $_.name -eq 'tenno' -and $_.forms[0] -eq '##%' })[0]; $nwP1 = @($nwP | Where-Object { $_.name -eq 'tenno' -and $_.forms[0] -eq '#%' })[0]
     $nwQ = @{ name = 'excavatorHealth'; left = 197; slack = 3; score = 0.8; lead = 0.005; kind = 'number'; of = $null; hue = 'red'; after = $false; pick = 'long'; heights = @(13) }
     $nwRel = @(Get-PantheonLiveNumberWants -Activity @{ objective = @{ mode = 'armageddon'; panel = @{}; panelOf = @{} } } -Tokens @())[0]
+    $nwLv = { param($m, $p) $red = @{ kind = 'number'; value = 25000; of = $null; x = 236; y = 196; after = $false; lead = 9; hue = 'red' }; Get-PantheonLiveNumberWants -Activity @{ objective = @{ mode = $m; panel = $p; panelOf = @{} } } -Tokens @($red) }
     $nwOdd = @((@(Merge-PantheonLiveNumbers -Tokens @() -Reads @(@{ want = $nwP2; read = (& $nwR 97 0.655 0.006 276 207) }, @{ want = $nwP1; read = (& $nwR 7 0.668 0.106 289 207) })).ForEach({ $_.value }) -join ','), (@(Merge-PantheonLiveNumbers -Tokens @() -Reads @(@{ want = $nwP2; read = (& $nwR 97 0.655 0.002 276 207) }, @{ want = $nwP1; read = (& $nwR 7 0.668 0.106 289 207) })).Count),
         (@(Merge-PantheonLiveNumbers -Tokens @((& $nwT 5469 209 194)) -Reads @(, @{ want = $nwQ; read = (& $nwR 15469 0.885 0.006 199 187) })).ForEach({ $_.value }) -join ','), (@(Merge-PantheonLiveNumbers -Tokens @() -Reads @(, @{ want = $nwRel; read = (& $nwR 11141 0.725 0.045 235 151) })).Count)) -join ' | '
     # (2026-12-27) An Exterminate's count with its known total: the panel's 194 for 163 goes; a total that has grown is tried too.
@@ -1312,14 +1604,34 @@ $($rlFile | ConvertTo-Json -Compress -Depth 4)" }
     $nwOdd += " | $($nwDd.cryopodShields.value) $($nwDd.cryopodHealth.value)"
     # What the panel's reader has is doubted when it is a digit off the value taken, or a part of it; a new value is not.
     $nwOdd += ' | ' + (@(25009, 5000, 24000, 21730).ForEach({ @(Get-PantheonLiveNumberWants -Activity @{ objective = @{ mode = 'armageddon'; panel = @{ relic = @{ value = 25000 } }; panelOf = @{} } } -Tokens @((& $nwT $_ 236 196)) | Where-Object { $_.name -eq 'relic' }).Count }) -join ',')
+    $nwMx = @{ want = @{ name = 'cryopodHealth'; score = 0.7; lead = 0.01; kind = 'number'; pick = 'whole'; max = 13264.0 }; read = (& $nwR 18264 0.9 0.05 137 116) }
+    $nwOdd += " | $($null -eq (Select-PantheonLiveNumber -Reads @(, $nwMx)))"
+    # A doubtful 14795 is not taken, and the panel's 1479 of it goes; a 206 that is no part of it stays.
+    $nwPw = @(Get-PantheonLiveNumberWants -Activity @{ objective = @{ mode = 'mobiledefense'; panel = @{ target = @{ value = 9948 } }; panelOf = @{} } } -Tokens @())[0]
+    $nwOdd += ' | ' + (@(foreach ($q in 1479, 206) { @(Merge-PantheonLiveNumbers -Tokens @(@{ kind = 'number'; value = $q; of = $null; x = 78; y = 121; after = $false; lead = 9; hue = 'cyan' }) -Reads @(, @{ want = $nwPw; read = (& $nwR 14795 0.9 0.002 78 114) })).Count }) -join ',')
+    # The two readers have different numbers of one length and neither is sure: none. FULL at the excavator's power is no 3 and no 61.
+    $nwH2 = @{ kind = 'number'; value = 28637; of = $null; x = 277; y = 275; after = $false; lead = 9; hue = 'red' }; $nwB = @(& $nwLv 'armageddon' @{} | Where-Object { $_.name -eq 'exodamperB' })[0]
+    $nwOdd += ' | ' + (@(foreach ($q in @(28532, 0.745, 0.0137), @(28532, 0.9, 0.0137), @(28532, 0.8, 0.004), @(28532, 0.8, 0.001)) { @(Merge-PantheonLiveNumbers -Tokens @($nwH2) -Reads @(, @{ want = $nwB; read = (& $nwR $q[0] $q[1] $q[2] 277 268) })).ForEach({ $_.value }) -join '+' }) -join ',')
+    $nwRe = @(& $nwLv 'armageddon' @{})[0]; $nwRt = @{ kind = 'number'; value = 26000; of = $null; x = 235; y = 196; after = $false; lead = 9; hue = 'red' }; $nwAt = @{ kind = 'number'; value = 14086; of = $null; x = 294; y = 236; after = $false; lead = 9; hue = 'red' }
+    $nwRv = ConvertTo-PantheonPanelValues -Mode 'armageddon' -Tokens @(Merge-PantheonLiveNumbers -Tokens @($nwRt, $nwAt) -Reads @(, @{ want = $nwRe; read = (& $nwR 25000 0.916 0.0045 235 189) }))
+    $nwOdd += " | $($nwRv.Contains('relic')) $($nwRv.exodamperA.value)"
+    $nwPo = @(& $nwLv 'excavation' @{} | Where-Object { $_.name -eq 'excavatorPower' })[0]
+    $nwOdd += ' | ' + @(Merge-PantheonLiveNumbers -Tokens @(@{ kind = 'number'; value = 3; of = $null; x = 280; y = 221; after = $true; lead = 9; hue = '' }) -Reads @(, @{ want = $nwPo; read = (& $nwR 61 0.611 0.0134 269 215) })).Count
     # Defense's shields: a sure 1 at the start of a doubtful 1706 leaves the panel's own 1106.
     $nwD = @(Get-PantheonLiveNumberWants -Activity @{ objective = @{ mode = 'defense'; panel = @{ cryopodHealth = @{ value = 98193 } }; panelOf = @{} } } -Tokens @())
     $nwOdd += ' | ' + (@(Merge-PantheonLiveNumbers -Tokens @(@{ kind = 'number'; value = 1106; of = $null; x = 78; y = 143; after = $false; lead = 9; hue = 'cyan' }) -Reads @(@{ want = $nwD[0]; read = (& $nwR 1706 0.869 0.0008 79 136) }, @{ want = $nwD[3]; read = (& $nwR 1 0.901 0.067 78 137) })).ForEach({ $_.value }) -join ',')
     if ($env:PANTHEON_CUES_SHOW) { Write-Output "numbers judged: $nwOdd" }
-    Test-Cue 'Panel (2026-12-26): a short form inside a longer doubtful one is not taken, a number''s own end goes with it, and scenery that fits badly is no relic' { $nwOdd -eq '97 | 0 | 15469 | 0 | 2 #/163 ##/163 ###/163 1 158/163 6 | 2220 12830 | 1,1,1,0 | 1106' }
+    Test-Cue 'Panel (2026-12-26): a short form inside a longer doubtful one is not taken, a number''s own end goes with it, and scenery that fits badly is no relic' { $nwOdd -eq '97 | 0 | 15469 | 0 | 2 #/163 ##/163 ###/163 1 158/163 6 | 2220 12830 | 1,1,1,0 | True | 0,1 | ,28532,,28637 | False 14086 | 0 | 1106' }
     if ($env:PANTHEON_CUES_SHOW) { Write-Output "numbers read: $nwAll" }
     Test-Cue 'Panel (2026-12-26): each mode''s numbers at their own places: the whole number, not its end, a time in seconds, the health where the shields end' {
-        $nwAll -eq 'interception opponent=0,tenno=75 | alchemy elementLeft=0,elementRight=59 | alchemy conversion=3 | netracell alert=66 | disruption conduitTime=116 | excavation excavatorHealth=15469,excavatorPower=19,excavatorShields=3867,excavatorTime=99 | excavation excavatorPower=54,excavatorShields=0,excavatorTime=35 | defense cryopodHealth=98193,cryopodShields=4460' }
+        $nwAll -eq 'interception opponent=0,tenno=75 | alchemy elementLeft=0,elementRight=59 | alchemy conversion=3 | netracell alert=66 | disruption conduitTime=116 | excavation excavatorHealth=15469,excavatorPower=19,excavatorShields=3867,excavatorTime=99 | excavation excavatorPower=54,excavatorShields=0,excavatorTime=35 | defense cryopodHealth=98193,cryopodShields=4460 | mobiledefense target=13264,targetShields=17736 | mobiledefense target=9948,targetShields=14795 | sabotage target=3904,targetShields=2062 | sabotage ' }
+    # (2026-12-27) A teammate's reactant by its row's height: the first one's drop faded, a speck above; without heights known, by order.
+    $sqSay = { param($looks) $a = @{ kind = 'mission'; reactant = $null; players = @('Me', 'Ann', 'Bo'); left = @(); objective = @{ panel = @{} } }; $l = @{ activity = $a; self = 'Me' }; $at = 1000000
+        foreach ($rows in $looks) { foreach ($i in 1, 2) { Add-PantheonLiveSquadSample -Live $l -At $at -Rows $rows; $at += 2000 } }
+        (@($a.reactant.rows.Keys | Sort-Object | ForEach-Object { "$_=$($a.reactant.rows[$_].value)" }) -join ',') }
+    $sqR = { param($y, $t) @{ y = $y; text = $t } }
+    $sqAll = @((& $sqSay @(, @((& $sqR 192 '4'), (& $sqR 247 '1')))), (& $sqSay @(@((& $sqR 192 '4'), (& $sqR 247 '1')), @((& $sqR 175 ''), (& $sqR 247 '3')))), (& $sqSay @(, @(& $sqR 210 '5')))) -join ' '
+    Test-Cue 'Reactant (2026-12-27): a teammate''s count is known by the height of its row, also when the first teammate''s drop isn''t seen' { if ($sqAll -ne '0=4,1=1 0=4,1=3 0=5') { throw $sqAll }; $true }
     # --- The keeper of pictures for the readers still to be measured (2026-12-26; the pictures are stand-ins here) ---
     $skKeep = Import-Module (Join-Path $repo 'tools/Pantheon.ScreenKeep.psm1') -PassThru -Force -DisableNameChecking
     $skSaid = & $skKeep { param($root)
@@ -1336,6 +1648,130 @@ $($rlFile | ConvertTo-Json -Compress -Depth 4)" }
     Test-Cue 'Pictures for the readers still to be measured (2026-12-26): so many a mission and in all, the reading in the name, kept while the reader is not proven, and only its own files removed' {
         if ($env:PANTHEON_CUES_SHOW) { Write-Host "screen keeper: $skSaid" }
         $skSaid -eq '24 True False -reactant-4_x_10.png 1 25 1' }
+    # --- (2026-12-27) What the map's tiles learn from: who did a step, where a thing stands, and whose boss it is ---
+    $hk = '{0} Sys [Info]: CipherAction::DoPostAction for TennoAvatar{1} has modifiers 0x00000020'; $mat = '{0}.000 Game [Info]: MultiAvatarTrigger: /Layer255/Layer14/Layer12/MultiAvatarTauSentientCityStreamingTrigger0 avatar: TennoAvatar{1} entered'
+    $way = '{0}.000 Script [Info]: EidolonMP.lua: EIDOLONMP: Created dynamic town trigger at Vector(907, 38.75, 102.65) {1}'
+    $tile = { param($l) @($l.activity['mapEvents'] | ForEach-Object { "$($_.text)" + $(if ($_.Contains('who')) { " who=$($_.who)" }) + $(if ($_.Contains('pos')) { " pos=$($_.pos -join ',')" }) + $(if ($_.Contains('boss')) { " boss=$($_.boss)" }) }) -join '; ' }
+    $mark = { param($l) @($l.activity['mapEvents'] | Where-Object { $_ -and $_.Contains('mark') } | ForEach-Object { "$($_.mark) $($_.step)$(if ($_.Contains('n')) { ' ' + $_.n })$(if ($_.Contains('pos')) { ' at' })" }) -join '; ' }
+    $l = & $rpl 'MT_INTEL' @(($who -f 25, 7, 'MeMadeUp'), ($who -f 25, 8, 'OtherTenno'), ($way -f 26, '/Lotus/Types/TauFornax/StreamingSetup/CasinoHubLandmarkStreamingTrigger'),
+        ($hk -f '31.000', 8), ($hk -f '33.000', 8), ($hk -f '35.000', 7), ($hk -f '40.000', 8), ($il -f 40, 'Vault 1 data console hacked.'), ($il -f 40, 'Vault Status: 3 total, 1 cracked, 0 failed.'), ($hk -f '70.000', 7), ($il -f 70, 'Vault 2 data console hacked.'), ($il -f 70, 'Vault Status: 3 total, 2 cracked, 0 failed.'),
+        ($il -f 95, 'Vault Status: 3 total, 3 cracked, 0 failed.'), ($mat -f 110, 7), ($mat -f 113, 7), ($mat -f 114, 8), ($mat -f 115, 9), ($mat -f 116, 10), ($mat -f 116, 8).Replace('/Layer255', '/Layer3').Replace('TennoAvatar8', 'TennoAvatarHubTown8'))
+    $tlSpy = & $tile $l; $tlWay = "$((Get-PantheonLiveView -Live $l -NowMs ($zero + 116000)).activity.wayOutPos -join ',')"
+    $l2 = & $rpl 'MT_INTEL' @(($way -f 26, '/Lotus/Types/MadeUp/StreamingSetup/OtherTrigger')); $tlNone = "$((Get-PantheonLiveView -Live $l2 -NowMs ($zero + 27000)).activity.wayOutPos -join ',')"
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "tiles: $tlSpy | $tlWay | $tlNone" }
+    Test-Cue 'EE.log live (2026-12-27): a Spy vault says who took its data, a Fornax mission where its way out is and who reached it, once each and never by name' {
+        $tlSpy -like 'A squad mate pressed a code console (1) who=mate; A squad mate pressed a code console (2) who=mate; You pressed a code console (3) who=you; Vault A cracked undetected (1 of 3) who=mate; You pressed a code console (1) who=you; Vault B cracked undetected (2 of 3) who=you; Vault* cracked undetected (3 of 3); *' -and
+            $tlSpy -like '*; You reached the way out who=you pos=907,38.75,102.65; A squad mate reached the way out who=mate pos=907,38.75,102.65; Someone reached the way out pos=907,38.75,102.65; Someone reached the way out pos=907,38.75,102.65' -and
+            $tlSpy -notmatch 'MeMadeUp|OtherTenno' -and $tlWay -eq '907,38.75,102.65' -and $tlNone -eq '' }
+    $twin = '{0}.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  {1}'
+    $l = & $rpl 'MT_ASSASSINATION' (@(($twin -f 60, 'INTRO CIN PLAYING'), ($twin -f 70, 'BOSS DEFEATED')) + $kill)
+    $tlBoss = & $tile $l; $mkBoss = & $mark $l
+    $tlFrom = & (Get-Module Pantheon.Live) { @(foreach ($x in 'Alad V: the fight begins', 'Ash is beaten', 'A Demolyst reached conduit A', 'The Archon arrives: fight 1 of 2', 'A Lich, Sister or Coda is hunting you', 'Hokra Zef spawned (level 90)', 'Thrax spawned', 'Elite squad 2 spawned: made up', 'Void Angel spawned') { "$(Get-PantheonLiveBossFrom -Text $x -Mode 'voidflood')." }) -join '' }
+    $tlFrom += & (Get-Module Pantheon.Live) { Get-PantheonLiveBossFrom -Text 'Void Angel spawned' -Mode 'armageddon' }
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "bosses: $tlBoss | $tlFrom" }
+    Test-Cue 'EE.log live (2026-12-27): a boss on the map is the mission''s own or a roaming one, and neither where that is not known' {
+        $tlBoss -match '^The twins: the fight begins boss=own; The twins defeated boss=own; .+ spawned\S* ?.*boss=roaming; .+ killed after 20 s boss=roaming' -and $mkBoss -eq 'boss-fight start; boss-fight end; acolyte start; acolyte end' -and
+            $tlFrom -eq 'own.own..own.roaming.roaming....own' }
+    $sc = { param([int]$T, [string]$Rest) "$T.000 Script [Info]: $Rest" }
+    $mkSpy = & $mark (& $rpl 'MT_INTEL' @(($who -f 25, 7, 'MeMadeUp'), ($hk -f '31.000', 7), ($il -f 40, 'Vault 1 alarm triggered.'), ($hk -f '45.000', 7), ($il -f 45, 'Vault 1 data console hacked.'), ($il -f 45, 'Vault Status: 3 total, 1 cracked, 0 failed.')))
+    $dg = $agent -f 50, 'NecramechVoidRigDisruption', 12, 9, 30, ''
+    $mkDis = & $mark (& $rpl 'MT_ARTIFACT' @($dg, (& $sc 65 'SentientArtifactMission.lua: Disruption: Boss Killed for artifact 2')))
+    $mkOther = & $mark (& $rpl 'MT_DEFENSE' @($dg))
+    $mkVault = & $tile (& $rpl 'MT_VAULTS' @((& $sc 40 'EntratiVoidVaults.lua: Vector(1, 2, 3)'), (& $sc 50 'EntratiVoidVaults.lua: ----[Drone] - Area marker spawned correctly at possition: '), (& $sc 50 'EntratiVoidVaults.lua: Vector(756.016, -15.9801, 789.495)'), (& $sc 50 'EntratiVoidVaults.lua: Vector(4, 5, 6)'), (& $sc 50 'EntratiVoidVaults.lua: ModeState = 4 (EntratiVoidVaults)'), (& $sc 70 'EntratiVoidVaults.lua: ModeState = 3 (EntratiVoidVaults)')))
+    $mkRest = & $mark (& $rpl 'MT_TERRITORY' @((& $sc 40 'TerritoryMission.lua: Bravo has is now under Enemy control'), (& $sc 60 'TerritoryMission.lua: Bravo is now under Tenno control'), (& $sc 70 'AristocratManagerSpawnScript.lua: Corpus Greed: Aristocrat Treasurer Spawned at Vector(-250.25, 597.16, 201.5)'), ($hk -f '80.000', 9), ($fell -f 90, 'MeMadeUp', 'downed')))
+    $rs = '{0}.000 Script [Info]: Rescue.lua: Rescue: {1}'
+    $mkRescue = & $mark (& $rpl 'MT_RESCUE' @(($rs -f 40, 'EnableCellDoor /Layer8/Layer14/Prefab1/ScriptTrigger5'), ($rs -f 120, 'SaveHostageTimer'), ($rs -f 150, 'No hostage in this cell.'), ($rs -f 165, 'Hostage spawned at userdata: 0x1'), ($rs -f 165, 'Hostage found, completing objective.')))
+    $mkKey = & $tile (& $rpl 'MT_SURVIVAL' @(($who -f 25, 7, 'MeMadeUp'), ($who -f 25, 8, 'OtherTenno'), (& $sc 40 'SurvivalPickups.lua: Security Bypass picked up by TennoAvatar8'), (& $sc 80 'SurvivalPickups.lua: Security Bypass picked up by TennoAvatar7')))
+    $drop = 'SurvivalMission.lua: Survival: Spawned SecurityCredentialsPickup at pos: Vector(1, 2, 3){0}'
+    $mkCap = @(foreach ($more in @((& $sc 91 ($drop -f ' Created by Capsule ID3')), ($cap -f 91, 'usable')), @(($cap -f 91, 'usable'), (& $sc 91 ($drop -f ' Created by Capsule ID3'))), @(($cap -f 91, 'usable'), (& $sc 91 ($drop -f '')))) { (& $tile (& $rpl 'MT_SURVIVAL' (@($cap -f 60, 'incoming') + $more))) -replace '.*(A life support capsule has landed[^;]*).*', '$1' }) -join ' | '
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "capsule places: $mkCap" }
+    Test-Cue 'EE.log live (2026-12-28): a life support capsule stands where its bypass key drops out of it' { $mkCap -eq 'A life support capsule has landed pos=1,2,3 | A life support capsule has landed pos=1,2,3 | A life support capsule has landed' }
+    $keyBy = { param([string[]]$More) $l = & $rpl 'MT_SURVIVAL' (@(($who -f 25, 7, 'MeMadeUp'), ($who -f 25, 8, 'OtherTenno')) + $More); @($l.activity['ownPositions'] | Where-Object { $_ } | ForEach-Object { $_.pos -join ',' }) -join ' ' }
+    $k1 = (& $sc 91 ($drop -f '')); $k2 = (& $sc 95 ($drop -f '').Replace('1, 2, 3', '4, 5, 6')); $me = (& $sc 99 'SurvivalPickups.lua: Security Bypass picked up by TennoAvatar7'); $he = $me.Replace('TennoAvatar7', 'TennoAvatar8')
+    $keySaid = "$(& $keyBy @($k1, $me)) | $(& $keyBy @($k1, $he)) | $(& $keyBy @($k1, $k2, $me)) | $(& $keyBy @($k1, $he, $k2, $me))"
+    $panel = & $mark (& $rpl 'MT_SURVIVAL' @(($who -f 25, 7, 'MeMadeUp'), ($hk -f '40.000', 7), (& $sc 40 'SurvivalMission.lua: Survival: Alarm panel hacked'), ($hk -f '80.000', 7)))
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "keys taken: $keySaid # $panel" }
+    Test-Cue 'EE.log live (2026-12-28): the player stood where the only bypass key lay as they took it; an alarm panel hacked is one event' { $keySaid -eq '1,2,3 |  |  | 4,5,6' -and $panel -eq 'console once; console once' }
+    # A bounty of the open worlds, its stages named before the first one, then one taken out there.
+    $em = '{0}.000 Script [Info]: EidolonMissions.lua: EidolonMissions.lua -{1}'; $enc = '{0}.000 AI [Info]: ENCMGR: Encounter /Lotus/Types/Gameplay/Eidolon/Encounters/{1} started at /DynamicRandomEncounterHint{2} at pos[({2}, 2, 3, 0)], parent hint : /Layer1/MadeUp'
+    $over = '{0}.000 AI [Info]: ENCMGR: PrimedMission status change on hint /DynamicRandomEncounterHint7 to status ES_{1}'; $qual = '{0}.000 Script [Info]: EidolonMissions.lua: QualifiedForBountyBonus = {1}'
+    $prime = '- /Lotus/Types/Gameplay/Eidolon/Encounters/{0} Job primed @ /Layer1/MadeUp'
+    $l = New-PantheonLiveState -Path 'none'
+    $named = '{0}.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Plains of Eidolon (Earth) - {1}'
+    Add-PantheonLiveLines -Live $l -Lines @($head, ($named -f 19, 'MADE UP THE BOUNTY').Replace('Plains of Eidolon', 'Cetus'), $go.Replace('EXTERMINATION', 'LANDSCAPE'), '25.000 Net [Info]: MatchingServiceWeb::ProcessSquadMessage received LOAD_LEVEL message mission={"jobTier":5,"jobStages":["\/Lotus\/Types\/Gameplay\/Eidolon\/Encounters\/DynamicHijack","\/Lotus\/Types\/Gameplay\/Eidolon\/Encounters\/HiddenResourceCaches"]} teamId=255',
+        ($em -f 30, ' Starting job MADE UP THE BOUNTY'), ($em -f 31, ($prime -f 'DynamicHijack')), ($enc -f 35, 'AnimalRodentSpawn', 5), ($enc -f 36, 'DynamicHijack', 7), '40.000 Script [Info]: DynamicHijack.lua: Creating Hacked Drone', '90.000 Script [Info]: DynamicHijack.lua: Dynamic Hijack: Succeeded at 50', ($over -f 90, 'SUCCEEDED'), ($qual -f 90, 'false'),
+        ($em -f 95, ($prime -f 'HiddenResourceCaches')), ($enc -f 96, 'HiddenResourceCaches', 8), ($over -f 96, 'ACTIVE'), '99.000 Script [Info]: ResourceCaches.lua: Encounter: Caches:Update hud and net var end with 1 opened', ($over -f 110, 'SUCCEEDED'), ($qual -f 110, 'true'), ($em -f 111, ' Completed job MADE UP THE BOUNTY'),
+        ($named -f 149, 'OTHER JOB (THE STEEL PATH)'), ($em -f 150, ' Starting job OTHER JOB'), ($em -f 151, ($prime -f 'CaveEncounters/HiddenResourceCachesCave')), ($over -f 160, 'FAILED'))
+    $jobFeed = (@($l.events | Where-Object { $_.at -ge $zero + 30000 } | ForEach-Object { $_.text }) -join '; '); $jobMap = & $mark $l
+    $oj = (Get-PantheonLiveView -Live $l -NowMs ($zero + 200000)).activity.openJob
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "bounty: $jobFeed # $jobMap # $($oj.name) $(@($oj.stages).Count)" }
+    Test-Cue 'EE.log live (2026-12-28): a bounty of the open worlds is told stage by stage, with places, bonus and end; one taken out there has no number of stages' {
+        $jobFeed -ceq 'Bounty started: Made Up the Bounty; Stage 1 of 2: hijack a drone; Drone hacked: bring it to its goal; Drone delivered; Stage 1 done: hijack a drone; No bonus for stage 1; Stage 2 of 2: find the hidden caches; Hidden cache opened (1); Stage 2 done: find the hidden caches; Bounty complete: Made Up the Bounty; Bounty started: Other Job; Stage 1: find the hidden caches in a cave; Stage 1 failed: find the hidden caches in a cave' -and
+            $jobMap -eq 'bounty-stage start 1 at; escort start; escort end; bounty-stage end 1 at; bounty-stage start 2 at; resource-cache once; bounty-stage end 2 at; bounty-stage lost 1' -and @($oj.stages).Count -eq 1 -and $oj.name -ceq 'Other Job' }
+    # A client's line carries the stages too; it still gives the bounty's enemy levels, the Profit-Taker and the plan.
+    $l = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $l -Lines @($head, ($named -f 20, 'PROFIT-TAKER - PHASE 4'), '21.000 Sys [Info]: Client loaded {"jobMinEnemyLevel":50,"jobMaxEnemyLevel":60,"jobStages":["\/Lotus\/Types\/Gameplay\/Venus\/Encounters\/Heists\/CamperHeistOrbFight"]} with MissionInfo:', '22.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_LANDSCAPE with location TestHub1')
+    $lv = $l.activity.enemyLevels; $ptSaid = "$($lv.min)-$($lv.max) $(@($l.activity.bosses).Count) $($l['openJobPlan'].kinds -join ',')"
+    Test-Cue 'EE.log live (2026-12-28): a client''s line that names a bounty''s stages gives its enemy levels and its boss as well' { if ($ptSaid -cne '50-60 1 CamperHeistOrbFight') { throw $ptSaid }; $true }
+    # The exact spots inside a tile: a Spy vault's data console from the hands leaving it, a Mobile Defense's terminal by its path, the start.
+    $off = { param($Sec, $Of, $Act, $Pos) @("$Sec Anim [Warning]: ActionEndPosRot was set for /Lotus/Types/$Of but never used:", "/Lotus/Types/Actions/$Act, OverlayWaitForInputAction::Execute:274 set", "pos: ($Pos, 0) rot: Euler(0, 0, 0)") }
+    $yours = 'MadeUp/Animation/WarframeAnimTrees/MadeUpAnimController'
+    $spots = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $spots -Lines @(@($head, '10.000 Sys [Info]: Logged in MeMadeUp', $go.Replace('EXTERMINATION', 'INTEL'), ($in -f 24), '24.500 Script [Info]: Trying to spawn at player-spawn /Layer255/Layer1/Layer12/Prefab10/MadeUpSpawn0', '24.600 Script [Info]: Trying to spawn at player-spawn /Layer255/Layer9/MadeUpSpawn1', ($who -f 25, 7, 'MeMadeUp'), ($who -f 25, 8, 'OtherMadeUp'),
+        ($hk -f '40.000', 7), ($il -f 40, 'Vault 1 data console hacked.'), ($il -f 40, 'Vault Status: 3 total, 1 cracked, 0 failed.'), ($hk -f '43.000', 8), ($il -f 43, 'Vault 2 data console hacked.'), ($il -f 43, 'Vault Status: 3 total, 2 cracked, 0 failed.')) +
+        @(& $off '44.990' 'Enemies/MadeUpAnimController' 'MadeUpAction' '9, 9, 9') + @(& $off '44.995' $yours 'MadeUpAction' '8, 8, 8') + @(& $off '44.996' $yours 'IntelHackAction' '101.253, 36.288, -359.22') + @(& $off '47.997' $yours 'IntelHackAction' '1, 2, 3') + @(& $off '60.000' $yours 'IntelHackAction' '7, 7, 7'))
+    $spotsAt = (Get-PantheonLiveView -Live $spots -NowMs ($zero + 90000)).activity
+    $spotsTold = (@($spotsAt.events | Where-Object { $_['mark'] -eq 'vault' } | ForEach-Object { "$($_.n) $($_['who']) $($_['pos'] -join ',')" }) -join '; ') + ' | ' + (@($spotsAt.ownPositions | ForEach-Object { "$(($_.at - $zero) / 1000) $($_.pos -join ',')" }) -join '; ') + ' | ' + $spotsAt.startPath
+    $spots = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $spots -Lines @($head, $go.Replace('EXTERMINATION', 'MOBILE_DEFENSE'), ($in -f 24), '40.000 Phys [Warning]:     /Layer9/Prefab1/ReplicatedHitSwitch3', '50.000 Script [Info]: MobileDefense.lua: Mobile Defense: Defense stage 1 of 3 started. Time: 80 Health: 12125.0', '50.015 Phys [Warning]: Destroyed entities:', '50.015 Phys [Warning]:     /Layer1/Layer13/Prefab6/ReplicatedHitSwitch0', '70.000 Phys [Warning]:     /Layer9/Prefab1/ReplicatedHitSwitch3')
+    $spotsMd = @((Get-PantheonLiveView -Live $spots -NowMs ($zero + 90000)).activity.events | Where-Object { $_['mark'] -eq 'md-terminal' } | ForEach-Object { "$($_.n) $($_['path'])" }) -join '; '
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "spots: $spotsTold # $spotsMd" }
+    Test-Cue 'EE.log live (2026-12-28): a Spy vault''s data console has its own place, by who took it; a terminal has its path; the start''s path is kept' {
+        $spotsTold -eq 'A you 101.25,36.29,-359.22; B mate 1,2,3 | 40 101.25,36.29,-359.22 | /Layer255/Layer1/Layer12/Prefab10/MadeUpSpawn0' -and $spotsMd -eq '1 /Layer1/Layer13/Prefab6/ReplicatedHitSwitch0'
+    }
+    # Life support at zero; the power at which a Netracell's drones come; an area of The Fragmented's scanned.
+    $few = @(foreach ($set in @('SURVIVAL', '320.000 Script [Info]: SurvivalMission.lua: Survival: Host - first reward', '558.000 Script [Info]: SurvivalMission.lua: Survival: Life support ran out at 543.998', '559.000 Script [Info]: SurvivalMission.lua: Survival: Life support ran out at 544.998'),
+            @('SURVIVAL', '378.000 Script [Info]: SurvivalMission.lua: Survival: Life support ran out at 378.66'), @('NIGHT_WALK', '30.000 Script [Info]: TeralystEncounter.lua: Teralyst spawned', '40.000 Script [Info]: EidolonMP.lua: EIDOLONMP: TownTriggerFirstTouched (MadeUpTrigger)'),
+            @('VOID_VAULTS', '30.000 Script [Info]: EntratiVoidVaults.lua: Disruptions 1st at 68 2nd at 131'), @('ASSASSINATION', '171.000 Script [Info]: EntratiSwarmMission.lua: Cleared area/round 1')) {
+        $fl = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $fl -Lines @(@($head, $go.Replace('EXTERMINATION', $set[0]), ($in -f 24)) + @($set | Select-Object -Skip 1))
+        (@($fl.events | Where-Object { $_.at -ge $zero + 25000 } | ForEach-Object { $_.text }) -join '; ') + $(if ($fl.activity.objective.detail['dronesAtPower']) { $fl.activity.objective.detail['dronesAtPower'] -join '/' }) + $(if (@($fl.activity['mapEvents'] | Where-Object { $_ -and $_.text -like '*reached the way out' }).Count) { ' out' }) }) -join ' | '
+    $fewMeant = 'Life support ran out: extract within 5 minutes | Life support ran out before the first reward | The Teralyst is out out | 68/131 | Scan area 1 cleared'
+    Test-Cue 'EE.log live (2026-12-28): life support running out, a scanned area and a Netracell''s drone phases are read' { if ($few -ne $fewMeant) { Write-Host "few: $few" }; $few -eq $fewMeant }
+    # Medallions: the reward popup with a DogTag's picture just before. In a development build every popup is listed for the sound.
+    $icon = '{0} Sys [Info]: Resource load completed 0x1f (/Lotus/Interface/Icons/StoreIcons/Resources/{1}.png) 1'; $pop = '{0} Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf'
+    $tags = @(foreach ($crew in 1, 2) {
+        $dt = New-PantheonLiveState -Path 'none'; if ($crew -eq 2) { $dt['pickupLines'] = New-Object System.Collections.ArrayList }
+        Add-PantheonLiveLines -Live $dt -Lines (@($head, '10.000 Sys [Info]: Logged in MeMadeUp', $go, ($in -f 24), ($who -f 25, 7, 'MeMadeUp')) + $(if ($crew -eq 2) { , ($who -f 25, 8, 'OtherMadeUp') } else { @() }) +
+            @(($icon -f '39.980', 'MadeUp/MadeUpDogTagKing'), ($pop -f '40.000'), ($icon -f '49.980', 'MadeUp/RivenMadeUp'), ($pop -f '50.000'), ($pop -f '60.000'), '60.001 Script [Info]: SurvivalReward.lua: RewardUtilities: Gave reward tier 0', '69.999 Script [Info]: SurvivalReward.lua: RewardUtilities: Gave reward tier 1', ($pop -f '70.000'), ($pop -f '80.000'), ($pop -f '85.000'), ($icon -f '85.100', 'MadeUp/SteelMadeUp'), ($icon -f '88.000', 'MadeUp/MadeUpDogTagAce'), ($pop -f '89.000')))
+        (@($dt.activity['mapEvents'] | Where-Object { $_['mark'] -eq 'medallion' } | ForEach-Object { "$(($_.at - $zero) / 1000) $($_.kind) $($_.step) $($_['who'])" }) -join '; ') + $(if ($crew -eq 2) { ' | ' + (@($dt['pickupLines'] | ForEach-Object { "$(($_.at - $zero) / 1000) $($_.what)" }) -join '; ') }) }) -join ' # '
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "medallions: $tags" }
+    Test-Cue 'EE.log live (2026-12-28): a medallion picked up is told by its picture before the reward popup; every popup is listed for the sound in a development build' {
+        $tags -eq '40 pickup once you # 40 pickup once  | 40 MadeUpDogTagKing; 50 other; 60 other; 70 other; 80 ; 85 other; 89 ' }
+    $rmi = '90.000 Game [Info]: LotusGameRules::EndMissionRMI(0)'
+    $mkEnd = "$(& $mark (& $rpl 'MT_DEFENSE' @($rmi))) | $(& $mark (& $rpl 'MT_SURVIVAL' @($rmi))) | $(& $mark (& $rpl 'MT_DEFENSE' @((& $sc 90 'LoopDefend.lua: Loop Defense target avatar killed!'))))"
+    $mkFall = & $mark (& $rpl 'MT_SURVIVAL' @(($who -f 25, 7, 'MeMadeUp'), ($who -f 25, 8, 'OtherTenno'), ($fell -f 50, 'OtherTenno', 'downed'), ($fell -f 52, 'OtherTenno', 'killed'), ($fell -f 70, 'MeMadeUp', 'killed')))
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "ends: $mkEnd # $mkFall" }
+    Test-Cue 'EE.log live (2026-12-27): a Defense''s last wave ends as it is won or lost; a player who bleeds out fell once, one killed outright too' {
+        $mkEnd -eq 'defense-target end |  | defense-target lost' -and $mkFall -eq 'player-down start; player-down once; player-down start' }
+    $scn = 'EntratiSwarmMission.lua: Scanner at Vector({0}) switching state from {1} to {2}'
+    $mkSwarm = & $tile (& $rpl 'MT_ASSASSINATION' @((& $sc 40 ($scn -f '303.417, -41.7, 481.963', 'AVAILABLE', 'SELECTED')), (& $sc 41 ($scn -f '376, -24, 371', 'AVAILABLE', 'SELECTED')), (& $sc 60 ($scn -f '303.417, -41.7, 481.963', 'SELECTED', 'SCANNING')), (& $sc 90 ($scn -f '303.417, -41.7, 481.963', 'SCANNING', 'CHARGED')), (& $sc 91 ($scn -f '376, -24, 371', 'SELECTED', 'AVAILABLE')), (& $sc 91 'EntratiSwarmMission.lua: Entrati Swarm - State Change: BOSS_PHASE'), (& $sc 150 'MITWOctopedeBoss.lua: Entering Octopede Boss State: OctopedePhase2'), (& $sc 210 'MITWOctopedeBoss.lua: Entering Octopede Boss State: Complete')))
+    $dk = 'NarmerSortieArchonMission.lua: Spawning Deacon Marker at Vector({0})'
+    $mkDeacon = & $tile (& $rpl 'MT_ASSASSINATION' @((& $sc 40 ($dk -f '-300.5, -27, 43')), (& $sc 40 ($dk -f '221, -30.7, -444')), (& $sc 41 ($dk -f '221, -30.7, -444'))))
+    $alc = 'EntratiLabAlchemy.lua: ModeState = {0} (EntratiLabsAlchemy)'; $mel = 'MeltdownMode.lua: ModeState = 9 (MeltdownMode)'
+    $mkAlch = & $mark (& $rpl 'MT_ALCHEMY' @((& $sc 30 ($alc -f 3)), (& $sc 40 ($alc -f 4)), (& $sc 90 $mel), (& $sc 90 ($alc -f 3)), (& $sc 120 ($alc -f 4)), (& $sc 180 $mel), (& $sc 181 'EntratiLabAlchemy.lua: Alchemy: Host signalling reward 1'), (& $sc 181 'EntratiLabAlchemy.lua: Alchemy: Host signalling reward 2')))
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "tonight: $mkSwarm | $mkDeacon | $mkAlch" }
+    Test-Cue 'EE.log live (2026-12-27): scanners and Deacons each at their own place, also two in one moment; a crucible is done when it is, not when its reward is told' {
+        $mkSwarm -eq 'Scanner chosen: charge it here pos=303.42,-41.7,481.96; Scanner chosen: charge it here pos=376,-24,371; Scanner charged pos=303.42,-41.7,481.96; Scanner no longer needed pos=376,-24,371; The Fragmented: the fight begins boss=own; The Fragmented: phase 2 of 2 boss=own; The Fragmented defeated boss=own' -and
+            $mkDeacon -eq 'A Deacon stands here pos=-300.5,-27,43; A Deacon stands here pos=221,-30.7,-444' -and $mkAlch -eq 'crucible start; crucible end 1; crucible start; crucible end 2' }
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "rescue: $mkRescue | $mkKey" }
+    Test-Cue 'EE.log live (2026-12-27): a Rescue tells its timer, an empty cell and the hostage freed; a bypass says who took it' {
+        $mkRescue -eq 'warden-alarm once; prison-cell once; prison-cell once; escort start' -and $mkKey -eq 'A squad mate picked up a Security Bypass who=mate; You picked up a Security Bypass who=you' }
+    if ($env:PANTHEON_CUES_SHOW) { Write-Output "marks: $mkSpy | $mkDis | $mkOther | $mkVault | $mkRest" }
+    Test-Cue 'EE.log live (2026-12-27): the map''s events carry their mark, whether they start or end, and which one, with the thing''s own place where the log has it' {
+        $mkSpy -eq 'vault-code once 1; vault start A; vault-code once 2; vault end A' -and $mkDis -eq 'demolisher start; demolisher end' -and $mkOther -eq '' -and
+            $mkVault -eq 'Drone phase: destroy the drones pos=756.02,-15.98,789.5; Drones done: back to eliminations pos=756.02,-15.98,789.5' -and $mkRest -eq 'tower start B; tower lost B; treasurer start at; console once; player-down start' }
+    $l = & $rpl 'MT_DEFENSE' @('30.000 Script [Info]: 1999Defense.lua: Moving defense avatar from start pos = Vector(-529.736, -13.535, 105.55) to /Layer255/Layer3/Layer16/Waypoint0 @ Vector(-529.154, -72.3771, 104.127)')
+    Test-Cue 'EE.log live (2026-12-27): a 1999 Defense''s target stands where the log moves it' { (@($l.activity['guarded'])[0].pos -join ',') -eq '-529.15,-72.38,104.13' }
     # A mission the log has not placed yet has no node: under the helper's strict mode that must not stop the reading.
     $bare = @{}; $bareSaid = ''; try { & (Get-Module Pantheon.Helper) { param($b, $l) Set-PantheonTrailLog -Box $b -Live $l } $bare @{ activity = @{ name = 'Made up' } } } catch { $bareSaid = $_.Exception.Message }
     Test-Cue 'Movement trail (2026-12-25): a mission without a node is read on, and its map keeps no place' { $bareSaid -eq '' -and -not $bare['TilePlace'] }

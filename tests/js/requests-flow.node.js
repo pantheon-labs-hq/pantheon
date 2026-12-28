@@ -765,6 +765,44 @@ T('groups: in a group of friends who all know each other, one edit costs one env
   return relay.sent.length - before === 3 && ps.every(p => JSON.parse(planOf(p, g.meta.id)).notes === 'one edit');
 });
 
+T('groups: an edit made while another group is being sent is kept; one that could not be handed over waits for the next send', async () => {
+  const ivy = await makePeer('Ivy'), jon = await makePeer('Jon'), c = ivy.ctx, D = c.PantheonDocs;
+  await befriend(ivy, jon);
+  const one = (await c.groupsCreate('plan', 'One', [idOf(jon)])).meta.id, two = (await c.groupsCreate('plan', 'Two', [idOf(jon)])).meta.id;
+  await round(ivy, jon);
+  await c.groupsEdit(one, d => D.planSet(d, 'notes', 'first'));
+  await c.groupsEdit(two, d => D.planSet(d, 'notes', 'second'));
+  const send = c.groupsSend;
+  let during = false;
+  c.groupsSend = async (...a) => { if (!during) { during = true; await c.groupsEdit(two, d => D.planSet(d, 'mission', 'Made meanwhile')); } return send(...a); };
+  await c.groupsFlush();
+  c.groupsSend = send;
+  const kept = JSON.parse(planOf(ivy, two)).mission;
+  await c.groupsEdit(one, d => D.planSet(d, 'mission', 'Not sent at first'));
+  c.groupsSend = async () => { throw new Error('the helper did not answer'); };
+  await fails(() => c.groupsFlush());
+  c.groupsSend = send;
+  const waits = !!c.groupsFind(one).pending;
+  await round(ivy, jon);
+  return kept === 'Made meanwhile' && waits && JSON.parse(planOf(jon, two)).mission === 'Made meanwhile' && JSON.parse(planOf(jon, one)).mission === 'Not sent at first';
+});
+T('requests: what the player sends or declines while the mail is being read stands, and what the read found stands too', async () => {
+  const pia = await makePeer('Pim'), one = await makePeer('Quin'), two = await makePeer('Rolf'), three = await makePeer('Suri');
+  for (const p of [pia, one, two, three]) p.agree();
+  await one.ctx.requestsSend(pia.card(), 'one'); await pia.check();
+  await two.ctx.requestsSend(pia.card(), 'two');
+  const api = pia.ctx.api;
+  let once = false;
+  pia.ctx.api = async p => {
+    if (!once && /envelope/.test(p)) { once = true; await pia.ctx.requestsDecline(idOf(one)); await pia.ctx.requestsSend(three.card(), 'three'); }
+    return api(p);
+  };
+  await pia.check();
+  pia.ctx.api = api;
+  const l = pia.lists(), names = x => x.map(y => y.name).join();
+  await three.check(); await three.ctx.requestsAccept(idOf(pia)); await three.check(); await pia.check();
+  return once && names(l.in) === 'Rolf' && names(l.out) === 'Suri' && pia.friend(three);
+});
 T('groups: a burst of edits goes as one merged update per member after a quiet moment; unsent edits are kept with the group', async () => {
   const D = gOla.ctx.PantheonDocs;
   const ps = [await makePeer('Rio'), await makePeer('Sol')];
@@ -832,6 +870,27 @@ T('the clearing at the start takes what a player who is no friend left, but noth
   return got.join() === '2,1' || got.join();
 });
 
+T('a friend list damaged in both copies is said, not taken for an empty one: what friends sent stays on this PC', async () => {
+  const [ada, ben] = [await makePeer('Ada8'), await makePeer('Ben8')];
+  await befriend(ada, ben);
+  const help = vm.runInContext('help', ada.ctx), had = ada.ctx.social, id = idOf(ben);
+  // social.js's own loading, over a made-up helper that answers as the real one does for a damaged file.
+  const page = vm.createContext({ PantheonSocialCrypto: Object.assign({}, ada.ctx.PantheonSocialCrypto), PantheonContacts: ada.ctx.PantheonContacts, PantheonSocialCodes: ada.ctx.PantheonSocialCodes, TOKEN: 'x', friendView: {}, console, setTimeout() { },
+    fetch: async () => ({ status: 200, ok: true, json: async () => ({ vault: had.vault }) }) });
+  vm.runInContext(source('app/js/social.js'), page, { filename: 'app/js/social.js' });
+  const load = async answers => {
+    page.api = async p => (p === '/api/social/state' ? { hasIdentity: true } : answers[p.split('/').pop()]);
+    page.socialReadStore = async () => ({}); page.socialReadWords = () => '';
+    await page.socialLoad(true);
+    ada.ctx.social = vm.runInContext('social', page);
+    help.friends = { [id]: { posts: { x: 1 } } }; ada.ctx.helpForget();
+    return [ada.ctx.social.state, Object.keys(help.friends).length, /friend list could not be read/.test(page.friendView.message || '')].join();
+  };
+  const damaged = await load({ me: had.me, contacts: { unreadable: true } }); page.friendView.message = '';
+  const none = await load({ me: had.me, contacts: {} });
+  return (damaged === 'ready,1,true' && none === 'ready,0,false') || JSON.stringify([damaged, none, ada.ctx.social.message]);
+});
+
 // ---- (2026-12-27) after a restore, and at the daily limit: functions of relay.js, run as they are ----
 const relayPart = (ctx, name) => vm.runInContext(source('app/js/relay.js').match(new RegExp('(?:const RELAY_CARD_MS[^\\n]*\\r?\\n)?(?:async )?function ' + name + '\\([\\s\\S]*?\\n}\\r?\\n'))[0], ctx, { filename: 'app/js/relay.js (' + name + ')' });   // (its const line too)
 T('a friend restored on a new PC: their mail opens after one look at their card on the relay; a card that is not theirs changes nothing', async () => {
@@ -871,7 +930,28 @@ T('the mail checks start with Pantheon: what relay.js looks for is in the page a
   return (looks === 'meta[name="pantheon-token"]' && source('app/index.html').includes('<meta name="pantheon-token"') && !source('tests/js/engine-tests.html').includes('pantheon-token') && !own.length) || JSON.stringify([looks, own]);
 });
 
-// ---- (2026-12-27) one message that can't be read ----
+T('my other PC\'s changes to the friend list: made here and not sent back; an older one, one from an unknown PC and a card that is not theirs are left out', async () => {
+  const [ada, ben, cyd, dov] = [await makePeer('Ada7'), await makePeer('Ben7'), await makePeer('Cyd7'), await makePeer('Dov7')], ctx = ada.ctx, S = ctx.PantheonSocialCrypto, now = Date.now();
+  await befriend(ada, ben); await befriend(ada, cyd);
+  ctx.socialRemoveFriend = async id => { ctx.social.contacts = ctx.PantheonContacts.remove(ctx.social.contacts, id); };   // as social.js
+  ctx.socialReadStore = async () => null;
+  vm.runInContext(source('app/js/linked-pcs.js'), ctx, { filename: 'app/js/linked-pcs.js' });
+  const alone = await ctx.linkedTell(idOf(ben), 'gone');   // one PC: nothing to tell
+  const other = ctx.PantheonSocialCodes.b64u(crypto.getRandomValues(new Uint8Array(32))), stranger = ctx.PantheonSocialCodes.b64u(crypto.getRandomValues(new Uint8Array(32)));
+  ctx.social.vault.dl = Object.assign({}, ctx.social.vault.dl, { devs: ctx.social.vault.dl.devs.concat([{ k: other, label: 'Other', since: now }]) });
+  ada.outbox.length = 0;
+  const said = (id, state, at, more) => Object.assign({ dev: other, id, state, at }, more);
+  const done = await ctx.linkedApply([said(idOf(ben), 'gone', now), said(idOf(dov), 'friend', now, { card: dov.card() }), said(idOf(cyd), 'blocked', now)]);
+  const quiet = !ada.outbox.some(e => e.to === ada.card().box);
+  const none = await ctx.linkedApply([said(idOf(ben), 'friend', now - 5, { card: ben.card() }), said(idOf(dov), 'gone', now + 5, { dev: stranger }), said(idOf(ben), 'friend', now + 5, { card: dov.card() }), said(idOf(dov), 'gone', now + 3600000)]);
+  const states = () => [ada.contact(ben), ada.contact(cyd), ada.contact(dov)].map(c => (c ? c.state : '-')).join();
+  const after = states();
+  await ctx.socialRemoveFriend(idOf(dov));   // here: told to the other PC, sealed to my own mailbox key
+  const mail = ada.outbox.filter(e => e.to === ada.card().box), o = mail.length ? await S.open(mail[0], ctx.social.ring, () => ada.card(), Date.now()) : {};
+  const reads = [null, { contacts: true, me: false }, { contacts: false, me: true }, { contacts: false, me: false }].map(u => { ctx.social.unreadable = u; return vm.runInContext('linkedReads()', ctx); }).join();   // a damaged list: they wait
+  return (reads === 'true,false,false,true' && alone === false && done === 3 && quiet && none === 0 && after === '-,blocked,friend' && mail.length === 1 && o.ok && o.kind === 'pc.contact' && o.known && o.data.state === 'gone' && o.data.id === idOf(dov)) || JSON.stringify([reads, alone, done, quiet, none, after, mail.length, o]);
+});
+// ---- (2026-12-27) one message that can't be read, and a document that grew too large ----
 T('a message of a kind no Pantheon has, from a stranger or a friend, does not keep the requests after it from being read', async () => {
   const eva = await makePeer('Eva'), odd = await makePeer('Odd'), fay = await makePeer('Fay');
   fay.agree();
@@ -886,6 +966,21 @@ T('a message of a kind no Pantheon has, from a stranger or a friend, does not ke
   const none = await eva.ctx.requestsOnFriendContent({ kind: 'constructor', known: false, data: null, from: idOf(eva) });
   const handed = await eva.ctx.helpOnFriendContent({ kind: 'constructor', known: false, data: null, from: idOf(odd) });
   return (said === '' && got === 'Fay' && !none && handed === undefined) || JSON.stringify([said, got, none, handed]);
+});
+T('groups: a change that makes the document too large to keep is left out, and my own edits still work after it', async () => {
+  const [ida, max] = [await makePeer('Ida'), await makePeer('Max')];
+  await befriend(ida, max);
+  const D = ida.ctx.PantheonDocs, g = await ida.ctx.groupsCreate('plan', 'Friday', [idOf(max)]), id = g.meta.id;
+  await round(ida, max);
+  const before = ida.ctx.groupsFind(id).state;
+  const doc = max.ctx.PantheonDocs.open(before);
+  for (const k of ['x', 'y']) {
+    const u = max.ctx.PantheonDocs.edit(doc, d => d.getMap('other').set(k, k.repeat(60 * 1024)));
+    await max.ctx.groupsSend(max.ctx.groupsFind(id), 'doc.update', { group: id, u: max.ctx.PantheonDocs.toB64u(u) }, null, null, []);
+  }
+  await max.check(); await ida.readFriends().catch(() => null); await ida.readFriends().catch(() => null);
+  const said = await fails(() => ida.ctx.groupsEdit(id, d => D.planSet(d, 'mission', 'Plains')));
+  return (said === '' && JSON.parse(planOf(ida, id)).mission === 'Plains' && ida.ctx.groupsFind(id).state.length < 96 * 1024 * 4 / 3) || said;
 });
 
 // (2026-12-20, soak) The made-up players and relay are used by tests/soak/make-social-fixture.node.js too: the tests

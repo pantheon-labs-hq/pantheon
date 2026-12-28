@@ -98,7 +98,7 @@ function Write-PantheonNewsLog {
     $entry = [ordered]@{ at = (Get-PantheonNewsNow); url = $Url; ok = $Ok; bytes = $Bytes; problem = $Problem }
     if ($Via) { $entry.via = $Via }
     $line = ($entry | ConvertTo-Json -Compress) + "`n"
-    [IO.File]::AppendAllText((Join-Path $dir 'requests.jsonl'), $line, $script:NewsUtf8)
+    try { [IO.File]::AppendAllText((Join-Path $dir 'requests.jsonl'), $line, $script:NewsUtf8) } catch { Write-Verbose 'the request was not noted' }   # a full disk: what was read still counts
 }
 
 function Get-PantheonNewsFixtureName {
@@ -170,9 +170,11 @@ function Invoke-PantheonNewsGetOnce {
             $stream = $resp.GetResponseStream()
             $buffer = New-Object IO.MemoryStream
             $chunk = New-Object byte[] 65536
+            $whole = [System.Diagnostics.Stopwatch]::StartNew()
             while (($n = $stream.Read($chunk, 0, $chunk.Length)) -gt 0) {
                 $buffer.Write($chunk, 0, $n)
                 if ($buffer.Length -gt $script:MaxAnswerBytes) { throw 'The answer was unexpectedly large' }
+                if ($whole.ElapsedMilliseconds -gt 180000) { throw 'The answer took too long' }   # a server that sends a little now and then would hold this work for ever
             }
             $result.text = $script:NewsUtf8.GetString($buffer.ToArray())
         } finally { $resp.Close() }

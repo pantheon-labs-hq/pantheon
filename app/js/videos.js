@@ -39,9 +39,10 @@ weakNodeFields(vids, 'tabs');
 
 // The shipped list of creators, read once.
 function videosCreatorsLoad() {
-  vids.creators = false;
-  fetch('/data/creators.json').then(r => (r.ok ? r.json() : null)).then(j => { vids.creators = j && Array.isArray(j.creators) ? j : { creators: [] }; videosRedraw(); })
-    .catch(() => { vids.creators = { creators: [], problem: true }; videosRedraw(); });
+  if (!vids.creators) vids.creators = false;
+  // (2026-12-27, code review) A list that could not be read (an answer that is no list too) is said to be so and read again.
+  return fetch('/data/creators.json').then(r => (r.ok ? r.json() : null)).then(j => { if (!j || !Array.isArray(j.creators)) throw new Error('no list'); vids.creators = j; readDone('creators', true); videosRedraw(); })
+    .catch(() => { vids.creators = { creators: [], problem: true }; readDone('creators', false, videosCreatorsLoad); videosRedraw(); });
 }
 
 // The store the engine reads: the channels with their tags, and the player's records per video.
@@ -472,7 +473,7 @@ function videosBodyParts() {
   // (2026-12-18) A failed read says so here too, never an empty page.
   if (!d) return [el('div', { class: 'card section vid-state', role: 'alert' }, el('p', {}, el('strong', {}, 'No videos to show: Pantheon could not read your video list.'),
     ' The helper did not answer. Try again; if it keeps failing, restart Pantheon.'),
-    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosRefresh() }, 'Try again'))];
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosRefresh(true) }, 'Try again'))];
   return [vids.tabs = subTabs('videos', [
     { id: 'all', label: 'All videos', draw: videosAllTab },
     { id: 'creators', label: 'Creators', draw: videosBrowseTab },
@@ -771,7 +772,7 @@ function videosBrowseTab() {
     el('div', { class: 'chip-row' }, words, el('label', {}, prog, ' Only members of DE\'s Creator Program')),
     el('ul', { id: 'videosCreatorsBrowse', class: 'plain vid-creators' }, ...videosCreatorCards(all, following)),
     videosCreatorAddSection(),
-    el('p', { class: 'dim' }, src.problem ? 'The list of creators could not be read.' : 'The list was put together on ' + (src.checked || 'a past day') + ' from ',
+    el('p', { class: 'dim' }, src.problem ? 'The list of creators ' + READ_FAILED_WORDS : 'The list was put together on ' + (src.checked || 'a past day') + ' from ',
       el('a', { href: 'https://www.warframe.com/en/community/creators/list', target: '_blank', rel: 'noopener noreferrer' }, 'Digital Extremes\' Creator Program list'), ' and ',
       el('a', { href: 'https://videos.feedspot.com/warframe_youtube_channels/', target: '_blank', rel: 'noopener noreferrer' }, 'Feedspot\'s list of Warframe YouTubers'),
       '. The descriptions are Pantheon\'s own short summaries. Channels change: hide one you don\'t want, or add your own.',

@@ -156,6 +156,8 @@
       lines.unshift(p.owned ? 'You hold ' + p.name + ' but have not mastered it yet: you could sell this once it is built.' : 'You do not hold ' + p.name + ' built, and Pantheon sees no mastery of it (one you built, mastered and sold does not show): this part builds it.');
       if (verdict === 'fine' && !p.owned) verdict = 'careful';
     }
+    // unread: the goals or the saved builds could not be read (or not yet), so nothing can be called fine to sell.
+    if (verdict === 'fine' && c.unread) { verdict = 'careful'; lines.push('Pantheon hasn\'t been able to read your goals and saved builds yet, so it can\'t tell whether one needs ' + (c.name || 'it') + '. Ask again in a moment.'); }
     if (verdict === 'fine' && !lines.length) lines.push('No goal, saved build or keep-rule of yours needs ' + (c.name || 'it') + '.');
     return { verdict, lines, text: lines.join(' ') };
   }

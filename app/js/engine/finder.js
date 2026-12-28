@@ -137,10 +137,11 @@
     { name: 'WARFRAME Wiki reading', tab: 'data', section: 'WARFRAME Wiki', words: 'wiki read tables' },
     { name: 'Trade prices', tab: 'data', section: 'Trade prices', words: 'market prices platinum warframe market' },
     { name: 'Warframe updates', tab: 'updates', section: 'Warframe updates', words: 'game updates patch launcher' },
-    { name: 'Local AI', tab: 'ai', section: 'Local AI (Cephalon Metis)', words: 'ai assistant cephalon metis model' },
+    { name: 'Cephalon Metis', tab: 'ai', section: 'Cephalon Metis', words: 'assistant ask basic questions answers' },
+    { name: 'Local AI', tab: 'ai', section: 'Local AI', words: 'ai assistant cephalon metis model ollama' },
     { name: 'Pantheon updates', tab: 'update', section: 'Update', words: 'pantheon update version auto update' }
   ];
-  const SETTINGS_TABS = { look: 'Look', window: 'Window', data: 'Data and sites', updates: 'Warframe updates', ai: 'Local AI', update: 'Update', about: 'About', glance: 'All at a glance' };
+  const SETTINGS_TABS = { look: 'Look', window: 'Window', data: 'Data and sites', updates: 'Warframe updates', ai: 'Cephalon Metis', update: 'Update', about: 'About', glance: 'All at a glance' };
 
   function settings(query) {
     const ws = wordsOf(query);

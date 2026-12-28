@@ -53,15 +53,15 @@
   })());
 
   let tablesRead = Promise.resolve();
-  T('BH3-012: ganeshaTablesRead asks for the shop list and the wiki lines and settles once both are read (for Cephalon, which plans once)', () => tablesRead = firstRead.then(() => true, () => true).then(() => {
-    const was = [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch];
+  T('BH3-012: ganeshaTablesRead asks for the shop list, the wiki lines, the Market\'s prices and the dojo\'s research, and settles once all are read (for Cephalon, which plans once)', () => tablesRead = firstRead.then(() => true, () => true).then(() => {
+    const was = [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, ganeshaMarket, ganeshaResearch, window.fetch];
     const asked = [];
     window.fetch = url => { asked.push(url); return Promise.resolve({ ok: true, json: () => Promise.resolve(/vendors/.test(url) ? { data: { shops: {}, wares: [] } } : { data: {} }) }); };
-    const put = () => { [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch] = was; };
+    const put = () => { [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, ganeshaMarket, ganeshaResearch, window.fetch] = was; };
     try {
-      ganeshaIndex = index; ganeshaVendors = null; ganeshaAcqFile = null; ganeshaGameShops = false;
+      ganeshaIndex = index; ganeshaVendors = null; ganeshaAcqFile = null; ganeshaGameShops = false; ganeshaMarket = null; ganeshaResearch = null;
       const before = ganeshaNoWay(LEX) === false;
-      return ganeshaTablesRead().then(() => { const ok = before && asked.length === 2 && !!ganeshaVendors && !!ganeshaAcqFile && ganeshaNoWay(LEX) === true; put(); return ok; }, e => { put(); throw e; });
+      return ganeshaTablesRead().then(() => { const ok = before && asked.length === 4 && !!ganeshaVendors && !!ganeshaAcqFile && !!ganeshaMarket && !!ganeshaResearch && ganeshaNoWay(LEX) === true; put(); return ok; }, e => { put(); throw e; });
     } catch (e) { put(); throw e; }
   }));
 

@@ -1,6 +1,6 @@
 # Pantheon
 
-Version: 0.1.96 (in development)
+Version: 0.1.97 (in development)
 
 A free companion planner for Warframe on Windows. Pantheon reads what you own, shows how strong your builds are against each enemy faction, works out what any build or goal would cost and how long it would take, tracks your account's progress and your missions, and keeps your daily and weekly to-dos in one place. While you play, Heimdall follows the mission live and can put small alerts and gauges over the game.
 
@@ -49,8 +49,10 @@ Pantheon is a set of pages, each with one job and named after a mythic figure.
 
 ## What it reads and what it sends
 - **Your account** comes from AlecaFrame's inventory file on your PC, read only, or from an inventory file you choose. Pantheon works without AlecaFrame.
-- **Nothing about your account leaves your PC** unless you switch a feature on that says so. Pantheon asks Digital Extremes for the public game data and the world state, and a few community sites for public tables.
-- **The game's log and screen**, only if you switch them on: Heimdall and Lachesis read the game's log file `EE.log` (read only), and Heimdall can look at the game's window while it is in front (a boss's health bar, the mission panel's numbers), reading each picture on your PC and throwing it away at once. Its alerts and gauges over the game are windows of its own that clicks go through.
+- **Nothing about your account leaves your PC** unless you switch a feature on that says so. Pantheon asks Digital Extremes for the public game data and the world state, and a few community sites for public tables, and looks for its own updates on GitHub.
+- **The game's log and screen**, only if you switch them on: Heimdall and Lachesis read the game's log file `EE.log` (read only), and Heimdall can look at the game's window while it is in front (a boss's health bar, the mission panel's numbers), reading each picture on your PC and throwing it away at once. In a Fornax Spy mission it also listens to Warframe's own sound, and no other program's, for the chime of a vault's Joker, and keeps none of it. Its alerts and gauges over the game are windows of its own that clicks go through.
+- **Map tiles**: the shapes of the rooms your missions drew, with what happens in them, go to Pantheon's server without your name or account, and the rooms other players mapped come to you. Pantheon tells you before the first one goes; in Europe it asks.
+- **Errors** in Pantheon are reported to the same server, after a notice, with an off switch. Settings shows the exact words that would be sent.
 - **It never touches the game**: no clicks, no keys, no reading of the game's memory.
 
 `docs/security.md` lists every request Pantheon makes and every file it reads or writes.

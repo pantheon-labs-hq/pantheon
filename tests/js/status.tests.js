@@ -128,8 +128,9 @@
     const short = S.simulate([weapon({ Blast: 100 }, 1, { statusDuration: -1 })], big, plain, tm, { seconds: 5 });
     // slow: procs from 0 to about 8.45 s have gone off by 10 s, 30 each.
     return slow.dealt.Blast > 30 * 8.3 && slow.dealt.Blast < 30 * 8.7 && 
-      // (s53: ten stacks at once go off at 300% each, not 30%: two such detonations of 10 stacks x 300.)
-      near(fast.dealt.Blast, 6000, 1e-9) && none.dealt.Blast === 0 &&
+      // (2026-12-27: ten stacks at once deal the target 30% each, as one by itself: two such detonations of 10 x 30. The
+      // 300% each is for the enemies around it.)
+      near(fast.dealt.Blast, 600, 1e-9) && none.dealt.Blast === 0 &&
       short.dealt.Blast > 30 * 4.8 && /10-stack/.test(slow.notModelled.join(' ')) && !/Blast and Radiation/.test(slow.notModelled.join(' '));
   });
   // (2026-12-26) What Tau on the enemy gives, with the wiki's own examples.

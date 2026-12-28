@@ -256,7 +256,7 @@ function frameFocus() {
   // (Wave G [55]) With "count my plans" on (the Operator tab's Focus plan, focus-tree.js), the school's plan as if done.
   const plan = typeof focusPlanCounting === 'function' && focusPlanCounting(school);
   const ways = typeof focusWaysCounted === 'function' ? focusWaysCounted(table, known, school) : (known || []);
-  const key = school + '|' + table.length + '|' + (known ? known.length + ':' + known.reduce((n, w) => n + (Number(w.level) || 0), 0) : 'none') + '|' + (plan ? focusPlanSig() : '');
+  const key = school + '|' + table.length + '|' + (known ? JSON.stringify(known) : 'none') + '|' + (plan ? focusPlanSig() : '');
   if (frameFocusKept.key !== key) { frameFocusKept.key = key; frameFocusKept.value = A && school && table.length ? Object.assign(A.focusForWarframe(table, ways, school), { fromAccount: !!known, fromPlan: plan }) : { school: '', effects: [], words: [], fromAccount: false, fromPlan: false }; }
   return frameFocusKept.value;
 }
@@ -709,7 +709,7 @@ function framePlannerCard(r, i, prof) {
   const missing = r.ownedOnly || !account ? [] : F.missing(r.build, { modRank: plannerOwnedRank, helminth: framePlannerHelminthOwned(), shards: null });
   const scoreLine = sc => F.SPOKES.filter(s => sc[s] != null).map(s => (s === 'weaponPower' ? 'Weapon buffs' : PLANNER_PLAIN_SPOKE[s]) + ' ' + plannerScoreText(sc[s])).join(' · ');
   const src = PantheonPlanner.sourcesByKind(F.sourcesOf(r.detail, framePlanner.scoring));
-  const kitLines = Object.entries(cards.kit).filter(([k]) => k !== 'how').map(([spoke, c]) => el('p', {}, el('b', {}, spoke + ': '), c.lines.slice(0, 3).join(' · ')));
+  const kitLines = Object.entries(cards.kit).filter(([k]) => k !== 'how').map(([spoke, c]) => el('p', {}, el('b', {}, spoke + ': '), [...new Set(c.lines)].slice(0, 3).join(' · ')));
   const sens = r.sens && framePlanner.sens && framePlanner.sens.n > 1
     ? (r.sens.steady ? el('p', {}, el('b', {}, '✓ Solid pick: '), 'stays #' + r.sens.rank + ' even if your missions play out differently.')
       : el('p', {}, el('b', {}, '⚠ Close call: '), (r.sens.flips[0].to > r.sens.flips[0].from ? 'drops to #' : 'moves up to #') + r.sens.flips[0].to + ' ' + (r.sens.flips[0].plain || 'with ' + r.sens.flips[0].text) + '.'))

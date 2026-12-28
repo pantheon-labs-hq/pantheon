@@ -383,7 +383,7 @@
   const INFLUENCE_TEXT = /On Melee Electricity Status: (\d+(?:\.\d+)?)% chance for elemental Melee Status Effects to apply to enemies within (\d+(?:\.\d+)?)m for (\d+(?:\.\d+)?)s/;
   const plainText = text => String(text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   // What the fight calculation (PantheonStatus) needs of a weapon result to size one status; factions left out.
-  const statusContext = res => ({ baseTotal: Number(res.baseTotal) || 0, damageBonus: Number(res.damageBonus) || 0, faction: 1, elementBonus: res.elementBonus || {}, statusDamage: Number(res.statusDamage) || 0,
+  const statusContext = res => ({ baseTotal: Number(res.baseTotal) || 0, damageBonus: Number(res.damageBonus) || 0, faction: 1, elementBonus: res.elementBonus || {}, statusDamage: Number(res.statusDamage) || 0, statusDamageFinal: Number(res.statusDamageFinal) || 0,
     critMult: Number(res.avgCrit) || 1, finalMultiplier: Number(res.finalMultiplier) || 1, dotExtra: Number(res.dotExtra) || 0 });
   // The damage one status of a damaging type deals over its life; 0 for the others.
   function oneStatusDamage(type, ctx, duration) {
@@ -505,8 +505,10 @@
     const heavyCycle = (windUp, combo, comboAfter) => {
       const perTier = (res.meleeExtra && res.meleeExtra.hitsPerTier) || 20;
       const rebuildHits = Math.max(0, combo - comboAfter) * perTier;
-      const rebuild = hitsPerSec > 0 ? rebuildHits / hitsPerSec : 0;
-      return { rebuildHits, rebuild, cycle: windUp + rebuild };
+      // (2026-12-27) A swing gives as many combo points as its stance multiplier (300% gives 3; WARFRAME Wiki, Melee Combo).
+      const pointsPerSec = hitsPerSec / hitsFactor * dmgFactor;
+      const rebuild = pointsPerSec > 0 ? rebuildHits / pointsPerSec : 0;
+      return { rebuildHits: rebuild * hitsPerSec, rebuild, cycle: windUp + rebuild };
     };
     if (style === 'heavy' && res.heavy && v && v.heavyToHealth > 0 && v.healthDps > 0) {
       const h = res.heavy, windUp = h.windUp > 0 ? h.windUp : 1;
@@ -635,16 +637,19 @@
     return { single, crowd: many, lines };
   }
 
-  // Statuses landed per second, by type: fire rate x multishot x status chance (each pellet at most one status) x the
+  // Statuses landed per second, by type: fire rate x multishot x status chance (past 100% a pellet lands more than one:
+  // at 240% two, and a third 40% of the time; WARFRAME Wiki, Status Effect; until 2026-12-27 it was cut at one) x the
   // type's share of the status weights (by damage, as the game rolls them), plus statuses forced on every shot.
   function procsPerSecond(res) {
     const out = {};
     if (!res) return out;
     const shots = (Number(res.fireRate) || 0) * (Number(res.multishot) || 1) * (Number(res.strikeFactor) || 1);
-    const chance = Math.min(1, Math.max(0, Number(res.statusChance) || 0));
+    const chance = Math.max(0, Number(res.statusChance) || 0);
     const w = res.statusWeights || {}, total = Object.values(w).reduce((s, v) => s + (v > 0 ? v : 0), 0);
     if (total > 0) for (const [t, v] of Object.entries(w)) if (v > 0) out[t] = shots * chance * v / total;
     for (const [t, n] of Object.entries(res.forcedProcs || {})) out[t] = (out[t] || 0) + shots * (Number(n) || 0);
+    // A second hit (Toxic Lash, Xata's Whisper) lands its own status: always, or by the status chance.
+    for (const e of res.extraHits || []) if (e.lands !== 'counted') out[e.type] = (out[e.type] || 0) + shots * (e.lands === 'sure' ? 1 : chance);
     return out;
   }
 

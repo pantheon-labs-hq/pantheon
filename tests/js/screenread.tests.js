@@ -29,6 +29,23 @@
     return !none.found && none.confidence === 0 && /not found/.test(none.flags[0]) && !bad.found;
   });
 
+  // (2026-12-27)
+  T('screen reader H4: a name on three lines is read, beside shorter ones that end at the same height; every reward name, wrapped at any width, is read as itself', () => {
+    const wrap = (n, max) => n.toUpperCase().split(' ').reduce((L, w) => { const l = L[L.length - 1]; if (l && (l + ' ' + w).length > max) L.push(w); else L[L.length - 1] = (l ? l + ' ' : '') + w; return L; }, ['']);
+    return [14, 19, 26].every(max => D.names.every((n, i) => {
+      const four = [n, D.names[(i * 7 + 3) % D.names.length], D.names[(i * 13 + 5) % D.names.length], D.names[(i * 29 + 11) % D.names.length]], lines = [];
+      four.forEach((m, q) => wrap(m, max).forEach((t, k, all) => lines.push(line(400 + q * 400 - t.length * 6.5, 700 + (k - all.length) * 28, t))));
+      const r = SR.relicRewards(lines, { names: D.names });
+      return r.rewards.map(x => x.name).join(' | ') === four.join(' | ') && r.others === 0;
+    }));
+  });
+
+  T('screen reader H4: a reading that fits two names equally well is not taken; one a letter from a second name is told as unsure', () => {
+    const names = ['Gara Prime Blueprint', 'Garuda Prime Blueprint'], read = t => SR.relicRewards([line(300, 700, t)], { names: names }).rewards;
+    const near = read('GARUDDA PRIME BLUEPRINT'), a = read('GARUOA PRIME BLUEPRINT');
+    return read('GARUA PRIME BLUEPRINT').length === 0 && near[0].name === 'Garuda Prime Blueprint' && near[0].conf > 0.9 && a[0].name === 'Garuda Prime Blueprint' && a[0].conf < 0.9 && read('GARA PRIME BLUEPRINT')[0].conf === 1;
+  });
+
   T('screen reader H4: names beside the row are counted: none on a reward screen, some where the next relic is chosen', () => {
     const row = [line(300, 700, 'AKSTILETTO PRIME BARREL'), line(1100, 700, 'GLAIVE PRIME BLUEPRINT')];
     return SR.relicRewards(row, { names: D.names }).others === 0 && SR.relicRewards(row.concat([line(300, 300, 'AKSTILETTO PRIME BARREL')]), { names: D.names }).others === 1;
@@ -91,15 +108,34 @@
     return a.n === 120.5 && a.percent && a.sign === 1 && a.rest === 'Critical Chance' && b.times && b.n === 1.32 && c.sign === -1 && c.n === 45.2 && d === null;
   });
 
-  T('screen reader tables: prepare trims DE\'s raw files to what the readers check against; a shotgun told by the wiki\'s class, Kitgun parts left out', () => {
+  T('screen reader tables: prepare trims DE\'s raw files to what the readers check against; a shotgun told by the wiki\'s class, a Kitgun and a Zaw by the part their Riven names, a companion\'s weapon by its path', () => {
     const drops = JSON.stringify({ relics: [{ tier: 'Axi', relicName: 'Z9', state: 'Intact', rewards: [{ itemName: 'Made Prime Blueprint', rarity: 'Rare', chance: 2 }] }, { tier: 'Axi', relicName: 'Z9', state: 'Radiant', rewards: [{ itemName: 'Made Prime Blueprint' }] }] });
     const ups = JSON.stringify({ ExportUpgrades: [{ uniqueName: '/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare', upgradeEntries: [{ tag: 'WeaponCritChanceMod', prefixTag: 'crita', suffixTag: 'cron', upgradeValues: [{ value: 0.0111, locTag: '|val|% Critical Chance' }] }] }, { uniqueName: '/Lotus/Upgrades/Mods/Rifle/Serration', upgradeEntries: [] }] });
     const wps = JSON.stringify({ ExportWeapons: [{ uniqueName: '/Lotus/Weapons/Made/Gun/MadeGun', name: 'Made Gun', productCategory: 'LongGuns' }, { uniqueName: '/Lotus/Weapons/Made/Gun/MadeBoom', name: 'Made Boom', productCategory: 'LongGuns' },
-      { uniqueName: '/Lotus/Weapons/SolarisUnited/Secondary/SUModularSecondarySet1/Barrel/A', name: 'Catchmoon', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Made/Amp', name: 'Made Amp', productCategory: 'OperatorAmps' }] });
+      { uniqueName: '/Lotus/Weapons/SolarisUnited/Secondary/SUModularSecondarySet1/Barrel/A', name: 'Catchmoon', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Made/Amp', name: 'Made Amp', productCategory: 'OperatorAmps' },
+      { uniqueName: '/Lotus/Weapons/SolarisUnited/Secondary/SUModularSecondarySet1/Handle/A', name: 'Gibber', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Infested/Pistols/InfKitGun/Barrels/InfBarrelEgg/A', name: 'Sporelacer', productCategory: 'Pistols' },
+      { uniqueName: '/Lotus/Weapons/Infested/Pistols/InfKitGun/Clips/A', name: 'Thymoid', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Ostron/Melee/ModularMelee01/Tip/PvPVariantTipOne', name: 'Balla', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Ostron/Melee/ModularMelee01/Tip/TipOne', name: 'Balla', productCategory: 'Pistols' },
+      { uniqueName: '/Lotus/Weapons/Ostron/Melee/ModularMeleeInfested/Tips/InfestedTipOne', name: 'Plague Kripath', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Ostron/Melee/ModularMelee01/Handle/HandleOne', name: 'Peye', productCategory: 'Pistols' },
+      { uniqueName: '/Lotus/Types/Sentinels/SentinelWeapons/Made', name: 'Made Beam', productCategory: 'SentinelWeapons' }, { uniqueName: '/Lotus/Types/Friendly/Pets/ZanukaPets/ZanukaPetMeleeWeaponPS', name: 'Made Claw', productCategory: 'SentinelWeapons' }] });
     const cls = JSON.stringify({ data: { '/Lotus/Weapons/Made/Gun/MadeBoom': { class: 'Shotgun' } } });
     const d = SR.prepare(drops, ups, wps, [cls]);
     return d.relics.length === 1 && d.names.join() === 'Made Prime Blueprint' && Object.keys(d.types).join() === 'LotusRifleRandomModRare' && d.types.LotusRifleRandomModRare[0].prefixTag === 'crita'
-      && d.weapons.map(w => w.name + ':' + w.type).join() === 'Made Gun:LotusRifleRandomModRare,Made Boom:LotusShotgunRandomModRare';
+      && d.weapons.map(w => w.name + ':' + w.type).join() === 'Made Gun:LotusRifleRandomModRare,Made Boom:LotusShotgunRandomModRare,Catchmoon:LotusModularPistolRandomModRare,Sporelacer:LotusModularPistolRandomModRare,Balla:LotusModularMeleeRandomModRare,Plague Kripath:LotusModularMeleeRandomModRare,Made Beam:LotusRifleRandomModRare,Made Claw:PlayerMeleeWeaponRandomModRare';
+  });
+
+  T('screen reader tables (2026-12-27): a companion\'s weapon gets the kind of Riven Hephaestus gives it, whatever its path says', () =>
+    ['SentinelWeapons/SentGlaiveWeapon', 'SentinelWeapons/BurstLaserPistol', 'SentinelWeapons/SentShotgun', 'SentinelWeapons/LaserRifle', 'ZanukaPets/ZanukaPetMeleeWeaponIP', 'MoaPetComponents/CryoxionWeapon']
+      .map(p => ({ uniqueName: '/Lotus/Types/' + p, productCategory: 'SentinelWeapons' })).every(w => SR.rivenTypeOf(w) === window.PantheonRiven.typeFor(window.PantheonWeapon.weaponClass(w))));
+
+  T('screen reader H5 (2026-12-27): a Kitgun\'s and a Zaw\'s card are read with their own kind; without a name those kinds settle nothing', () => {
+    const p = 'LotusPistolRandomModRare', types = Object.assign({}, D.types, { LotusModularPistolRandomModRare: D.types[p], LotusModularMeleeRandomModRare: D.types.PlayerMeleeWeaponRandomModRare });
+    const weapons = D.weapons.concat([{ name: 'Gaze', type: 'LotusModularPistolRandomModRare' }, { name: 'Plague Kripath', type: 'LotusModularMeleeRandomModRare' }]);
+    const card = (title, t, a, b) => [line(900, 300, title), line(900, 380, pct(shown(t, a, 8, 2, 0, false, 0.5)) + ' ' + window.PantheonRiven.label(entry(t, a).upgradeValues[0].locTag)), line(900, 420, pct(shown(t, b, 8, 2, 0, false, 0.5)) + ' ' + window.PantheonRiven.label(entry(t, b).upgradeValues[0].locTag))];
+    const m = 'PlayerMeleeWeaponRandomModRare', word = (t, a, b) => SR.wordsFor([entry(t, a), entry(t, b)])[0].toUpperCase();
+    const g = SR.riven(card('GAZE ' + word(p, 'WeaponCritChanceMod', 'WeaponFireIterationsMod'), p, 'WeaponCritChanceMod', 'WeaponFireIterationsMod'), { types: types, weapons: weapons });
+    const z = SR.riven(card('PLAGUE KRIPATH ' + word(m, 'WeaponCritDamageMod', 'WeaponMeleeDamageMod'), m, 'WeaponCritDamageMod', 'WeaponMeleeDamageMod'), { types: types, weapons: weapons });
+    const none = SR.riven(card('', p, 'WeaponCritChanceMod', 'WeaponFireIterationsMod'), { types: types, weapons: weapons });
+    return g.weapon === 'Gaze' && g.type === 'LotusModularPistolRandomModRare' && g.nameOk === true && g.rank === 8 && z.weapon === 'Plague Kripath' && z.type === 'LotusModularMeleeRandomModRare' && z.nameOk === true && z.stats.every(s => s.fits) && !/Modular/.test(none.type);
   });
 
   T('relic screen tables (2026-12-18): prepareRelics keeps the reward names and their Ducats: a part as the export names it ("<item> Blueprint" in the drop tables), a main blueprint named after what it builds', () => {

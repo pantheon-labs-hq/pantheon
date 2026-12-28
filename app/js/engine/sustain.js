@@ -257,12 +257,21 @@
   // to +300 health from Blast kills; Emerald +2 health per Toxin status tick; Violet pickups give 20% of the other
   // resource. Invigorations (wiki "Helminth"): +25 health a second, +2 energy a second.
   const SHARDS = [
-    { name: 'Azure Archon Shard (health regeneration)', gives: [{ resource: 'health', amount: 5, unit: 'per-second', rate: true }], trigger: { key: 'always', detail: null, general: true }, text: '+5 (+7.5) Health/s Regenerated' },
-    { name: 'Topaz Archon Shard (shields on Blast kill)', gives: [{ resource: 'shield', amount: 5, unit: 'flat' }], trigger: { key: 'kill-status', detail: 'Blast', general: false }, text: 'Regenerate +5 (+7.5) Shield when you kill an enemy with Blast Damage' },
-    { name: 'Topaz Archon Shard (health on Blast kill)', gives: [{ resource: 'health', amount: 1, unit: 'flat', capacity: true }], trigger: { key: 'kill-status', detail: 'Blast', general: false }, stacks: 300, text: 'Gain 1 (2) Max Health per enemy killed with Blast Damage. Max 300 (450) Health.' },
-    { name: 'Emerald Archon Shard (heal on Toxin)', gives: [{ resource: 'health', amount: 2, unit: 'flat' }], trigger: { key: 'status', detail: 'Toxin', general: false }, text: 'Recover +2 (+3) Health each time enemies are damaged by a Toxin Status Effect' },
-    { name: 'Violet Archon Shard (pickups)', gives: [{ resource: 'energy', amount: 20, unit: 'percent', from: 'Health pickup' }, { resource: 'health', amount: 20, unit: 'percent', from: 'Energy pickup' }], trigger: { key: 'pickup', detail: null, general: true }, text: 'Health pickups give +20% (+30%) Energy. Energy pickups give +20% (+30%) Health.' }
+    { name: 'Azure Archon Shard (health regeneration)', colour: 'Azure', stat: /regen/i, gives: [{ resource: 'health', amount: 5, unit: 'per-second', rate: true }], trigger: { key: 'always', detail: null, general: true }, text: '+5 (+7.5) Health/s Regenerated' },
+    { name: 'Topaz Archon Shard (shields on Blast kill)', colour: 'Topaz', stat: /shield|blast proc/i, gives: [{ resource: 'shield', amount: 5, unit: 'flat' }], trigger: { key: 'kill-status', detail: 'Blast', general: false }, text: 'Regenerate +5 (+7.5) Shield when you kill an enemy with Blast Damage' },
+    { name: 'Topaz Archon Shard (health on Blast kill)', colour: 'Topaz', stat: /health|hp ?boost/i, tauforged: 2, gives: [{ resource: 'health', amount: 1, unit: 'flat', capacity: true }], trigger: { key: 'kill-status', detail: 'Blast', general: false }, stacks: 300, text: 'Gain 1 (2) Max Health per enemy killed with Blast Damage. Max 300 (450) Health.' },
+    { name: 'Emerald Archon Shard (heal on Toxin)', colour: 'Emerald', stat: /heal/i, gives: [{ resource: 'health', amount: 2, unit: 'flat' }], trigger: { key: 'status', detail: 'Toxin', general: false }, text: 'Recover +2 (+3) Health each time enemies are damaged by a Toxin Status Effect' },
+    { name: 'Violet Archon Shard (pickups)', colour: 'Violet', stat: /pickup|equilibrium/i, gives: [{ resource: 'energy', amount: 20, unit: 'percent', from: 'Health pickup' }, { resource: 'health', amount: 20, unit: 'percent', from: 'Energy pickup' }], trigger: { key: 'pickup', detail: null, general: true }, text: 'Health pickups give +20% (+30%) Energy. Energy pickups give +20% (+30%) Health.' }
   ].map((s, i) => Object.assign({ id: 'shard:' + i, kind: 'shard', frame: null, chance: null, cooldown: null, duration: null, stacks: null, scope: 'self', settled: true, tauforged: 1.5 }, s));
+  // An Archon shard entry as a build's shards give it, or null when none does. A colour has several buffs, so the shard's
+  // own buff decides (Pantheon's name for it, or the game's as older saved builds hold it); a shard whose buff isn't
+  // known counts by its colour. Each shard adds its own amount, a tauforged one more (`tauforged`).
+  function shardEntry(e, shards) {
+    const fits = (shards || []).filter(s => s && s.colour === e.colour && (!s.stat || e.stat.test(s.stat)));
+    if (!fits.length) return null;
+    const times = fits.reduce((t, s) => t + (s.tauforged ? e.tauforged : 1), 0);
+    return times === 1 ? e : Object.assign({}, e, { gives: e.gives.map(g => Object.assign({}, g, { amount: g.amount * times })) });
+  }
   const INVIGORATIONS = [
     { name: 'Helminth invigoration: +25 Health Regen/s', gives: [{ resource: 'health', amount: 25, unit: 'per-second', rate: true }], text: '+25 Health Regen/s' },
     { name: 'Helminth invigoration: +2 Energy Regen/s', gives: [{ resource: 'energy', amount: 2, unit: 'per-second', rate: true }], text: '+2 Energy Regen' }
@@ -462,17 +471,16 @@
   function forBuild(entries, met, build) {
     const b = build || {};
     const named = new Set([].concat(b.mods || [], b.arcanes || [], b.focus || []));
-    const shardCols = new Set((b.shards || []).map(s => s && s.colour));
     const inv = new Set(b.invigorations || []);
     const table = b.table || {}, fr = (table.frames || {})[b.frame] || {};
     const kitNames = new Set(fr.abilities || []);
     const helminthAbility = b.helminth && b.helminth.ability;
     const helminthFrame = helminthAbility && (table.abilities || {})[helminthAbility] ? table.abilities[helminthAbility].frame : null;
     const counted = [], notMet = [];
-    for (const e of entries || []) {
-      let inBuild = false;
+    for (const each of entries || []) {
+      let e = each, inBuild = false;
       if (e.kind === 'mod' || e.kind === 'aura' || e.kind === 'arcane' || e.kind === 'focus' || e.kind === 'augment') inBuild = named.has(e.name);
-      else if (e.kind === 'shard') inBuild = (/Azure/.test(e.name) && shardCols.has('Azure')) || (/Topaz/.test(e.name) && shardCols.has('Topaz')) || (/Emerald/.test(e.name) && shardCols.has('Emerald')) || (/Violet/.test(e.name) && shardCols.has('Violet'));
+      else if (e.kind === 'shard') { const s = shardEntry(e, b.shards); if (s) { e = s; inBuild = true; } }
       else if (e.kind === 'invigoration') inBuild = [...inv].some(x => e.text === x || e.name.endsWith(x));
       else if (e.kind === 'passive') inBuild = e.frame === b.frame;
       else if (e.kind === 'ability' || e.kind === 'helminth') inBuild = (kitNames.has(e.name) && e.frame === b.frame) || e.name === helminthAbility;

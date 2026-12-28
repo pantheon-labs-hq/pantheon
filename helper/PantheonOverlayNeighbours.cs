@@ -39,6 +39,9 @@ namespace Pantheon {
         static readonly Dictionary<uint, bool> isDiscord = new Dictionary<uint, bool>();
         static DateTime knownSince = DateTime.UtcNow;
 
+        static readonly uint Self = OwnId();
+        static uint OwnId() { using (Process p = Process.GetCurrentProcess()) return (uint)p.Id; }
+
         static bool IsDiscord(uint pid) {
             if ((DateTime.UtcNow - knownSince).TotalSeconds > 60 || isDiscord.Count > 512) { isDiscord.Clear(); knownSince = DateTime.UtcNow; }
             bool yes;
@@ -63,7 +66,7 @@ namespace Pantheon {
                 if ((ex & OVERLAY) != OVERLAY) return true;
                 if (!IsWindowVisible(h)) return true;
                 uint pid; GetWindowThreadProcessId(h, out pid);
-                if (pid == 0 || !IsDiscord(pid)) return true;
+                if (pid == 0 || pid == Self || !IsDiscord(pid)) return true;   // our own windows are styled alike: no name asked for them
                 int cloaked = 0;
                 if (DwmGetWindowAttribute(h, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) return true;
                 RECT r;

@@ -95,10 +95,19 @@
     time: { hour: 'numeric', minute: '2-digit' },
     short: { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }
   };
+  // A formatter is kept for each locale and shape: toLocaleString makes a new one every time, which was a sixth of the
+  // Missions page's opening (a date in each of its rows).
+  const dates = new Map();
+  function dateFormat(opts) {
+    const key = locale() + '|' + JSON.stringify(opts);
+    let f = dates.get(key);
+    if (!f) { f = new Intl.DateTimeFormat(locale(), opts); dates.set(key, f); }
+    return f;
+  }
   function when(at, how) {
     if (!finite(at) || !(Number(at) > 0)) return '';
     const opts = typeof how === 'object' && how ? how : WHEN[how || 'minute'] || WHEN.minute;
-    try { return new Date(Number(at)).toLocaleString(locale(), opts); } catch (e) {
+    try { return dateFormat(opts).format(new Date(Number(at))); } catch (e) {
       try { return new Date(Number(at)).toLocaleString('en-US', opts); } catch (e2) { return new Date(Number(at)).toISOString().slice(0, 16).replace('T', ' '); }
     }
   }

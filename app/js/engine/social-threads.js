@@ -17,7 +17,7 @@
   const keyOk = id => typeof id === 'string' && /^[A-Za-z0-9_-]{43}$/.test(id);
   const idOk = id => typeof id === 'string' && id.length > 0 && id.length <= 40;
   const P = () => global.PantheonPosts;
-  const nameOf = s => P().cleanText(typeof s === 'string' ? s : '').replace(/\s+/g, ' ').slice(0, NAME_MAX).trim();
+  const nameOf = s => P().cleanText(typeof s === 'string' ? s.replace(/[\u200b-\u200f\u2060-\u2064\ufeff]/g, '') : '').replace(/\s+/g, ' ').slice(0, NAME_MAX).trim();
 
   function checkText(text) {
     const t = P().cleanText(text);

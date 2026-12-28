@@ -80,14 +80,15 @@
     return { indexed: true, names: names, at: at, byLength: byLength };
   }
   // The closest of a list of names, with its likeness; null below `min`. names: a list, or index(list). With an index
-  // the answer also has `rival`: another name just as near or one letter further (null when none, or when the name is exact).
+  // the answer also has `rival`: another name just as near or one letter further (null when none, or when the name is exact),
+  // and `tie`: whether one is just as near.
   function closest(text, names, min) {
     const x = squeeze(text);
     if (!x) return null;
     min = min || 0;
     if (names && names.indexed) {
       const hit = names.at['$' + x];
-      if (hit !== undefined && 1 >= min) return { name: names.names[hit], conf: 1, rival: null };
+      if (hit !== undefined && 1 >= min) return { name: names.names[hit], conf: 1, rival: null, tie: false };
       const bits = bitsOf(x);
       let best = null, bestL = 0, bestD = 0, near = [];
       for (let len = 1; len < names.byLength.length; len++) {
@@ -108,7 +109,8 @@
       if (best === null) return null;
       let rival = null;
       for (let k = 0; k < near.length; k++) if (near[k].i !== best && near[k].d <= bestD + 1) { rival = names.names[near[k].i]; break; }
-      return { name: names.names[best], conf: Math.round(bestL * 1000) / 1000, rival: rival };
+      const tie = near.some(function (e) { return e.i !== best && e.d <= bestD; });
+      return { name: names.names[best], conf: Math.round(bestL * 1000) / 1000, rival: rival, tie: tie };
     }
     let best = null, bestL = 0;
     for (let i = 0; i < names.length; i++) {
@@ -142,25 +144,33 @@
   // The reward screen after a relic opens: up to four cards side by side, each named at its foot, a long name on two
   // lines ("NEKROS PRIME" over "BLUEPRINT"). ctx: { names: every reward a relic can give (DE's drop tables, e.g.
   // "Nekros Prime Blueprint"), relicRewards: the rewards of the relics in this mission when known (the game's log
-  // names them), min: likeness to take a name (0.8) }. Returns { reader: 'relic', found, rewards: [{ name, conf,
+  // names them), min: likeness to take a name (0.8) }. (2026-12-27) A name on three lines is read too, and a reading that
+  // fits two names just as well is not taken: another look may tell them apart. One a letter from a second is unsure. Returns { reader: 'relic', found, rewards: [{ name, conf,
   // inRelics, x, y }] left to right, confidence, flags }.
   function relicRewards(lines, ctx) {
     ctx = ctx || {};
-    const names = (ctx.names || []).slice(), min = ctx.min || 0.8;
+    const names = index(ctx.names || []), min = ctx.min || 0.8;
     const inMission = ctx.relicRewards && ctx.relicRewards.length ? ctx.relicRewards : null;
     const L = clean(lines);
     const flags = [];
-    // Blocks: a line alone, and a line with the one under it when it sits in the same column (a wrapped name).
+    // Blocks: a line alone, and a line with the one or two under it when they sit in the same column (a wrapped name).
     const tries = [];
+    const under = function (a, b) {
+      const dy = b.y - a.y, dx = Math.abs((b.x + b.w / 2) - (a.x + a.w / 2));
+      return dy > 0.5 * Math.min(a.h, b.h) && dy <= 1.9 * Math.max(a.h, b.h) && dx <= 1.5 * Math.max(a.h, b.h) + Math.max(a.w, b.w) / 2;
+    };
     for (let i = 0; i < L.length; i++) {
       const a = L[i];
-      tries.push({ text: a.text, x: a.x + a.w / 2, y: a.y, h: a.h, parts: [i] });
+      tries.push({ text: a.text, x: a.x + a.w / 2, y: a.y, foot: a.y, h: a.h, parts: [i] });
       for (let j = 0; j < L.length; j++) {
         const b = L[j];
-        if (j === i) continue;
-        const dy = b.y - a.y, dx = Math.abs((b.x + b.w / 2) - (a.x + a.w / 2));
-        if (dy > 0 && dy <= 1.9 * Math.max(a.h, b.h) && dx <= 1.5 * Math.max(a.h, b.h) + Math.max(a.w, b.w) / 2)
-          tries.push({ text: a.text + ' ' + b.text, x: a.x + a.w / 2, y: a.y, h: a.h, parts: [i, j] });
+        if (j === i || !under(a, b)) continue;
+        tries.push({ text: a.text + ' ' + b.text, x: a.x + a.w / 2, y: a.y, foot: b.y, h: a.h, parts: [i, j] });
+        for (let k = 0; k < L.length; k++) {
+          const c = L[k];
+          if (k !== i && k !== j && c.y > b.y && under(b, c) && under({ x: a.x, w: a.w, h: a.h, y: b.y }, c))
+            tries.push({ text: a.text + ' ' + b.text + ' ' + c.text, x: a.x + a.w / 2, y: a.y, foot: c.y, h: a.h, parts: [i, j, k] });
+        }
       }
     }
     // Each try against the names; a count before the name ("2 X FORMA BLUEPRINT") is part of some names, so the
@@ -171,7 +181,7 @@
       const alt = tr.text.replace(/^\s*\d+\s*[xX]\s+/, '');
       let m = closest(tr.text, names, min), m2 = alt !== tr.text ? closest(alt, names, min) : null;
       if (m2 && (!m || m2.conf > m.conf)) m = m2;
-      if (m) hits.push({ name: m.name, conf: m.conf, x: tr.x, y: tr.y, h: tr.h, parts: tr.parts });
+      if (m && !m.tie) hits.push({ name: m.name, conf: m.rival ? Math.min(m.conf, 0.85) : m.conf, x: tr.x, y: tr.y, foot: tr.foot, h: tr.h, parts: tr.parts });
     }
     // One name per line: the surest reading of each line wins (two lines read as one name beat either alone).
     hits.sort(function (a, b) { return b.conf - a.conf || b.parts.length - a.parts.length; });
@@ -182,10 +192,10 @@
       hh.parts.forEach(function (p) { used[p] = true; });
       picked.push(hh);
     }
-    // The row: the names at about one height (within two line heights of each other); the fullest row wins.
+    // The row: the names at about one height (first or last lines within two line heights of each other); the fullest row wins.
     let row = [];
     for (let k = 0; k < picked.length; k++) {
-      const here = picked.filter(function (p) { return Math.abs(p.y - picked[k].y) <= 2 * Math.max(p.h, picked[k].h); });
+      const here = picked.filter(function (p) { return Math.min(Math.abs(p.y - picked[k].y), Math.abs(p.foot - picked[k].foot)) <= 2 * Math.max(p.h, picked[k].h); });
       if (here.length > row.length || (here.length === row.length && here.reduce(function (s, p) { return s + p.conf; }, 0) > row.reduce(function (s, p) { return s + p.conf; }, 0))) row = here;
     }
     row = row.sort(function (a, b) { return a.x - b.x; }).slice(0, 4);
@@ -344,9 +354,10 @@
       const w = weapons.filter(function (x) { return x.name === best.name; })[0];
       out.weapon = best.name; out.weaponConf = best.conf; out.word = best.word; type = w ? w.type : '';
     } else flags.push('no weapon name found above the stats');
-    // Without a weapon: the riven type whose stats hold every label read.
+    // Without a weapon: the riven type whose stats hold every label read (a Kitgun's has the pistols' stats and a Zaw's the
+    // melee weapons', so those two kinds decide nothing here).
     if (!type) {
-      const fits = Object.keys(types).filter(function (ty) { return stats.every(function (s) { return labels.some(function (x) { return x.type === ty && x.label === s.label; }); }); });
+      const fits = Object.keys(types).filter(function (ty) { return !/^LotusModular/.test(ty) && stats.every(function (s) { return labels.some(function (x) { return x.type === ty && x.label === s.label; }); }); });
       if (fits.length === 1) type = fits[0];
     }
     out.type = type;
@@ -496,10 +507,16 @@
   }
 
   // The riven type a weapon from DE's ExportWeapons takes (as weapon.js weaponClass and riven.js typeFor: shotguns told
-  // by their path); '' for what takes no riven of these (Kitguns and Zaws take their own, not read here).
+  // by their path); '' for what takes no riven (a Kitgun's grips and loaders, a Zaw's grips and links, Amps).
+  // (2026-12-27) A Kitgun's Riven names its chamber ("Catchmoon"), a Zaw's its strike ("Plague Kripath"): two kinds of
+  // their own, with the numbers of the pistol and the melee kind. A robotic companion's weapon has the kind of Riven of the
+  // weapon it is, told by its path as weapon.js weaponClass tells it (DE lists no kind of its own for them).
   function rivenTypeOf(w, wikiClass) {
     const p = String(w.uniqueName || ''), c = w.productCategory;
-    if (/\/(Modular|Ostron\/Melee|SolarisUnited)\//i.test(p) && !/Prime/.test(p)) return '';
+    if (/\/(SolarisUnited\/.*\/Barrel|InfKitGun\/Barrels)\//.test(p)) return 'LotusModularPistolRandomModRare';
+    if (/\/Ostron\/Melee\/.*\/Tips?\//.test(p)) return 'LotusModularMeleeRandomModRare';
+    if (/\/(Modular|Ostron\/Melee|SolarisUnited|InfKitGun)\//i.test(p) && !/Prime/.test(p)) return '';
+    if (c === 'SentinelWeapons') return /Glaive|MeleeWeapon/i.test(p) ? 'PlayerMeleeWeaponRandomModRare' : /Pistol/i.test(p) ? 'LotusPistolRandomModRare' : /Shotgun/i.test(p) ? 'LotusShotgunRandomModRare' : 'LotusRifleRandomModRare';
     if (c === 'Melee') return 'PlayerMeleeWeaponRandomModRare';
     if (c === 'Pistols') return 'LotusPistolRandomModRare';
     if (c === 'SpaceGuns') return 'LotusArchgunRandomModRare';
@@ -527,7 +544,7 @@
     const ups = JSON.parse(upgradesText || '{}'), wps = JSON.parse(weaponsText || '{}');
     const types = {};
     (ups.ExportUpgrades || []).forEach(function (u) {
-      if (!/\/Randomized\/Lotus(Rifle|Shotgun|Pistol|Archgun)RandomModRare$|\/Randomized\/PlayerMeleeWeaponRandomModRare$/.test(u.uniqueName || '')) return;
+      if (!/\/Randomized\/Lotus(Rifle|Shotgun|Pistol|Archgun|ModularPistol|ModularMelee)RandomModRare$|\/Randomized\/PlayerMeleeWeaponRandomModRare$/.test(u.uniqueName || '')) return;
       types[u.uniqueName.split('/').pop()] = (u.upgradeEntries || []).map(function (e) { return { tag: e.tag, prefixTag: e.prefixTag, suffixTag: e.suffixTag, upgradeValues: [{ value: e.upgradeValues[0].value, locTag: e.upgradeValues[0].locTag }] }; });
     });
     const seen = {}, weapons = [];

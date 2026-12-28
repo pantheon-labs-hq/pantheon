@@ -1,8 +1,10 @@
 # Signed updates on Windows PowerShell 5.1, the one players have, with throwaway keys. Only when a pull request changes
-# that part, since Windows minutes cost more of the free ones. Read-only; it holds no secrets and no real key.
+# that part, and in a private repository only for a combined round or with the label github-test (see test.yml), since
+# Windows minutes cost more. Read-only; it holds no secrets and no real key.
 name: signing on Windows
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - helper/Pantheon.AppUpdate.psm1
       - helper/Pantheon.Signature.psm1
@@ -13,10 +15,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: signing-${{ github.event.pull_request.number }}
+  group: signing-${{ github.event.action == 'labeled' && github.event.label.name != 'github-test' && github.run_id || github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   signing:
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'github-test') &&
+      (!github.event.repository.private || startsWith(github.event.pull_request.title, 'Round') ||
+      contains(github.event.pull_request.labels.*.name, 'github-test'))
     runs-on: windows-2025
     timeout-minutes: 10
     steps:

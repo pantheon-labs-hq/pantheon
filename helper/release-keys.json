@@ -1,8 +1,21 @@
 {
     "about": [
         "The public halves of the keys Pantheon's releases are signed with. They are no secret: with them a copy can check a signature, not make one.",
-        "The updater (Pantheon.Signature.psm1) installs a release only when one of these keys signed it. While the list is empty no key has been made yet, and only the checksum is checked.",
+        "The updater (Pantheon.Signature.psm1) installs a release only when one of these keys signed it. The keys were made by the maintainer on 2026-12-27; with an empty list, as before then, only the checksum is checked.",
         "Made by tools\\New-ReleaseKey.ps1, run by the maintainer alone. How keys are used, replaced and retired: tools\\release-signing.md."
     ],
-    "keys": []
+    "keys": [
+        {
+            "id": "93487993ac37cf74",
+            "use": "everyday",
+            "modulus": "mP5VmjPL7YkJjHSIAL+cpMcHdg7h7DTfyszBCb7y2RnwisJpKL6hdddTmLVwsPXvbzyikJHzYhyeUPMPYJuLygxBbogICYOcJ0wxGXisz02w9sUcbo0gfDsBv4WviTWiOHB+2kLFHYo+j6zilNtmus1k6RwPhhG+TewYYmbl1lLvjV/+grimr3rExXNxMpfvpos4RkqCHbe3zMG0xRnUKljlHsWYrGgJ1Svu7Bi/SMZOwuzds72vUK71gfinLAUunnkhjceRhV7rf9c4fhlQz4v0JZhtDTMehciyxV+qH4skB6nY+d2cOTuSNj9TRDCISWbdPGPCbwPTx6njC4TBdzRS22QPr+x6szTKr+ab05/0Ve5vZT9dXhGIlgZypOnvOp5Vhbfe4Xdx94fwreNJguSEHrowx8Bmuork0gYERuabZ8N3pMfNdJwpZEoaCNBg3Mzt8F16Im94zAPBjWnla0sBUdxIsBKPZOUaE3F59psVdZTXdGlZVpBArpB/J+VR",
+            "exponent": "AQAB"
+        },
+        {
+            "id": "6c260a08030e5c5b",
+            "use": "spare",
+            "modulus": "zLeresKhk8q0X01uDQ9DOwNMl3WL7rcidufZ5vXI70i9DHRmb3SDxZG5a9Iy38ui5onyQewixxm+5EHBbSABdXqcSzSlUsk3zptH5DuuhoJd1GM6ev3IVvF9G6jwrtb43weLVChBZGCKIa6uiJObuC8RPJLcITJDcas+6rIwwDj18ixF5/DaxXcI5/33OgAN7vvGM4OwKYf4OaYZpoQyE/xpLFLWF/vvhK/udUO+NdfPzv74a8saSGB3K7opSemsptG1DjjDRPAC4nqMQG544UsSrG3wcl8SqNVUKY3YW73D8XzIYlXErQjPMUkDolG856YN0R4rVPpMl75DXjYC0R0n3VUIKXNOvo9WnxxRGTGyrcqiqd7ZcoKLzhaZOtze3EPU6JHAHbt3uUmx5q2QUkzXWonerd1w8G3cL9f31YCpWfDEVoa8d0gImcdMb/2kWiNGVgYatfhiWV81PfDuTp60Lonusa5h8hCbYP3F42l5+PMKMfce0prHNQGSC4qT",
+            "exponent": "AQAB"
+        }
+    ]
 }

@@ -152,7 +152,7 @@
     const tag = shopOf(p && p.via, shops);
     const count = Math.max(1, Math.floor(Number(p && p.count) || 1));
     const known = p && p.item ? EXTRA.map(x => ({ x, m: x.re.exec(String(p.item)) })).find(z => z.m) || null : null;
-    const base = { at: p && p.at, item: p && p.item || null, outcome: p && p.outcome, via: p && p.via || null, seller: p && p.vendor || sellerOf(p && p.via), count, fromLog: false, fromGame: false, choices: [], places: [], rolled: null, single: false };
+    const base = { at: p && p.at, item: p && p.item || null, outcome: p && p.outcome, via: p && p.via || null, seller: p && p.vendor || sellerOf(p && p.via), count, gift: !!(p && p.gift), fromLog: false, fromGame: false, choices: [], places: [], rolled: null, single: false };
     const finish = (r, parts, shop, shopName) => {
       const whole = parts ? parts.map(x => Object.assign({}, x, { currency: currencyName(x.currency) }, { key: x.key || (currencyName(x.currency) === 'standing' && shop ? 'standing|' + shop : currencyName(x.currency) === 'credits' ? 'cur:RegularCredits' : undefined) }, { cost: isRange(x.cost) ? { min: x.cost.min * count, max: x.cost.max * count } : x.cost * count, shopName: x.shopName || (currencyName(x.currency) === 'standing' ? shopName : undefined) })) : null;
       const exact = whole && !whole.some(x => isRange(x.cost));
@@ -456,7 +456,7 @@
     }
     const alone = readWays.map(standing);
     if (named && clear) {
-      if (exact && sure || tables.length && (!one || !exact) || !alone.length) return void leave(r, 'differ', tableWays.concat(alone), named);
+      if (exact && sure || tables.length && (!one || !exact) || !alone.length) { leave(r, 'differ', tableWays.concat(alone), named); r.match.seen = known && !!e.read; return; }
       if (!counted) return void leave(r, 'count', open(alone), named);
       if (alone.length === 1 && !known) return void leave(r, 'count', open(alone), named);
       if (alone.length === 1) return void settle(r, alone[0].parts, alone[0].count, r.rolled ? [from, 'screen'] : ['screen'], undefined, { extra: null }, early);
@@ -532,19 +532,37 @@
     }
   }
 
-  // Whether a quantity's panel shows the price of all of them or of one, learned from the purchases settled otherwise: at
-  // least two, all the same way. Then the ones left open for that alone are settled too. Returns how many.
+  // Whether a quantity's panel shows the price of all of them or of one. It was the price of all on the two real panels
+  // whose price for one was known (2026-12-26), so the ones left open for that alone are settled so. When a purchase
+  // settled otherwise shows a panel with the price of one, only at least two that all say so decide. Returns how many.
   function byBasis(rows) {
     const seen = rows.map(r => r.match.basis).filter(Boolean);
-    if (seen.length < 2 || new Set(seen).size > 1) return 0;
+    if (seen.includes('one') && (seen.length < 2 || new Set(seen).size > 1)) return 0;
+    const basis = seen[0] || 'all';
     let n = 0;
     for (const r of rows) {
       if (r.match.state !== 'unmatched' || r.match.why !== 'quantity') continue;
-      const ways = r.match.ways.filter(w => w.basis === seen[0] && !w.soft);
+      const ways = r.match.ways.filter(w => w.basis === basis && !w.soft);
       if (ways.length !== 1 || r.match.ways.some(w => !w.basis)) continue;
       settle(r, ways[0].parts, ways[0].count, ways[0].by, undefined, { extra: null }); n++;
     }
     return n;
+  }
+
+  // (2026-12-27) A price list out of date: the panel, read surely, says another price every time, and each such purchase
+  // stayed open. Two witnesses outweigh the list: the same price for the same ware on a panel of another visit, or one the
+  // inventory settled. Not where one price is the other with digits lost at an end ("5,000" for "15,000") or
+  // with a look-alike digit (3 and 8): a reader can misread that way twice. Only panels for one of the ware; the inventory still has its say after. Returns how many.
+  function byRepeat(rows) {
+    const LIKE = /^(?:[0689]{2}|[35][3568]|[68][35]|17|71)$/, digits = ps => ps.map(x => String(x.cost));
+    const cut = (a, b) => a !== b && (a.startsWith(b) || a.endsWith(b) || b.startsWith(a) || b.endsWith(a) || a.length === b.length && [...a].every((d, i) => d === b[i] || LIKE.test(d + b[i])));
+    const open = rows.filter(r => r.match.state === 'unmatched' && r.match.why === 'differ' && r.match.seen && r.item).map(r => ({ r, own: r.match.ways.filter(w => w.by.length === 1 && w.by[0] === 'screen' && !w.soft) }))
+      .filter(z => z.own.length === 1 && z.own[0].count === 1 && !z.r.match.ways.some(w => w !== z.own[0] && digits(w.parts).some(a => digits(z.own[0].parts).some(b => cut(a, b)))));
+    const same = (z, r, parts) => typeOf(r.item) === typeOf(z.r.item) && sameParts(parts, z.own[0].parts, 1);
+    const sure = open.filter(z => open.some(o => o !== z && Math.abs(o.r.at - z.r.at) > SAME_VISIT_MS && same(z, o.r, o.own[0].parts))
+      || rows.some(r => r !== z.r && r.item && r.match.state === 'matched' && r.match.by.includes('inventory') && same(z, r, scaled(r.parts, 1, r.count))));
+    for (const z of sure) settle(z.r, z.own[0].parts, 1, ['screen'], undefined, { extra: null });
+    return sure.length;
   }
 
   // Every purchase with its spending, or marked not matched (r.match = { state: 'matched' | 'unmatched' | 'unconfirmed',
@@ -560,7 +578,7 @@
       settle(r, c.costs.map(x => { const cur = currencyName(x.currency); return { currency: cur, cost: Number(x.amount), shopName: cur === 'standing' ? r.shopName || undefined : undefined, key: cur === 'standing' && r.shop ? 'standing|' + r.shop : undefined }; }), Math.max(1, Number(c.count) || 1), ['you'], undefined, { extra: null });
     });
     byInventory(rows, s.history, s.missions, s.nameOf, s.table);
-    if (byBasis(rows)) byInventory(rows, s.history, s.missions, s.nameOf, s.table);   // (what is settled now may settle a neighbour)
+    if (byBasis(rows) + byRepeat(rows)) byInventory(rows, s.history, s.missions, s.nameOf, s.table);   // (what is settled now may settle a neighbour)
     checkInventory(rows, s.history, s.missions);
     return { rows, totals: totalsOf(rows), unmatched: rows.filter(r => r.match.state === 'unmatched').length };
   }

@@ -5,6 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="pantheon-token" content="{{PANTHEON_TOKEN}}">
+  <meta name="pantheon-build" content="{{PANTHEON_BUILD}}">
   <title>Pantheon</title>
   <link rel="icon" id="favicon" href="/icons/pantheon-tile.ico">
   <link rel="stylesheet" href="/css/themes.css">
@@ -15,6 +16,7 @@
   <link rel="stylesheet" href="/css/adversaries.css">
   <link rel="stylesheet" href="/css/videos.css">
   <link rel="stylesheet" href="/css/tiles.css">
+  <link rel="stylesheet" href="/css/review.css">
   <link rel="stylesheet" href="/css/site-browser.css">
   <!-- (s57) The re-created game screens in the theme's colours, when Settings > Look asks for it (tools/make_game_themed_css.py). -->
   <link rel="stylesheet" href="/css/game-themed.css">
@@ -99,6 +101,7 @@
   <script src="/js/engine/social-profile.js"></script>
   <script src="/js/engine/social-milestones.js"></script>
   <script src="/js/engine/social-threads.js"></script>
+  <script src="/js/engine/social-browser.js"></script>
   <script src="/js/engine/social-cards.js"></script>
   <script src="/js/engine/social-played.js"></script>
   <script src="/js/engine/social-report.js"></script>
@@ -119,6 +122,8 @@
   <script src="/js/engine/farmtime.js"></script>
   <script src="/js/engine/cephalon.js"></script>
   <script src="/js/engine/cephalon-tools.js"></script>
+  <script src="/js/engine/metis-places.js"></script>
+  <script src="/js/engine/metis-basic.js"></script>
   <script src="/js/engine/page-context.js"></script>
   <script src="/js/engine/ledger.js"></script>
   <script src="/js/engine/status.js"></script>
@@ -151,7 +156,10 @@
   <script src="/js/engine/index-views.js"></script>
   <script src="/js/engine/looks.js"></script>
   <script src="/js/engine/look-code.js"></script>
+  <script src="/js/engine/fashion.js"></script>
   <script src="/js/engine/trail-map.js"></script>
+  <script src="/js/engine/world-map.js"></script>
+  <script src="/js/engine/replay-card.js"></script>
   <script src="/js/engine/kairos.js"></script>
   <script src="/js/engine/unlocks.js"></script>
   <script src="/js/engine/breadth.js"></script>
@@ -167,6 +175,7 @@
   <script src="/js/engine/world-tabs.js"></script>
   <script src="/js/engine/alert-picks.js"></script>
   <script src="/js/engine/loadout.js"></script>
+  <script src="/js/engine/loadout-adds.js"></script>
   <script src="/js/engine/companion.js"></script>
   <script src="/js/engine/amp.js"></script>
   <script src="/js/engine/focus-plan.js"></script>
@@ -192,6 +201,8 @@
   <script src="/js/engine/tour.js"></script>
   <script src="/js/engine/videos.js"></script>
   <script src="/js/engine/tiles.js"></script>
+  <script src="/js/engine/tile-fix.js"></script>
+  <script src="/js/engine/tile-tags.js"></script>
   <script src="/js/pictures.js"></script>
   <script src="/js/blocks.js"></script>
   <script src="/js/names.js"></script>
@@ -200,6 +211,8 @@
   <script src="/js/build-figures.js"></script>
   <script src="/js/mimir.js"></script>
   <script src="/js/looks.js"></script>
+  <script src="/js/fashion-draw.js"></script>
+  <script src="/js/fashion-card.js"></script>
   <script src="/js/hephaestus.js"></script>
   <script src="/js/ledger-ui.js"></script>
   <script src="/js/huginn.js"></script>
@@ -235,8 +248,11 @@
   <script src="/js/help-trades.js"></script>
   <script src="/js/played.js"></script>
   <script src="/js/relay-account.js"></script>
+  <script src="/js/posts-browser.js"></script>
+  <script src="/js/public-posts.js"></script>
   <script src="/js/trade-link.js"></script>
   <script src="/js/trade-board.js"></script>
+  <script src="/js/linked-pcs.js"></script>
   <script src="/js/moderation.js"></script>
   <script src="/js/groups.js"></script>
   <script src="/js/hermes.js"></script>
@@ -266,11 +282,14 @@
   <script src="/js/frame-planner-ui.js"></script>
   <script src="/js/hephaestus-frame.js"></script>
   <script src="/js/hephaestus-loadout.js"></script>
+  <script src="/js/loadout-panel.js"></script>
   <script src="/js/hephaestus-companion.js"></script>
   <script src="/js/refractory.js"></script>
   <script src="/js/bounty-records.js"></script>
   <script src="/js/archimedea.js"></script>
   <script src="/js/lachesis-adversaries.js"></script>
+  <script src="/js/clip-recorder.js"></script>
+  <script src="/js/replay-card-view.js"></script>
   <script src="/js/lachesis-trail.js"></script>
   <script src="/js/mission-card.js"></script>
   <script src="/js/mission-groups.js"></script>
@@ -289,6 +308,9 @@
   <script src="/js/heimdall.js"></script>
   <script src="/js/videos.js"></script>
   <script src="/js/tiles.js"></script>
+  <script src="/js/review.js"></script>
+  <script src="/js/tile-fix.js"></script>
+  <script src="/js/tile-tags.js"></script>
   <script src="/js/site-browser.js"></script>
   <script src="/js/today.js"></script>
   <script src="/js/desktop.js"></script>

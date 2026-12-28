@@ -7,14 +7,16 @@
 'use strict';
 
 let guardBuilds = null;     // [{ name, b }] every saved build (weapon, Warframe, companion), once read; undefined while reading
+let guardBuildsUnread = false;
 let guardCache = null;      // { sig, ctx }
 // The saved builds, read once and again after one was saved or deleted (main.js's postJson calls guardForget()).
 function guardLoadBuilds(redraw) {
   if (guardBuilds === null) {
     guardBuilds = undefined;
-    const read = async url => { try { return (await api(url)).builds || []; } catch (e) { return []; } };
+    guardBuildsUnread = false;   // a reading that fails: what the others gave is used, and the page is told (ctx.ready)
+    const read = async url => { try { return (await api(url)).builds || []; } catch (e) { guardBuildsUnread = true; return []; } };
     Promise.all([read('/api/builds'), read('/api/framebuilds'), read('/api/gearbuilds')])
-      .then(lists => { guardBuilds = [].concat(...lists).filter(b => b && typeof b === 'object'); guardCache = null; if (redraw) redraw(); });
+      .then(lists => { guardBuilds = [].concat(...lists).filter(b => b && typeof b === 'object'); guardCache = null; if (guardBuildsUnread) setTimeout(guardForget, 30000); if (redraw) redraw(); });   // (read again then, at the next look)
   }
   return Array.isArray(guardBuilds) ? guardBuilds : [];
 }
@@ -25,14 +27,14 @@ function guardForget() { guardBuilds = null; guardCache = null; }
 // ability would subsume it] }, keep, ready (goals and builds read) }.
 function guardContext(redraw) {
   const builds = guardLoadBuilds(redraw);
-  const goalsReady = typeof ganeshaGoals !== 'undefined' && Array.isArray(ganeshaGoals);
+  const goalsReady = typeof ganeshaGoals !== 'undefined' && goalsRead();
   if (!goalsReady && typeof loadGaneshaGoals === 'function' && typeof ganeshaGoals !== 'undefined' && ganeshaGoals === null) loadGaneshaGoals().then(() => { guardCache = null; if (redraw) redraw(); });
   const keep = typeof userSettings !== 'undefined' && userSettings ? userSettings.keep || [] : [];
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   const subsumed = guardSubsumed(), table = guardHelminthTable();
-  const sig = [goalsReady ? JSON.stringify(ganeshaGoals) : '-', builds.length, JSON.stringify(subsumed), table.length, typeof catalogueBuild !== 'undefined' ? catalogueBuild : '', meta ? meta.key + '|' + meta.importedAt : '', JSON.stringify(keep)].join('#');
+  const sig = [goalsReady ? JSON.stringify(ganeshaGoals) : '-', Array.isArray(guardBuilds) && !guardBuildsUnread, builds.length, JSON.stringify(subsumed), table.length, typeof catalogueBuild !== 'undefined' ? catalogueBuild : '', meta ? meta.key + '|' + meta.importedAt : '', JSON.stringify(keep)].join('#');
   if (guardCache && guardCache.sig === sig) return guardCache.ctx;
-  const ctx = { reserved: new Map(), usedUp: new Map(), modsInUse: PantheonGuard.modsInUse(builds), subsume: PantheonGuard.subsumeWanted(builds, table, subsumed), keep, ready: goalsReady && Array.isArray(guardBuilds) };
+  const ctx = { reserved: new Map(), usedUp: new Map(), modsInUse: PantheonGuard.modsInUse(builds), subsume: PantheonGuard.subsumeWanted(builds, table, subsumed), keep, ready: goalsReady && Array.isArray(guardBuilds) && !guardBuildsUnread };
   if (goalsReady && typeof gameFiles !== 'undefined' && gameFiles && gameFiles.ExportRecipes) {
     const index = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []);
     const acct = typeof account !== 'undefined' ? account : null;
@@ -77,7 +79,7 @@ function guardNote(check, attrs) {
 // The selling check for one thing (an item id and its name). For a Prime part or blueprint, partOf names the Prime it
 // builds, with whether the account holds it built and mastered.
 function guardSellAdvice(id, name, count) {
-  const ctx = guardContext(null), plain = PantheonGoals.plainId(id), r = ctx.reserved.get(plain) || ctx.reserved.get(id);
+  const ctx = guardContext(typeof seshatRedraw === 'function' ? seshatRedraw : null), plain = PantheonGoals.plainId(id), r = ctx.reserved.get(plain) || ctx.reserved.get(id);
   const prime = /^(.+? Prime)\b/.exec(String(name || ''));
   let partOf = null;
   if (prime && !/^.+ Prime$/.test(String(name || ''))) {
@@ -85,5 +87,5 @@ function guardSellAdvice(id, name, count) {
     partOf = { name: prime[1], owned: owned.length > 0, mastered: owned.some(a => a.mastered) };
   }
   return PantheonGuard.sellAdvice({ name, held: r ? r.held : count, reserved: r ? r.reserved : 0, goals: r ? r.goals : [], keep: ctx.keep, keepAlso: partOf ? [partOf.name] : [],
-    builds: ctx.modsInUse[id] || [], partOf });
+    builds: ctx.modsInUse[id] || [], partOf, unread: !ctx.ready });
 }

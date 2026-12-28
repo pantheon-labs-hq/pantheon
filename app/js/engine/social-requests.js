@@ -34,6 +34,7 @@
   function cleanNote(t) {
     return String(t || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
   }
+  const shown = name => global.PantheonContacts.shownName(name);
   function lists(r) {
     const o = r && typeof r === 'object' ? r : {};
     const arr = v => (Array.isArray(v) ? v.filter(x => x && typeof x.id === 'string').map(x => Object.assign({}, x)) : []);
@@ -49,7 +50,7 @@
     const o = expire(r, now), old = o.out.find(x => x.id === card.id);
     if (old && old.at + AGAIN_MS > now) return { r: o, status: 'again_soon', until: old.at + AGAIN_MS };
     if (!old && o.out.length >= LIST_MAX) return { r: o, status: 'too_many' };
-    o.out = o.out.filter(x => x.id !== card.id).concat([{ id: card.id, card, name: card.name || '', at: now, env: env || '' }]);
+    o.out = o.out.filter(x => x.id !== card.id).concat([{ id: card.id, card, name: shown(card.name), at: now, env: env || '' }]);
     return { r: o, status: 'asked' };
   }
   // A request received: { r, status: 'new' | 'again' | 'older' | 'full' }. A newer one from the same key replaces the older.
@@ -57,7 +58,7 @@
     const o = expire(r, now), old = o.in.find(x => x.id === req.from);
     if (old && old.t >= req.t) return { r: o, status: 'older' };
     if (!old && o.in.length >= LIST_MAX) return { r: o, status: 'full' };
-    const item = { id: req.from, card: req.card, name: req.card.name || '', note: req.note || '', t: req.t, at: now, env: req.id };
+    const item = { id: req.from, card: req.card, name: shown(req.card.name), note: req.note || '', t: req.t, at: now, env: req.id };
     if (req.check) item.check = { id: req.check.id, commit: req.check.commit, tries: 0 };   // (piece 5)
     if (req.glyph) item.glyph = req.glyph;   // their profile picture (engine/social-profile.js)
     if (req.filtered) item.filtered = true;   // from a key the relay's moderators limited: the page lists it apart

@@ -57,4 +57,36 @@
     return of('Lith Z1 Relic') === 'A 60; B 60' && of('Test Part Blueprint') === 'A 39.2; B 39.2' && track.chances.A === 60 && track.chances.B === 60 && !track.lists &&
       of('Lith Z2 Relic') === '- 13.34' && of('Lith Z4 Relic') === 'C 3 of 2; C 8 of 2' && of('Lith Z5 Relic') === '- 140' && all.missionRewards.Mars.Pair.rewards[0].chance === 6.67;
   });
+  // (2026-12-27) DE's own tables (DeDrops.json) before the community copy, which leaves some out.
+  T('drops: DE\'s own tables are used where they are downloaded: a node\'s two missions apart, bounties and relics the copy lacks, a boss\' sigil, an enemy\'s chance times its table\'s; syndicates still from the copy; the copy alone still works', () => {
+    const copy = { missionRewards: { Mars: { 'Made Node': { gameMode: 'Survival', rewards: { A: [{ itemName: 'Copy Only Part', chance: 100 }] } } } },
+      sigilByAvatar: [{ source: 'Made Boss', items: [{ item: 'Made Sigil', chance: 10 }] }],
+      cetusBountyRewards: [{ bountyLevel: 'Level 5 - 15 Cetus Bounty', rewards: { A: [{ itemName: 'Made Bounty Part', chance: 20, stage: 'Stage 1' }] } }],
+      syndicates: { 'Made Syndicate': [{ item: 'Made Offering', place: 'Made Syndicate, Friend', standing: 100 }] } };
+    const de = { sections: {
+      missionRewards: [{ title: 'Mars/Made Node (Survival)', chance: null, rows: [['A', null, 'Made Part', 100]] }, { title: 'Event: Mars/Made Node (Excavation)', chance: null, rows: [['A', null, 'Made Part', 40], ['A', null, '100 Endo', 60]] },
+        { title: 'Venus/Made Cloud (Skirmish) Extra', chance: null, rows: [[null, null, 'Made Extra', 5]] }, { title: 'Mars/Made Node (Caches)', chance: null, rows: [['A', null, 'Made Cache', 5]] }, { title: 'Recall: Week 1', chance: null, rows: [[null, null, 'Made Event Part', 5]] }],
+      relicRewards: [{ title: 'Requiem Ii Relic (Intact)', chance: null, rows: [[null, null, 'Made Relic Part', 11]] }],
+      tauRewards: [{ title: 'Level  55 - 60 Tau Fornax Docks Bounty', chance: null, rows: [[null, 'Final stage', '10X Made Tau Thing', 21.05]] }],
+      sigilByAvatar: [{ title: 'Made Boss', chance: 50, rows: [[null, null, 'Made Sigil', 20]] }],
+      relicByAvatar: [{ title: 'Made Beast', chance: 20, rows: [[null, null, 'Lith Z1 Relic', 10], [null, null, 'Lith Z1 Relic', 10]] }, { title: 'Made Beast', chance: 20, rows: [[null, null, 'Lith Z1 Relic', 20]] }] } };
+    const both = D.buildDropIndex(copy, de), alone = D.buildDropIndex(copy, null), of = (i, n) => D.sourcesFor(i, n).map(s => s.kind + ': ' + s.where + (s.rotation ? ' ' + s.rotation : '') + ' ' + s.chance).join('; ');
+    return of(both, 'Made Part') === 'Mission: Made Node, Mars (Survival) A 100; Mission: Made Node, Mars (Excavation) A 40' && of(both, 'Copy Only Part') === '' &&
+      of(both, 'Made Extra') === 'Mission: Made Cloud (Extra), Venus (Skirmish) 5' && of(both, 'Made Cache') === 'Mission: Made Node (Caches), Mars (Caches) A 5' && of(both, 'Made Event Part') === 'Activity: Recall: Week 1 5' &&
+      D.sourcesFor(both, 'Made Relic Part')[0].relic === 'Requiem II' && of(both, 'Made Tau Thing') === 'Bounty: Fornax Docks bounty, level 55-60, Final stage 21.05' && D.sourcesFor(both, 'Made Tau Thing')[0].amount === 10 &&
+      of(both, 'Made Sigil') === 'Enemy: Made Boss 10' && of(both, 'Lith Z1 Relic') === 'Enemy: Made Beast 4' && D.sourcesFor(both, 'Made Offering')[0].cost === '100 standing' &&
+      of(alone, 'Copy Only Part') === 'Mission: Made Node, Mars (Survival) A 100' && of(alone, 'Made Sigil') === 'Enemy: Made Boss 10' && of(alone, 'Made Bounty Part') === 'Bounty: Cetus bounty, level 5-15, Stage 1 A 20' &&
+      D.buildDropIndex(null, null).size === 0 && D.buildDropIndex(null, de).size > 5 && D.buildDropIndex(copy, { sections: null }).size === alone.size;
+  });
+  T('drops: a star chart place lists what it gives by rotation, its caches and extra rewards marked; a Railjack mission by its Proxima; no other planet\'s place', () => {
+    const row = (r, n, c) => [r, null, n, c], index = D.buildDropIndex({}, { sections: { missionRewards: [
+      { title: 'Mars/Made Node (Survival)', rows: [row('B', 'Second', 10), row('A', 'Rarer', 5), row('A', '100 Endo', 50)] }, { title: 'Mars/Made Node (Caches)', rows: [row('A', 'Hidden', 20)] },
+      { title: 'Venus/Made Node (Spy)', rows: [row('A', 'Elsewhere', 20)] }, { title: 'Mars/Made Node Two (Spy)', rows: [row('A', 'Other Place', 20)] }, { title: 'Earth/Made Strait (Skirmish) Extra', rows: [row(null, 'Hull', 6)] }] } });
+    const say = (n, p) => D.givenAt(index, n, p).map(r => [r.item, r.rotation, r.amount, r.chance, r.part].join(' ')).join('; ');
+    return say('Made Node', 'Mars') === 'Endo A 100 50 Survival; Rarer A 1 5 Survival; Second B 1 10 Survival; Hidden A 1 20 Caches' && say('Made Strait', 'Earth Proxima') === 'Hull  1 6 Extra' &&
+      say('Nowhere', 'Mars') === '' && D.givenAt(null, 'Made Node', 'Mars').length === 0;
+  });
+  T('drops: a bounty is named by its place and level, not by the key of its table', () => D.bountyName('Level  55 - 60 WF1999 Bounty') === 'Hex bounty, level 55-60' && D.bountyName('Level  65 - 70 Entrati Lab Bounty') === "Albrecht's Laboratories bounty, level 65-70" &&
+    D.bountyName('Level 40 - 60 PROFIT-TAKER - PHASE 2') === 'Profit-Taker, phase 2, level 40-60' && D.bountyName('Level 30 - 40 Isolation Vault') === 'Isolation Vault, level 30-40' && D.bountyName('First Completion') === 'Profit-Taker bounty, first completion' &&
+    D.bountyName('constructor') === 'constructor' && D.bountyName('') === 'Bounty');
 })(window.PantheonTest);

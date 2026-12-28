@@ -517,7 +517,7 @@ function plannerEvaluator(w, status, ownedOnly) {
   const uptime = (a, c, perks) => {
     if (!fromCharge) return { share: setShare, text: 'Incarnon form ' + Math.round(setShare * 100) + '% of the time (your setting)' };
     const P = PantheonPlanner, I = typeof PantheonIncarnon !== 'undefined' ? PantheonIncarnon : null;
-    const u = mForm ? P.meleeUptime(mForm.seconds, mForm.entryCombo || 6, c.result, f, (Number(c.result.fireRate) || 0) * (Number(c.result.strikeFactor) || 1))
+    const u = mForm ? P.meleeUptime(mForm.seconds, mForm.entryCombo || 6, c.result, f, (Number(c.result.fireRate) || 0) * (Number(c.result.strikeFactor) || 1) * ((c.reach && c.reach.pointsPerHit) || 1))
       : P.incarnonUptime(w.name, extras && extras.incarnon, a.result, c.result, (Number(f.weakPointShare) || 0) / 100, I ? I.chargeGainScale(perks) : 1);
     return u || { share: setShare, fromSetting: true, text: 'Incarnon form ' + Math.round(setShare * 100) + '% of the time (its charge rule is not in the wiki\'s data: your setting)' };
   };
@@ -693,7 +693,8 @@ function plannerEvaluatorMode(w, status, formMode, extra) {
       if (style && style.style === 'heavySlam') src.push({ kind: 'judgement', what: 'the swings between heavy slams keep a swing\'s reach' });
     }
     const reach = { singleDps, crowdDps, share: crowd.size > 1 ? Number(crowd.share) || 0 : 0, size: crowd.size, targets: rc.targets, lines: lines.concat(extraText ? [extraText] : []),
-      style: [style && style.text ? style.text : '', reloadText].filter(Boolean).join('; '), hitsFactor: style ? style.hitsFactor : 1, stanceCc };
+      style: [style && style.text ? style.text : '', reloadText].filter(Boolean).join('; '), hitsFactor: style ? style.hitsFactor : 1, stanceCc,
+      pointsPerHit: style && style.stance && style.hitsFactor > 0 ? style.dmgFactor / style.hitsFactor : 1 };   // (combo points: the stance's multiplier)
     const hitsPerSecond = (Number(r.fireRate) || 0) * (Number(r.multishot) || 1) * (Number(r.strikeFactor) || 1);
     return Object.assign({}, ev, { result: r, dps: P.blendReach(singleDps, crowdDps, reach.share), capped: rawSingle > capOne, reach, sources: P.mergeSources(src),
       hitsToKill: hp > 0 && singleDps > 0 ? Math.max(1, hitsPerSecond * hp / singleDps) : 1 });

@@ -30,14 +30,14 @@ async function deCheckRun(meta, inv, opts) {
   try { kept = await api('/api/account/de-check?key=' + meta.key); } catch (e) { kept = null; }
   deCheckState.watch = (kept && kept.watch) || null;
   if (kept && kept.days) deCheckState.days = kept.days;
-  let copies = [];
-  try { copies = (await api('/api/account/profile-stats?key=' + meta.key)).copies || []; } catch (e) { copies = []; }
+  let copies = null;   // null: could not be read, so what they would show is missing and the day's report is not kept
+  try { copies = (await api('/api/account/profile-stats?key=' + meta.key)).copies || []; } catch (e) { copies = null; }
   const snapshotAt = Number(meta.sourceTime) || Number(meta.importedAt) || 0;
   const byId = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById : null;
   const A = typeof PantheonAccount !== 'undefined' ? PantheonAccount : null;
   const knownItem = byId ? id => byId.has(id) : null;
   const report = PantheonDeCheck.compare({
-    profile, inventory: inv, snapshotAt, copies,
+    profile, inventory: inv, snapshotAt, copies: copies || [],
     ledger: typeof accountMissions !== 'undefined' ? accountMissions : [],
     names: id => (byId && byId.get(id) ? byId.get(id).name : null),
     knownItem,
@@ -47,7 +47,7 @@ async function deCheckRun(meta, inv, opts) {
   const byRecord = !!(opts && opts.fill === false);
   const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : byRecord ? { inv, filled: Number(opts.filled) || 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt, { knownItem });
   Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, ranAt: Date.now(), filled: laid.filled, problem: '' });
-  if (deCheckState.savedFor !== profile.fetchedAt + '|' + snapshotAt) deCheckSave(meta.key, report, laid.filled, kept, snapshotAt);
+  if (copies && deCheckState.savedFor !== profile.fetchedAt + '|' + snapshotAt) deCheckSave(meta.key, report, laid.filled, kept, snapshotAt);
   return laid.inv;
 }
 

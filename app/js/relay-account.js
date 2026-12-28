@@ -155,6 +155,7 @@ async function relayForget() {
     if (b.error === 'cooling_off') throw new Error('Not yet: the relay waits 72 hours after a PC is added or removed' + (b.until ? ', until ' + PantheonFormat.when(b.until, 'datetime') : '') + '.');
     throw new Error(relayError(r));
   }
+  if (typeof postsBrowserKeep === 'function' && postsBrowserMine().length) await postsBrowserKeep([]);   // the relay signed them out
   social.me = PantheonReport.forgetLocal(social.me);
   await socialSaveMe();
   try { if (typeof HELP_KEY !== 'undefined') localStorage.removeItem(HELP_KEY); } catch (e) { /* storage off */ }

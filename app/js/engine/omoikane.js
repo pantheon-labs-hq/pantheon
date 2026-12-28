@@ -27,6 +27,7 @@
   //   creditsPerDay: the measured pace (PantheonSeshat.flows), or null;
   //   bought(id): { each, text } for gear the Market sells built (PantheonGoals.plan's opts.bought): its goal is a purchase;
   //   comesWith(id): { ids } for gear that comes with other gear (PantheonGoals.plan's opts.comesWith): its path is that gear's.
+  //   blueprintPrice(id): { each } for a blueprint that is only bought, for credits (PantheonGoals.plan's opts.blueprintPrice).
   //   noWay(id): true for a thing with no known recipe or shop (the page's Ganesha says): its goal is 'unknown', ranked
   //   last, with nothing missing or to buy, and one line of advice names such goals.
   // Returns { rows, advice, order }.
@@ -39,7 +40,7 @@
   function counsel(goals, index, account, opts) {
     opts = opts || {};
     const name = opts.name || (id => String(id).split('/').pop());
-    const planOpts = { gathered: opts.gathered, masteryOf: opts.masteryOf, bought: opts.bought, comesWith: opts.comesWith };
+    const planOpts = { gathered: opts.gathered, masteryOf: opts.masteryOf, bought: opts.bought, comesWith: opts.comesWith, blueprintPrice: opts.blueprintPrice };
     const active = (goals || []).filter(g => g && g.item && !g.done);
     const plan = G().plan(active, index, account, planOpts);
     const rows = active.map((goal, i) => {
@@ -96,11 +97,13 @@
       say('parts', r.goal, 'Start ' + (r.parts.length === 1 ? 'a part' : r.parts.length + ' parts') + ' of ' + label(r.goal) + ': ' + names(r.parts.map(n => n.id), name, 4),
         'Everything ' + PantheonFormat.word(r.parts.length, 'it needs', 'they need') + ' is in hand, and the Foundry works while you play.' + (r.missingKinds ? ' The goal still needs ' + r.missingKinds + PantheonFormat.word(r.missingKinds, ' other thing.', ' other things.') : ''));
     }
-    // Credits the builds of the goals have not claimed: a purchase in credits beyond that eats into them.
-    const freeCredits = Math.max(0, plan.credits.held - plan.credits.needed);
+    // Credits the goals have not claimed: a purchase in credits beyond that eats into them. (A blueprint's price that the
+    // goals' sum already holds is not taken from them twice.)
+    const freeCredits = plan.credits.held - plan.credits.needed;
     for (const r of rows) for (const b of r.buy) {
+      const counted = (r.missing.find(m => m.id === b.id) || {}).credits || 0;
       say('buy', r.goal, 'Buy ' + name(b.id) + (b.count > 1 ? ' ×' + b.count : '') + ' for ' + label(r.goal),
-        'It is always sold' + (b.offer.shop ? ' (' + b.offer.shop + ')' : '') + ' for ' + Math.round(b.cost).toLocaleString(PantheonFormat.locale()) + ' ' + b.offer.currency + ', which you hold.' + (b.offer.currency === 'credits' && b.cost > freeCredits ? ' The builds of your goals want those credits too, so it puts them further short.' : '') + ' It may also drop.');
+        'It is always sold' + (b.offer.shop ? ' (' + b.offer.shop + ')' : '') + ' for ' + Math.round(b.cost).toLocaleString(PantheonFormat.locale()) + ' ' + b.offer.currency + ', which you hold.' + (b.offer.currency === 'credits' && b.cost > Math.max(0, freeCredits + counted) ? ' The builds of your goals want those credits too, so it puts them further short.' : '') + ' It may also drop.');
     }
     for (const f of opts.found || []) if (f && f.text) say('world', null, f.text, 'It is in the world right now and serves a goal' + (f.to ? '; it ends, so it comes before things that can wait.' : '.'));
     for (const r of rows) if (r.stage === 'credits') {

@@ -217,7 +217,7 @@ function Save-PantheonLookShot {
     try {
         Save-PantheonLookPicture -Settings $Settings -Key $shot.key -Item $shot.item -Config $shot.config -Bitmap $bitmap -NowMs $NowMs
         $out.ok = $true
-    } catch { $out.reason = 'The picture couldn''t be kept: ' + $_.Exception.Message; return [pscustomobject]$out }
+    } catch { $out.reason = 'The picture couldn''t be kept: ' + ($_.Exception.Message -replace '^PantheonFileHeld: ', ''); return [pscustomobject]$out }
     Clear-PantheonLookShot
     return [pscustomobject]$out
 }
@@ -231,8 +231,9 @@ function Save-PantheonLookPicture {
     # no metadata (no time, no place, no path).
     $tmp = $path + '.new'
     $Bitmap.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
-    Move-PantheonFileOver -From $tmp -To $path
-    Set-PantheonLookIndex -Path $path -Item $Item -Config $Config -NowMs $NowMs
+    # The list of pictures first: when it can't be written, the picture before stays, and so does what the list says of it.
+    try { Set-PantheonLookIndex -Path $path -Item $Item -Config $Config -NowMs $NowMs; Move-PantheonFileOver -From $tmp -To $path }
+    catch { try { [System.IO.File]::Delete($tmp) } catch { }; throw }
 }
 
 function Get-PantheonLookPicture {
@@ -248,7 +249,7 @@ function Remove-PantheonLookPicture {
     param($Settings, [string]$Key, [string]$Item, $Config)
     $path = Get-PantheonLookPicturePath -Settings $Settings -Key $Key -Item $Item -Config $Config
     if (-not $path) { return $false }
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force; Set-PantheonLookIndex -Path $path -Remove; return $true }
+    if (Test-Path -LiteralPath $path) { Set-PantheonLookIndex -Path $path -Remove; Remove-Item -LiteralPath $path -Force; return $true }
     return $false
 }
 
@@ -257,9 +258,9 @@ function Get-PantheonLookIndex {
     param([string]$Dir)
     $file = Join-Path $Dir 'index.json'
     $out = @{}
-    if (-not (Test-Path -LiteralPath $file)) { return $out }
+    $j = Read-PantheonOwnFile -Path $file
+    if (-not $j) { return $out }
     try {
-        $j = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json
         foreach ($p in $j.PSObject.Properties) {
             if ($p.Name -match '^[0-9a-f]{20}-([0-9]|1[0-5])\.png$' -and [string]$p.Value.item -match '^/Lotus/[A-Za-z0-9_/]{1,200}$') {
                 $out[$p.Name] = [ordered]@{ item = [string]$p.Value.item; config = [int]$p.Value.config; at = [long]$p.Value.at }
@@ -274,10 +275,7 @@ function Set-PantheonLookIndex {
     $dir = Split-Path $Path; $name = Split-Path $Path -Leaf
     $idx = Get-PantheonLookIndex -Dir $dir
     if ($Remove) { [void]$idx.Remove($name) } else { $idx[$name] = [ordered]@{ item = $Item; config = [int]$Config; at = $NowMs } }
-    $tmp = Join-Path $dir 'index.json.new'
-    [System.IO.File]::WriteAllText($tmp, ($idx | ConvertTo-Json -Depth 3 -Compress), (New-Object System.Text.UTF8Encoding($false)))
-    $dest = Join-Path $dir 'index.json'
-    Move-PantheonFileOver -From $tmp -To $dest
+    Save-PantheonOwnFile -Path (Join-Path $dir 'index.json') -Json ($idx | ConvertTo-Json -Depth 3 -Compress)
 }
 
 # A PNG with only the chunks that draw it (IHDR, PLTE, tRNS, IDAT, IEND): no text, time, EXIF or anything else.

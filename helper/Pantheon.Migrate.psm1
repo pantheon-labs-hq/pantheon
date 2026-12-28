@@ -4,7 +4,8 @@
 # in <data>\migrations.json beside the list of migrations done. When a file's shape changes, the change is a numbered
 # migration in $script:PantheonMigrations, run once at the helper's start, in order, with a copy of every file it
 # touches kept first (<data>\backups\migrations\<id>\). A migration that fails puts its files back as they were, is
-# recorded as failed, and stops the ones after it (they may build on it); Pantheon still starts.
+# recorded as failed, and stops the ones after it (they may build on it); Pantheon still starts. One cut off half way (a
+# power cut) is told by the mark in its backup folder: the next start puts the copies back first, then runs it again.
 # What it refuses: a migration id out of order or used twice (Test-PantheonMigrationList), a store name with a folder
 # in it. It reads and writes only the folders it is given; it sends nothing.
 
@@ -67,32 +68,60 @@ function Get-PantheonMigrationAccounts {
     return @($keys.Keys | Sort-Object)
 }
 
+$script:MigrationMark = 'running.mark'
+function Get-PantheonMigrationFiles {
+    # A migration's files in one pair of folders, each with its copy's place in Backup: @{ file; copy }.
+    param($Migration, [string]$ConfigRoot, [string]$DataRoot, [string]$Backup)
+    return @(foreach ($f in @($Migration['files'])) {
+        if ($f) { @{ file = (Resolve-PantheonMigrationPath -ConfigRoot $ConfigRoot -DataRoot $DataRoot -Name $f); copy = (Join-Path $Backup (($f -replace '^data:', 'data_') -replace '[\\/]', '_')) } }
+    })
+}
+
+function Restore-PantheonMigrationFiles {
+    # Each file as its copy has it; one with no copy was not there before, and goes.
+    param($Files)
+    foreach ($k in @($Files)) {
+        if (Test-Path -LiteralPath $k.file) { Remove-Item -LiteralPath $k.file -Recurse -Force }
+        if (Test-Path -LiteralPath $k.copy) { Copy-Item -LiteralPath $k.copy -Destination $k.file -Recurse -Force }
+    }
+}
+
+function Complete-PantheonMigrationRun {
+    # A run that did its work: written down in migrations.json first, then its mark goes. Cut off between the two, it is done
+    # and never looked at again.
+    param([string]$DataRoot, $State, $Done, [string]$Backup)
+    $State.done = @($Done)
+    Write-PantheonMigrationState -DataRoot $DataRoot -State $State
+    $mark = Join-Path $Backup $script:MigrationMark
+    if (Test-Path -LiteralPath $mark) { Remove-Item -LiteralPath $mark -Force }
+}
+
 function Invoke-PantheonMigrationRun {
     # One run of a migration in one pair of folders, with its files copied first to Backup: '' when done, else the
     # problem (the files it touched put back as they were, none it made left behind).
     param($Migration, [string]$ConfigRoot, [string]$DataRoot, [string]$Backup, [long]$NowMs, [string]$Account = '')
+    # (2026-12-27) The mark stands from the moment every file is copied until the run is written down as done
+    # (Complete-PantheonMigrationRun). Found here, that run was cut off: its copies are the good files, and what lies in their
+    # place may be half changed. Without this the half changed files were copied over the good ones.
+    $mark = Join-Path $Backup $script:MigrationMark
+    if (Test-Path -LiteralPath $mark) { Restore-PantheonMigrationFiles -Files (Get-PantheonMigrationFiles -Migration $Migration -ConfigRoot $ConfigRoot -DataRoot $DataRoot -Backup $Backup) }
     if (Test-Path -LiteralPath $Backup) { Remove-Item -LiteralPath $Backup -Recurse -Force }
     New-Item -ItemType Directory -Path $Backup -Force | Out-Null
     # An account has both its folders (one may not exist yet: an account seen only in the config folder).
     if ($Account) { foreach ($r in @($ConfigRoot, $DataRoot)) { if (-not (Test-Path -LiteralPath $r)) { New-Item -ItemType Directory -Path $r -Force | Out-Null } } }
-    $kept = @()
-    foreach ($f in @($Migration['files'])) {
-        if (-not $f) { continue }
-        $src = Resolve-PantheonMigrationPath -ConfigRoot $ConfigRoot -DataRoot $DataRoot -Name $f
-        $copy = Join-Path $Backup (($f -replace '^data:', 'data_') -replace '[\\/]', '_')
-        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $copy -Recurse -Force; $kept += , @($src, $copy, $true) }
-        else { $kept += , @($src, $copy, $false) }
+    foreach ($k in (Get-PantheonMigrationFiles -Migration $Migration -ConfigRoot $ConfigRoot -DataRoot $DataRoot -Backup $Backup)) {
+        if (Test-Path -LiteralPath $k.file) { Copy-Item -LiteralPath $k.file -Destination $k.copy -Recurse -Force }
     }
+    [IO.File]::WriteAllText($mark, [string]$NowMs, $script:Utf8NoBom)
     $cr = $ConfigRoot; $dr = $DataRoot
     $ctx = [pscustomobject]@{ ConfigRoot = $ConfigRoot; DataRoot = $DataRoot; NowMs = $NowMs; Account = $Account
         Path = { param([string]$Name) if ($Name.StartsWith('data:')) { Join-Path $dr $Name.Substring(5) } else { Join-Path $cr $Name } }.GetNewClosure() }
     try { & $Migration['run'] $ctx | Out-Null; return '' }
     catch {
-        foreach ($k in $kept) {
-            if (Test-Path -LiteralPath $k[0]) { Remove-Item -LiteralPath $k[0] -Recurse -Force }
-            if ($k[2]) { Copy-Item -LiteralPath $k[1] -Destination $k[0] -Recurse -Force }
-        }
-        return [string]$_.Exception.Message
+        $why = [string]$_.Exception.Message
+        Restore-PantheonMigrationFiles -Files (Get-PantheonMigrationFiles -Migration $Migration -ConfigRoot $ConfigRoot -DataRoot $DataRoot -Backup $Backup)
+        Remove-Item -LiteralPath $mark -Force
+        return $why
     }
 }
 
@@ -189,6 +218,7 @@ function Invoke-PantheonMigrations {
                 $problem = Invoke-PantheonMigrationRun -Migration $m -ConfigRoot $cfgA -DataRoot $dataA -Backup (Join-Path $backupRoot $key) -NowMs $NowMs -Account $key
                 if ($problem) { $problem = "account $($key): $problem"; break }
                 [void]$done.Add([pscustomobject]@{ id = $m['id']; what = $m['what']; at = $NowMs; ok = $true; account = $key })
+                Complete-PantheonMigrationRun -DataRoot $DataRoot -State $state -Done $done -Backup (Join-Path $backupRoot $key)
             }
         } else {
             $problem = Invoke-PantheonMigrationRun -Migration $m -ConfigRoot $ConfigRoot -DataRoot $DataRoot -Backup $backupRoot -NowMs $NowMs
@@ -196,6 +226,7 @@ function Invoke-PantheonMigrations {
         if (-not $problem) {
             [void]$done.Add([pscustomobject]@{ id = $m['id']; what = $m['what']; at = $NowMs; ok = $true })
             if ($m['store'] -and $m['to']) { $state.stores[[string]$m['store']] = [int]$m['to'] }
+            Complete-PantheonMigrationRun -DataRoot $DataRoot -State $state -Done $done -Backup $backupRoot
             $result.ran += $m['id']
         } else {
             [void]$done.Add([pscustomobject]@{ id = $m['id']; what = $m['what']; at = $NowMs; ok = $false; problem = $problem })

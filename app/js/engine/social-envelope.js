@@ -233,6 +233,11 @@
     'doc.snapshot': { fields: ['group', 's', 'got'], ok: d => GROUP_ID(d.group) && DOC_TEXT(d.s) && GOT(d.got) },
     'doc.again': { fields: ['group', 'sv'], ok: d => GROUP_ID(d.group) && DOC_TEXT(d.sv) }
   });
+  // (2026-12-27, linked-pcs.js) A change to the friend list, sealed from a player to their own other PCs. dev: the PC that
+  // made it; state: friend, gone (removed), blocked, open (unblocked).
+  Object.assign(KINDS, {
+    'pc.contact': { fields: ['dev', 'id', 'state', 'at', 'card'], ok: d => B64(d.dev, 32) && B64(d.id, 32) && ['friend', 'gone', 'blocked', 'open'].includes(d.state) && INT(d.at, 1) && (d.card === undefined || OBJ(d.card)) }
+  });
   // Content bytes for a kind and its data.
   function contentBytes(kind, data, re) {
     const o = { k: kind, kv: 1, d: data || {} };

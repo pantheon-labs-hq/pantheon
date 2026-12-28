@@ -226,6 +226,7 @@
     const ff = I.tiersFor('Torid')[0].find(x => x.name === 'Final Fusillade');
     const dl = I.derivePerks([ff], { res: { magazine: 5 }, base: { multishot: 1 } });
     // Headcracker: +7.5% fire rate per stack, 10 max, 4 s, 50% chance: 10 hits/s x 40% headshots x 0.5 x 4 s = 8 stacks: +60%.
+    const mm = I.tiersFor('Felarx')[1].find(x => x.name === 'Mounting Momentum'), momentum = inForm => I.derivePerks([mm], { res: { magazine: 6 }, inForm, base: {} }).sum.fireRate || 0;
     const hc = I.tiersFor('Ballistica')[0].find(x => x.name === 'Headcracker');
     const dhc = I.derivePerks([hc], { res: { fireRate: 10, multishot: 1 }, hs: 0.4, base: {} });
     // Devouring Attrition at 20% crit, x2: avg crit 1.2; non-crits 80% x 0.5 x 20 = 8 extra: finalDamage + 8 / 1.2.
@@ -237,7 +238,7 @@
     const furis = P.reach([{ name: 'Incarnon Form', shotType: 'Hit-Scan', falloff: null, share: 1, rule: P.reachRule('Furis', 'Incarnon Form', 0) }], { crowd: { size: 10, spacing: 2 }, punchThrough: 0 });
     return close(off.totalDamage, 22) && close(on.totalDamage, 56) && I.perksSum([fatal], false, [], {}).damagePerStatusType === 0.4 &&
       close(dh.sum.finalDamage, 1 / 3) && close(dl.sum.multishot, 0.6) && close(dhc.sum.fireRate, 0.6) && close(da.sum.finalDamage, 8 / 1.2) &&
-      skana.sum.damage === 1 && bo.sum.range === 4 && conv.damagePerShot[0] === 0 && conv.damagePerShot[1] === 40 && I.meleeFormOf('Braton') === null &&
+      close(momentum(false), 0.6) && momentum(true) === 0 && skana.sum.damage === 1 && bo.sum.range === 4 && conv.damagePerShot[0] === 0 && conv.damagePerShot[1] === 40 && I.meleeFormOf('Braton') === null &&
       close(furis.crowd, 2) && I.avgStacks(10, 5) === (0 + 1 + 2 + 3 + 4 + 5 * 5) / 10 && I.tiersFor('Thalys').length === 4 && Object.keys(I.WHEN).length === 12;
   });
 

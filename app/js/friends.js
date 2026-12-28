@@ -174,7 +174,7 @@ async function openShareDialog() {
   if (!shareState.picks) shareState.picks = new Set(S.PICKS.filter(p => p.on).map(p => p.id));
   if (shareState.name === null) shareState.name = await shareDefaultName();
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  if (meta && typeof janusLoad === 'function' && janusData.for === null) { try { await janusLoad(meta); } catch (e) { } }
+  if (meta && typeof janusLoad === 'function' && (janusData.for === null || readFailed('janus'))) { try { await janusLoad(meta); } catch (e) { } }
   const dlg = el('dialog', { class: 'share-dialog', 'aria-label': 'Share my account' });
   const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
   const name = el('input', { class: 'field', type: 'text', maxlength: '40', value: shareState.name, 'aria-label': 'Your in-game name', placeholder: 'Your in-game name' });
@@ -244,7 +244,7 @@ async function openShareDialog() {
 async function friendsLoadList() {
   if (friendView.busy) return;
   friendView.busy = true;
-  try { friendView.list = (await api('/api/friends')).friends || []; } catch (e) { friendView.list = []; friendView.message = 'Could not read the friends list: ' + ((e && e.message) || e); }
+  try { friendView.list = (await api('/api/friends')).friends || []; } catch (e) { friendView.list = friendView.list || []; friendView.message = 'Could not read the friends list: ' + ((e && e.message) || e); }
   friendView.busy = false;
   if (current === 'friends') show('friends');
 }

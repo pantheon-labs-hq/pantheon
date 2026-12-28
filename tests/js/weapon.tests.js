@@ -102,7 +102,10 @@
 
   // --- targets (codex 6-8) ---
   const lancer = { General: { Faction: 'Grineer' }, Stats: { Health: 100, Armor: 100, Shield: 0, BaseLevel: 1 } };
-  T('enemy at its base level keeps its base stats', () => { const e = W.scaleEnemy(lancer, 1, false); return near(e.health, 100) && near(e.armor, 100); });
+  T('enemy at its base level keeps its base stats, but armour starts at 200 (Update 36), and none stays none', () => {
+    const e = W.scaleEnemy(lancer, 1, false), bare = W.scaleEnemy({ General: { Faction: 'Corpus' }, Stats: { Health: 60, Shield: 150, BaseLevel: 1 } }, 1, false);
+    return near(e.health, 100) && e.armor === 200 && bare.armor === 0;
+  });
   // (s54) Seen in the Simulacrum, 2026-11-30: a Lato with Target Cracker, a critical head hit of 1,594 where the plain
   // multiplier 1.8 x 1.6 = 2.88 gives 1,596.7.
   T('The base critical multiplier is kept in the game\'s 12-bit steps before mods: a Lato\'s 1.8 is 1.79731 and with +60% critical damage 2.8757; a multiplier that is a whole step (2.0, 3.0) hardly moves; it is held between 0 and 32', () => {
@@ -140,15 +143,15 @@
   } };
   T('weakness x1.5 / resistance x0.5 / neutral x1', () => W.typeMultiplier(table, 'Impact', 'Grineer') === 1.5 && W.typeMultiplier(table, 'Heat', 'Kuva Grineer') === 0.5 && W.typeMultiplier(table, 'Heat', 'Corpus') === 1);
   T('Heat is weak against shields', () => W.typeMultiplier(table, 'Heat', 'Shield') === 0.5);
-  T('Toxin bypasses only Tenno shields, not enemy shields', () => !W.bypasses(table, 'Toxin', 'Shield'));
+  T('the wiki\'s table lists Toxin as passing a Tenno\'s shields only (enemies\' shields: skipsShields, in damage-sources.tests.js)', () => !W.bypasses(table, 'Toxin', 'Shield'));
   T('Bane of Grineer also counts on Kuva Grineer', () => W.baneFor({ Grineer: 1.3 }, 'Kuva Grineer') === 1.3 && W.baneFor({ Grineer: 1.3 }, 'Corpus') === 1);
 
-  // Braton + Serration vs 300 armour Grineer, no shields: armour factor 1 - 0.9 x 300/2700 = 0.9;
-  // Impact x1.5, others x1: (21.8625 x 1.5 + 21.8625 x 2) x 0.9 = 68.866875 per shot before crit.
+  // Braton + Serration vs 300 armour Grineer, no shields: armour factor 1 - 0.9 x sqrt(300 / 2700) = 0.7;
+  // Impact x1.5, others x1: (21.8625 x 1.5 + 21.8625 x 2) x 0.7 = 53.563125 per shot before crit.
   const v = W.versusTarget(b1, { faction: 'Grineer', health: 1000, shield: 0, armor: 300 }, table, 0);
-  T('armour 300 -> factor 0.9', () => near(v.armorFactor, 0.9));
-  T('per shot to health with weakness and armour, x avg crit', () => near(v.perShotToHealth, 68.866875 * 1.072));
-  T('time to kill = health / health DPS', () => near(v.ttk, 1000 / (68.866875 * 1.072 * 8.75)));
+  T('armour 300 -> factor 0.7', () => near(v.armorFactor, 0.7));
+  T('per shot to health with weakness and armour, x avg crit', () => near(v.perShotToHealth, 53.563125 * 1.072));
+  T('time to kill = health / health DPS', () => near(v.ttk, 1000 / (53.563125 * 1.072 * 8.75)));
   T('armour strip 100% removes the reduction', () => near(W.versusTarget(b1, { faction: 'Grineer', health: 1, shield: 0, armor: 300 }, table, 100).armorFactor, 1));
   T('nothing left out silently: result lists what it does not model', () => b1.notModelled.includes('status damage over time'));
   // Mod audit: what of a mod's text reaches the numbers.
@@ -409,7 +412,7 @@
     const high = W.hitNumbers(cc([am('P', ['+1400% Critical Chance'])], {}), dummy, dtPlain, 0), hrow = k => high.rows.find(x => x.key === k);
     const shielded = W.hitNumbers(cc([], {}), { faction: 'Corpus', health: 1e6, shield: 500, armor: 0 }, dtPlain, 0);
     const melee = W.hitNumbers(me([mm('Maiming Strike', ['+150% Critical Chance for Slide Attack'])]), dummy, dtPlain, 0), mrow = k => melee.rows.find(x => x.key === k);
-    return near(armoured.toHealth, p0 * (1 - 0.9 * 300 / 2700)) && near(hrow('body1').chance, 0.5) && near(hrow('body2').chance, 0.5) && hrow('body0').chance === 0 &&
+    return near(armoured.toHealth, p0 * 0.7) && near(hrow('body1').chance, 0.5) && near(hrow('body2').chance, 0.5) && hrow('body0').chance === 0 &&
       near(hrow('body2').value, p0 * 3) && hrow('body2').colour === 'orange' && shielded.rows.some(x => x.key === 'body0s' && x.colour === 'cyan' && x.layer === 'shield') &&
       near(mrow('heavy0').value, melee.toHealth * 5) && near(mrow('slide0').value, melee.toHealth * 2) && near(mrow('slide1').chance, 0.5) && !mrow('weak0');
   });

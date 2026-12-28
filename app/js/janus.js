@@ -13,9 +13,13 @@ async function janusLoad(meta) {
   if (janusData.busy || janusData.for === stamp) return;
   janusData.busy = true;
   try {
-    const [h, c] = await Promise.all([api('/api/account/history?key=' + meta.key + '&limit=2000').catch(() => ({ history: [] })),
-      api('/api/account/profile-stats?key=' + meta.key).catch(() => ({ copies: [] }))]);
-    janusData.history = h.history || []; janusData.copies = c.copies || []; janusData.for = stamp;
+    // (2026-12-27) A part that could not be read is not "no records": this account's earlier ones stay, the page says so
+    // and it is read again.
+    const same = String(janusData.for || '').split('|')[0] === meta.key || janusData.key === meta.key, none = () => null;
+    const [h, c] = await Promise.all([api('/api/account/history?key=' + meta.key + '&limit=2000').catch(none), api('/api/account/profile-stats?key=' + meta.key).catch(none)]);
+    janusData.history = h ? h.history || [] : (same && janusData.history) || []; janusData.copies = c ? c.copies || [] : (same && janusData.copies) || [];
+    janusData.for = stamp; janusData.key = meta.key;
+    readDone('janus', !!h && !!c, async () => { const now = currentAccountMeta(); if (now) { janusData.for = ''; await janusLoad(now); } });
   } finally { janusData.busy = false; }
   if (current === 'janus') show('janus');
 }
@@ -126,6 +130,7 @@ function renderJanus() {
   if (!account || !meta) { parts.push(noAccountLine('This page shows your own numbers, so it needs your account.')); return parts; }
   if (janusData.for === null) { janusLoad(meta); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your records\u2026')); return parts; }
   janusLoad(meta);   // (read again after a new import; kept otherwise)
+  if (readFailed('janus')) parts.push(el('p', { class: 'dim', role: 'status' }, 'Some of your records ' + READ_FAILED_WORDS + ' Until then these numbers can be too low.'));
   const n = nornsTabs();
   parts.push(subTabs('janus', [
     { id: 'week', label: 'Week', draw: () => janusSpan('week') },

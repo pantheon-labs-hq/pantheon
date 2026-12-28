@@ -25,7 +25,7 @@ $failed = 0
 $check = { param($what, $ok, $more) if ($ok) { Write-Output "ok   $what" } else { $script:failed++; Write-Output "FAIL $what  $more" } }
 try {
     # The modules the thread loads, copied aside with the picture type left out and the enlarging played (nothing else changed).
-    foreach ($f in 'Pantheon.Watch.psm1', 'Pantheon.Retry.psm1', 'Pantheon.FilePlace.psm1', 'PantheonJs.cs') { Copy-Item (Join-Path $helper $f) $tmp }
+    foreach ($f in 'Pantheon.Watch.psm1', 'Pantheon.Retry.psm1', 'Pantheon.WebRead.psm1', 'Pantheon.FilePlace.psm1', 'PantheonJs.cs') { Copy-Item (Join-Path $helper $f) $tmp }
     $m = [IO.File]::ReadAllText((Join-Path $helper 'Pantheon.RivenScreen.psm1')).Replace("`r`n", "`n").Replace('[System.Drawing.Bitmap]$', '$')
     $cut = [regex]::Replace($m, '(?s)function Copy-PantheonRivenEnlarged \{.*?\n\}\n', "function Copy-PantheonRivenEnlarged { param(`$Bitmap, `$By) return (New-Object Pantheon.FakePic -Property @{ Part = `$Bitmap.Part; Screen = `$Bitmap.Screen; By = `$By }) }`n")
     if ($cut -eq $m) { throw 'the enlarging was not found in the module' }

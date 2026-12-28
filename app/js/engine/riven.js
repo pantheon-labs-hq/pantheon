@@ -17,8 +17,13 @@
   const TYPE_FOR_CLASS = { Rifle: 'LotusRifleRandomModRare', Bow: 'LotusRifleRandomModRare', Sniper: 'LotusRifleRandomModRare',
     Shotgun: 'LotusShotgunRandomModRare', Pistol: 'LotusPistolRandomModRare', Melee: 'PlayerMeleeWeaponRandomModRare', Archgun: 'LotusArchgunRandomModRare' };
 
+  // A Kitgun's and a Zaw's own (by modular.js's kind).
+  const MODULAR_TYPES = { kitgun: 'LotusModularPistolRandomModRare', zaw: 'LotusModularMeleeRandomModRare' };
+
   // The riven type a weapon takes, as the tail of its ExportUpgrades uniqueName.
   function typeFor(weaponClass) { return TYPE_FOR_CLASS[weaponClass] || null; }
+  // The same for a weapon record: a Kitgun or Zaw by what it is, a beast's claws none, any other by its class.
+  function typeOf(w, weaponClass) { return !w || w.claws ? null : w.modular ? MODULAR_TYPES[w.modular.kind] || null : typeFor(weaponClass); }
 
   // One stat's value (a fraction, e.g. 1.65 for +165%; faction 0.45 for x1.45; Punch Through 2.7 metres).
   function statValue(base, rank, buffs, curses, isCurse, roll) {
@@ -232,7 +237,7 @@
     return out;
   }
 
-  const api = { compareRead, SPLICES, splicesFor, checkSplices, toConfirm, ROLL_MAX, DISPOSITION, SPLICED_TAGS, typeFor, statValue, statRange, kindOf, label, display, fromShown, toShown, toMod, decode, name, splicedTag };
+  const api = { compareRead, SPLICES, splicesFor, checkSplices, toConfirm, ROLL_MAX, DISPOSITION, SPLICED_TAGS, typeFor, typeOf, statValue, statRange, kindOf, label, display, fromShown, toShown, toMod, decode, name, splicedTag };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonRiven = api;
 })(typeof window !== 'undefined' ? window : globalThis);

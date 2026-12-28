@@ -26,7 +26,14 @@ if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwit
 // The browser's copy stays as the quick first paint; the helper's copy wins when it has one, and a browser copy
 // from before this is handed to the helper once.
 let benchesAsked = null;
-function benchesLoad() { if (!benchesAsked) benchesAsked = api('/api/benches').then(r => (r && r.benches) || {}).catch(() => ({})); return benchesAsked; }
+// null: not read (the helper did not answer, or the account was changed meanwhile). That is not "none kept": the asker
+// saves nothing then, and asks again at its next look (2026-12-27; an older browser copy used to be saved over the kept one).
+function benchesLoad() {
+  if (!benchesAsked) {
+    const mine = benchesAsked = api('/api/benches').then(r => (benchesAsked === mine ? (r && r.benches) || {} : null)).catch(() => { if (benchesAsked === mine) benchesAsked = null; return null; });
+  }
+  return benchesAsked;
+}
 function benchKeep(bench, value) { try { postJson('/api/benches/save', { bench, value }).catch(() => {}); } catch (e) { /* no helper: the browser's copy is all there is */ } }
 function operatorForgeValue() { const s = operatorForge; return { prism: s.prism, scaffold: s.scaffold, whole: s.whole, brace: s.brace, ampArcanes: s.ampArcanes, opArcanes: s.opArcanes, school: s.school, artifactMods: s.artifactMods, artifactArcane: s.artifactArcane, focusOff: !!s.focusOff, arcanesOn: !!s.arcanesOn }; }
 function operatorForgePicked() { const s = operatorForge; return !!(s.prism || s.scaffold || s.whole || s.ampArcanes.some(Boolean) || s.opArcanes.some(Boolean) || s.artifactMods.some(Boolean) || s.artifactArcane); }
@@ -35,7 +42,8 @@ function operatorForgeFromHelper() {
   if (operatorForge.helperAsked) return;
   operatorForge.helperAsked = true;
   benchesLoad().then(b => {
-    const k = b && b.operator, s = operatorForge;
+    if (!b) { operatorForge.helperAsked = false; return; }
+    const k = b.operator, s = operatorForge;
     if (!k) { if (operatorForgePicked() && !s.fromAccount) benchKeep('operator', operatorForgeValue()); return; }
     if (s.touched) return;   // changed while the answer was on its way: what the player just set stays
     for (const f of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) s[f] = typeof k[f] === 'string' ? k[f].slice(0, 60) : '';

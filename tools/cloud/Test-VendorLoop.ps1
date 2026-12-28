@@ -15,7 +15,7 @@ Add-Type -TypeDefinition ((@($usings) + @($body)) -join "`n") -Language CSharp
 # The modules the thread loads, copied aside with the picture type left out of their parameters (PowerShell's own
 # System.Drawing would be meant, which does not run on Linux); nothing else in them is changed.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('vendor-loop-' + [guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory $tmp)
-foreach ($f in 'Pantheon.Watch.psm1', 'Pantheon.Retry.psm1', 'Pantheon.FilePlace.psm1', 'Pantheon.VendorPrices.psm1', 'PantheonJs.cs') { [IO.File]::WriteAllText((Join-Path $tmp $f), [IO.File]::ReadAllText((Join-Path $helper $f)).Replace('[System.Drawing.Bitmap]$', '$')) }
+foreach ($f in 'Pantheon.Watch.psm1', 'Pantheon.Retry.psm1', 'Pantheon.WebRead.psm1', 'Pantheon.FilePlace.psm1', 'Pantheon.VendorPrices.psm1', 'PantheonJs.cs') { [IO.File]::WriteAllText((Join-Path $tmp $f), [IO.File]::ReadAllText((Join-Path $helper $f)).Replace('[System.Drawing.Bitmap]$', '$')) }
 Import-Module (Join-Path $tmp 'Pantheon.Watch.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $tmp 'Pantheon.VendorPrices.psm1') -Force -DisableNameChecking
 $old = -not (Get-Command New-PantheonVendorEngine -ErrorAction SilentlyContinue)

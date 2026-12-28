@@ -9,7 +9,12 @@
 #                                 not the names beside it
 #   <ms>-calendar-<found or none>.png    the middle of the window, while the log says the calendar is open
 #   <ms>-calmiss-<why>.png       the same, when a day with prizes got no counts (day<n>_tiles<0 or 1>) or the calendar was lost
-#   <ms>-code-<score>.png         the code as it was found and cut out
+#   <ms>-code-<score>_<numbers>.png      the code as it was found and cut out
+#   <ms>-codemiss-<score>_<numbers>.png  the same when a symbol was not told (0): kinds of their own, so that codes read in
+#                                 full never take their place
+#   <ms>-vault-<consoles told, left to right>_<code>.png   the window in a vault whose code is known, without its
+#                                 edges (the squad's names and the chat stand there)
+#   <ms>-vaultmiss-0_<code>.png  the same while no console is told
 #   <ms>-nocode-0.png             the middle of the window while the vault's chime rang and no code was found
 # Each is cut from a picture the reader has taken already: nothing more is asked of the game, nothing is pressed.
 # How many: the limits below, for each kind; with one full nothing more of it is kept, so the first ones stay as a fair
@@ -23,8 +28,11 @@ $script:ScreenKeepKinds = @{
     'reactant' = @{ most = 24; each = 4; gap = 45000 }
     'calendar' = @{ most = 4; each = 2; gap = 10000 }
     'calmiss' = @{ most = 6; each = 3; gap = 4000 }
-    'code' = @{ most = 8; each = 3; gap = 3000 }
-    'nocode' = @{ most = 4; each = 2; gap = 5000 }
+    'code' = @{ most = 20; each = 3; gap = 3000 }
+    'codemiss' = @{ most = 20; each = 6; gap = 800 }
+    'vault' = @{ most = 16; each = 4; gap = 5000 }
+    'vaultmiss' = @{ most = 16; each = 4; gap = 7000 }
+    'nocode' = @{ most = 10; each = 3; gap = 5000 }
 }
 $script:ScreenKeepDays = 3
 
@@ -42,7 +50,7 @@ function Clear-PantheonScreenKeep {
     if (-not [IO.Directory]::Exists($Root)) { return 0 }
     $gone = 0; $limit = [DateTimeOffset]::UtcNow.AddDays(-$OlderThanDays).ToUnixTimeMilliseconds()
     foreach ($f in [IO.Directory]::GetFiles($Root, '*.png')) {
-        $m = [regex]::Match([IO.Path]::GetFileName($f), '^(\d{13})-(reactant|calendar|calmiss|code|nocode)-[\w.]+\.png$')
+        $m = [regex]::Match([IO.Path]::GetFileName($f), '^(\d{13})-(reactant|calendar|calmiss|code|codemiss|nocode|vault|vaultmiss)-[\w.]+\.png$')
         if ($m.Success -and (-not $Kind -or $m.Groups[2].Value -eq $Kind) -and ($OlderThanDays -le 0 -or [long]$m.Groups[1].Value -lt $limit)) { [IO.File]::Delete($f); $gone++ }
     }
     if (-not [IO.Directory]::GetFileSystemEntries($Root).Length) { [IO.Directory]::Delete($Root) }
@@ -62,6 +70,7 @@ function Get-PantheonScreenKeepArea {
     param([string]$Kind, [int]$Width, [int]$Height)
     $s = $Height / 1080.0
     if ($Kind -eq 'reactant') { return (New-Object System.Drawing.Rectangle ([int]($Width - 268 * $s)), ([int](175 * $s)), ([int](56 * $s)), ([int](280 * $s))) }
+    if ($Kind -like 'vault*') { return (New-Object System.Drawing.Rectangle ([int]($Width * 0.14)), ([int]($Height * 0.1)), ([int]($Width * 0.72)), ([int]($Height * 0.8))) }
     if ($Kind -eq 'nocode') { return (New-Object System.Drawing.Rectangle ([int]($Width * 0.2)), ([int]($Height * 0.2)), ([int]($Width * 0.6)), ([int]($Height * 0.6))) }
     return (New-Object System.Drawing.Rectangle 0, 0, $Width, $Height)
 }

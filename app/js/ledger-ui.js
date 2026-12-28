@@ -49,7 +49,8 @@ function ledgerTools(w, pickMode) {
     // of damage types (PantheonAthena.CONDITION).
     const cond = bench.condition && typeof PantheonAthena !== 'undefined' ? bench.condition : null;
     const t = cond ? PantheonAthena.conditionTarget(PantheonWeapon.scaleEnemy(rec, bench.level, bench.steelPath), cond) : PantheonWeapon.scaleEnemy(rec, bench.level, bench.steelPath);
-    const r = cond && cond.resist ? (() => { const cut = x => Object.assign({}, x, { perType: PantheonAthena.conditionPerType(x.perType, cond) }); return r0.attacks ? Object.assign({}, r0, { attacks: r0.attacks.map(p => Object.assign({}, p, { result: cut(p.result) })) }) : cut(r0); })() : r0;
+    const r = cond && cond.resist ? (() => { const cut = x => Object.assign({}, x, { perType: PantheonAthena.conditionPerType(x.perType, cond),
+      extraHits: (x.extraHits || []).map(e => Object.assign({}, e, { damage: PantheonAthena.conditionPerType({ [e.type]: e.damage }, cond)[e.type] })) }); return r0.attacks ? Object.assign({}, r0, { attacks: r0.attacks.map(p => Object.assign({}, p, { result: cut(p.result) })) }) : cut(r0); })() : r0;
     const v = r.attacks ? PantheonAttacks.versusMode(PantheonWeapon.versusTarget, r, t, wiki.damage, Number(bench.strip) || 0) : PantheonWeapon.versusTarget(r, t, wiki.damage, Number(bench.strip) || 0);
     if (bench.status && typeof PantheonStatus !== 'undefined') {
       // With status effects (Omoikane's third measure): the expected-value fight Hephaestus shows, reloads included;

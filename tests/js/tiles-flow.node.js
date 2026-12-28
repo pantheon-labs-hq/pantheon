@@ -28,11 +28,13 @@ const ctx = vm.createContext({
   PantheonActive: { every: (ms, fn, opts) => { loop = { ms, fn, opts, stopped: false }; return { stop() { loop.stopped = true; } }; } }
 });
 ctx.window = ctx;
-for (const f of ['engine/format.js', 'engine/labels.js', 'engine/tiles.js', 'tiles.js']) vm.runInContext(fs.readFileSync(path.join(root, 'app/js', f), 'utf8'), ctx, { filename: f });
+for (const f of ['engine/format.js', 'engine/labels.js', 'engine/tiles.js', 'engine/tile-fix.js', 'tiles.js', 'tile-fix.js', 'engine/tile-tags.js', 'tile-tags.js']) vm.runInContext(fs.readFileSync(path.join(root, 'app/js', f), 'utf8'), ctx, { filename: f });
 const settle = async () => { for (let i = 0; i < 20; i++) await null; };
 const images = () => find(page, n => n.tag === 'image').map(n => n.attrs.href);
 let library = { stamp: '1', tiles: [tile('a', 'Lua', 1), tile('b', 'Mars', 1)] }, pictures = null, hold = null;
 helper = async url => {
+  if (url === '/api/tiles/fix') return { off: true };   // (as every copy but a development build answers)
+  if (url === '/api/tiles/tags') return { edit: false, kinds: [{ id: 'spy-vault', name: 'Spy vault', missions: ['MT_INTEL'], about: '' }], tags: { c: [{ kind: 'spy-vault', mission: 'MT_INTEL', label: 'B', by: '', n: 3, of: 3 }, { kind: 'spawn', mission: '', label: '', by: 'no', n: 1, of: 3 }] } };
   if (url.startsWith('/api/tiles/pictures')) { if (hold) await hold; return { pictures }; }
   const since = new URL(url, 'http://x').searchParams.get('since');
   return since === library.stamp ? { stamp: since, same: true } : library;
@@ -43,6 +45,8 @@ helper = async url => {
   pictures = { a: 'a1', b: 'b1' };
   page = vm.runInContext('renderTiles()', ctx); await settle();
   check('the page reads the library and looks again while it is open, also with the game in front', /Lua \(1\)/.test(text(page)) && loop && loop.ms <= 10000 && loop.opts.whenAway === 'run' && loop.opts.whenHidden === 'pause' && loop.opts.page === 'tiles', text(page));
+
+  check('no page for correcting tiles outside a development build', asked.filter(u => u === '/api/tiles/fix').length === 1 && !/Correct/.test(text(page)), text(page));
 
   find(page, n => n.tag === 'button' && /^Mars/.test(text(n)))[0].attrs.onclick(); await settle();
   asked = []; drawn = 0; await loop.fn(); await settle();
@@ -55,8 +59,13 @@ helper = async url => {
   go(); hold = null; await looking; await settle();
   check('then the new drawings', images().sort().join() === 'b2,c2', images().join());
 
+  library = { stamp: '3', tiles: [...library.tiles, Object.assign(tile('d', 'Mars', 9), { common: 4, reviewed: true })] }; pictures = { b: 'b2', c: 'c2', d: 'd3' }; await loop.fn(); await settle();
+  check('a room from other players says so, and not that this player saw it', /from 4 players, checked by hand/.test(text(page)) && /1 from other players/.test(text(page)) && !/9 missions/.test(text(page)), text(page));
+
+  check('what happens in a room stands on its card; what was called wrong does not', /Spy vault B/.test(text(page)) && !/Spawn/.test(text(page)), text(page));
+
   helper = async () => { throw new Error('busy'); }; await loop.fn(); await settle();
-  check('the helper busy: the tiles stay', /Mars \(2\)/.test(text(page)) && images().length === 2, text(page));
+  check('the helper busy: the tiles stay', /Mars \(3\)/.test(text(page)) && images().length === 3, text(page));
 
   page = node('section', {}); asked = []; await loop.fn(); await settle();
   check('another page open: no more questions', loop.stopped && asked.length === 0, asked.join(' '));

@@ -53,7 +53,8 @@ function relayAnswer(call) {
   const devPub = Buffer.from(await globalThis.crypto.subtle.exportKey('raw', dev.publicKey)).toString('base64url');
   const devPkcs8 = Buffer.from(await globalThis.crypto.subtle.exportKey('pkcs8', dev.privateKey)).toString('base64url');   // as text: a CryptoKey made outside the vm is not one inside it
   const recPub = Buffer.from(nodeCrypto.randomBytes(32)).toString('base64url');
-  ctx.social = { me: { relay: { on: true } }, vault: { dl: { id: recPub }, dev: { pub: devPub } }, ring: { dev: { priv: devPkcs8 } } };
+  ctx.socialTicked18 = () => !!(ctx.social.me && ctx.social.me.age18);
+  ctx.social = { me: { relay: { on: true }, age18: { at: 1 } }, vault: { dl: { id: recPub }, dev: { pub: devPub } }, ring: { dev: { priv: devPkcs8 } } };
   vm.runInContext('relay.url = "https://' + HOST + '"', ctx);
 
   // First try: the relay takes it, the reply is lost.

@@ -1,4 +1,7 @@
-// The Cephalon, Pantheon's local AI assistant: the page side (plan 26 steps 2 and 3, session s50).
+// Cephalon Metis, Pantheon's assistant: the page side (plan 26 steps 2 and 3, session s50).
+// (2026-12-27) It answers in one of two ways. Built-in answers: basic questions by fixed rules (engine/metis-basic.js),
+// on for everyone, with no AI, no program to install and nothing kept or sent. And the local AI, once the player set one
+// up in Settings: it takes any wording, and the built-in answers stand in when it can't answer. Both read the same lookups.
 // The page holds the conversation and runs the lookups (PantheonCephalonTools, over what Pantheon already holds);
 // the helper only passes each turn to the local AI program on this PC (/api/cephalon/ask, /api/cephalon/reply).
 // Nothing here changes a build, a goal or a setting. Uses main.js (el, api, postJson, account, catalogue, wiki,
@@ -13,12 +16,14 @@ const CEPHALON_KIND = { Warframe: 'Warframe', Mod: 'Mod', Resource: 'Resource', 
 function cephalonItems() {
   if (cephalonChat.itemsFor === catalogueBuild && cephalonChat.items) return cephalonChat.items;
   const seen = new Set(), out = [];
+  // (2026-12-27) DE lists the weaker copies of some mods under the same name (Serration to rank 3 and 5): the full one is told of.
+  const lesser = id => /\/(Beginner|Intermediate)\/|\/PvPMods\//i.test(id), full = new Set((catalogue || []).filter(r => r.category === 'Mod' && !lesser(r.id)).map(r => String(r.name).toLowerCase()));
   for (const kindWanted of ['Warframe', 'Weapon', 'Mod', 'Arcane', 'Companion', 'Archwing', 'Necramech', 'Resource']) {
     for (const row of catalogue || []) {
       const kind = CEPHALON_KIND[row.category];
       if (kind !== kindWanted || !row.name) continue;
       const key = String(row.name).toLowerCase();
-      if (seen.has(key)) continue;
+      if (seen.has(key) || (kind === 'Mod' && lesser(row.id) && full.has(key))) continue;
       seen.add(key); out.push({ name: row.name, kind, entry: row.entry || {} });
     }
   }
@@ -32,7 +37,7 @@ async function cephalonShops() {
   try {
     const doc = await (await fetch('/data/wiki/shops.json')).json(), rows = [];
     try { const s = await fetch('/data/shops-seen.json'); if (s.ok && typeof PantheonShops !== 'undefined') PantheonShops.addSeen(doc, await s.json()); } catch (e) { /* without the Tau vendors */ }
-    for (const shop of Object.values(doc.shops || {})) for (const w of shop.wares || []) if (w && w.name) rows.push({ shop: shop.name, ware: w.name, cost: w.cost == null ? null : w.cost, currency: w.currency || '', rank: w.rank == null ? null : w.rank });
+    for (const shop of Object.values(doc.shops || {})) for (const w of shop.wares || []) if (w && w.name) rows.push({ shop: shop.name, ware: w.name, cost: w.cost == null ? null : w.cost, currency: w.currency || '', rank: w.rank == null ? null : w.rank, turn: w.rotation || (/event$/i.test(shop.name) ? 'event' : ''), index: w.rotIndex });
     cephalonChat.shops = rows;
   } catch (e) { cephalonChat.shops = []; }
   return cephalonChat.shops;
@@ -137,11 +142,12 @@ function cephalonGoalNeeds() {
     const active = ganeshaGoals.filter(g => !g.done), index = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []);
     const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
     const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-    const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined }), costs = PantheonSeshat.costs(plan);
     // ("Offer marked, fill later") A goal with no known recipe or shop says so, with nothing listed as missing. Ganesha's
     // helpers (ganesha.js, loaded before this file) need its recipe index and shop list: read here if no page has yet.
     const helps = typeof ganeshaUnknownGoal === 'function';
     if (helps && ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = index; ganeshaIndexFor = catalogueBuild; }
+    const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined,
+      blueprintPrice: typeof ganeshaBlueprintPrice === 'function' ? ganeshaBlueprintPrice : undefined }), costs = PantheonSeshat.costs(plan);
     if (helps && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors();
     if (helps && typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition();
     return costs.rows.map((r, i) => {
@@ -153,6 +159,141 @@ function cephalonGoalNeeds() {
       return { goal: ganeshaName(r.goal.item) + (r.goal.count > 1 ? ' x' + r.goal.count : ''), state: g && g.tree && g.tree.market ? 'bought built from the Market for ' + ganeshaNumber(g.tree.market.credits) + ' credits' + (r.creditsShort ? '' : ', which you hold') : r.state, creditsShort: r.creditsShort || 0, missing: [...missing].map(([id, count]) => ({ name: ganeshaName(id), count })).sort((a, b) => b.count - a.count) };
     });
   } catch (e) { return []; }
+}
+// ---------- (2026-12-27) What the built-in answers read besides the lookups' own context ----------
+const cephalonRowMemo = { for: null, by: null };
+// The catalogue's rows by name, made once per game data: the thing itself before its blueprint or a skin of that name.
+function cephalonRowByName(name) {
+  if (cephalonRowMemo.for !== catalogue) {
+    const by = new Map(), rank = r => (CEPHALON_KIND[r.category] ? 0 : /^(Relic|Blueprint)$/.test(r.category) ? 1 : 2);
+    for (const r of catalogue || []) { const k = PantheonCodex.nameKey(r.name), was = by.get(k); if (!was || rank(r) < rank(was)) by.set(k, r); }
+    cephalonRowMemo.for = catalogue; cephalonRowMemo.by = by;
+  }
+  const hit = cephalonRowMemo.by.get(PantheonCodex.nameKey(name));
+  if (hit || !/ blueprint$/i.test(String(name))) return hit || null;
+  // A blueprint the list doesn't name: the recipe of the thing it makes.
+  const of = cephalonRowMemo.by.get(PantheonCodex.nameKey(String(name).replace(/ blueprint$/i, ''))), index = of && cephalonRecipes(), rec = index && (index.byResult.get(PantheonGoals.plainId(of.id)) || [])[0];
+  return rec ? { id: rec.uniqueName, name: String(name), category: 'Blueprint' } : null;
+}
+// The recipe index of the loaded game data, shared with Ganesha.
+function cephalonRecipes() {
+  if (!gameFiles || !gameFiles.ExportRecipes) return null;
+  if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
+  return ganeshaIndex;
+}
+// The tables behind the questions about enemies, places and quests (engine/metis-places.js), each made once per data.
+const cephalonPlaceMemo = { drops: null, given: null, foesFor: null, foes: null, nodesFor: null, nodes: null };
+// What each enemy and mission gives: the drop tables' lines the other way round (relics, bounties and shops left out).
+function cephalonGiven() {
+  const index = typeof dropIndex !== 'undefined' ? dropIndex : null, K = PantheonMetisBasic.key;
+  if (!index) return new Map();
+  if (cephalonPlaceMemo.drops !== index) {
+    const out = new Map();
+    for (const e of index.values()) for (const s of e.sources) {
+      if (s.kind !== 'Enemy' && s.kind !== 'Mission') continue;
+      const name = s.kind === 'Mission' ? String(s.where).split(', ')[0].replace(/ \((Extra|Caches)\)$/, '') : String(s.where), k = K(name);
+      if (!out.has(k)) out.set(k, { name, kind: s.kind, where: s.where, rows: [] });
+      // An enemy and a mission of one name are kept apart by who came first; none is known.
+      if (out.get(k).kind === s.kind) out.get(k).rows.push({ item: (s.amount > 1 ? s.amount.toLocaleString(PantheonFormat.locale()) + ' ' : '') + e.name, chance: s.chance, rotation: s.rotation || '' });
+    }
+    cephalonPlaceMemo.drops = index; cephalonPlaceMemo.given = out;
+  }
+  return cephalonPlaceMemo.given;
+}
+function cephalonFoes() {
+  const all = (wiki && wiki.enemies) || null;
+  if (!all) return [];
+  if (cephalonPlaceMemo.foesFor !== all) {
+    cephalonPlaceMemo.foesFor = all;
+    cephalonPlaceMemo.foes = Object.keys(all).map(name => {
+      const g = all[name].General || {}, t = all[name].Stats || {}, list = v => (Array.isArray(v) ? v.map(String) : []);
+      return { name, faction: PantheonDrops.enemyFaction(all[name]).display.replace(/^Unknown$/, ''), type: String(g.Type || ''), planets: list(g.Planets), missions: list(g.Missions), health: Number(t.Health) || 0, shield: Number(t.Shield) || 0, armor: Number(t.Armor) || 0 };
+    });
+  }
+  return cephalonPlaceMemo.foes;
+}
+function cephalonNodes() {
+  const all = (gameFiles && gameFiles.ExportRegions && gameFiles.ExportRegions.ExportRegions) || null;
+  if (!all) return [];
+  if (cephalonPlaceMemo.nodesFor !== all) {
+    cephalonPlaceMemo.nodesFor = all;
+    cephalonPlaceMemo.nodes = all.filter(r => r && r.name && r.systemName).map(r => ({ name: r.name, planet: r.systemName, mission: worldTabsMission(r.uniqueName), faction: worldTabsFaction(r.uniqueName), low: Number(r.minEnemyLevel) || 0, high: Number(r.maxEnemyLevel) || 0 }));
+  }
+  return cephalonPlaceMemo.nodes;
+}
+async function cephalonBasicContext(page) {
+  const ctx = await cephalonContext(page), index = cephalonRecipes(), now = Date.now();
+  // The Market's and the dojo's tables: read here when no page has yet, so the first answer is a whole one.
+  try { await Promise.all([ganeshaMarket === null ? loadGaneshaMarket() : null, ganeshaResearch === null ? loadGaneshaResearch() : null, ganeshaGameShops === null ? loadGaneshaGameShops() : null]); } catch (e) { /* told without them */ }
+  let stock = null;
+  const counts = () => { if (!stock) stock = PantheonGoals.stockOf(account, index).counts; return stock; };
+  const num = v => Math.round(v).toLocaleString(PantheonFormat.locale());
+  const world = typeof boosterState !== 'undefined' && boosterState ? boosterState.world : null, trader = world && world.trader;
+  let tabs = null, teshin = null;
+  // Wares that come and go (turn): only what Baro has now and Teshin's offer of this week are for sale now.
+  const baroNow = new Set(trader && Number(trader.from) <= now && Number(trader.to) > now ? (trader.items || []).map(i => PantheonCodex.nameKey(kairosItemName(i))) : []);
+  const week = PantheonShops.steelIndex(now), offer = ctx.shops.find(w => w.turn === 'steelpath' && Number(w.index) === week);
+  if (offer) teshin = { name: offer.ware, cost: offer.cost, currency: offer.currency };
+  ctx.shops = ctx.shops.map(w => (!w.turn ? w : Object.assign({}, w, { now: w.turn === 'baro' ? baroNow.has(PantheonCodex.nameKey(w.ware)) : w.turn === 'steelpath' ? w === offer : null })));
+  return Object.assign(ctx, {
+    rivens: account && Array.isArray(account.rivens) ? { names: account.rivens.map(r => r.name || r.weapon || 'Riven'), veiled: (account.veiledRivens || []).reduce((n, v) => n + (Number(v && v.count) || 1), 0) } : null,
+    damageTypes: wiki && wiki.damage && wiki.damage.Types, teshin,
+    enemyFaction: name => {
+      const want = PantheonCodex.nameKey(name), hit = Object.keys((wiki && wiki.enemies) || {}).find(n => PantheonCodex.nameKey(n) === want);
+      return hit ? { name: hit, faction: PantheonDrops.enemyFaction(wiki.enemies[hit]).damageClass } : null;
+    },
+    missionTypes: () => [...new Set(PantheonVocab.list('missionType').map(x => x.name).filter(Boolean))],
+    // The Nightwave acts now; without an account nothing is said to be done.
+    acts: () => {
+      const mine = account && account.nightwave, a = world && (mine ? kairosNightwave(world, now) : PantheonKairos.nightwaveActs(world, { history: [], progress: {} }, now, kairosActInfo, null));
+      return a ? { daily: a.daily, weekly: a.weekly, known: !!mine } : null;
+    },
+    given: cephalonGiven, foes: cephalonFoes, nodes: cephalonNodes,
+    quests: () => { const T = guidedTableNow(); return T ? T.quests : {}; },
+    unlocks: () => { const T = guidedTableNow(); return T ? PantheonUnlocks.evaluate(T, PantheonUnlocks.facts(account), guidedAnswers()) : null; },
+    planetResources: () => (wiki && wiki.unlocks && wiki.unlocks.regionResources) || {},
+    // A Prime part or a relic the list doesn't name is judged by the same rule, by its name.
+    tradable: name => {
+      const r = cephalonRowByName(name), relic = /^(Lith|Meso|Neo|Axi|Requiem|Vanguard) \S+ Relic$/i.test(name);
+      return r ? helpTradable(r.id, r.name) : relic ? helpTradable('/Projections/', name) : / Prime .+/.test(name) ? helpTradable('', name) : null;
+    },
+    countOf: name => { const r = cephalonRowByName(name); return account && r ? counts().get(PantheonGoals.plainId(r.id)) || 0 : null; },
+    waysFor: name => {
+      const r = cephalonRowByName(name), lines = [];
+      if (!r || !index) return null;
+      // A Lich's, a Sister's or a Coda's weapon is won, whatever recipe the game data lists for it.
+      const won = /^(Kuva|Tenet|Coda) /.test(r.name) ? ctx.whereFrom(r.name) : '';
+      if (won) return { lines: [won.replace(/ Needs Mastery Rank \d+\.$/, '')], made: false };
+      const ways = ganeshaWays(r.id), made = ways.some(w => w.kind === 'build') && !ganeshaGathered(r.id), m = ganeshaMarket ? ganeshaMarket[r.name] : null;
+      if (made) {
+        const lab = ganeshaResearch ? PantheonGoals.researchText(ganeshaResearch, r.name, m ? m.bp : 0) : '';
+        lines.push(lab || (m && m.bp ? 'It is built in the Foundry; its blueprint is in the Market for ' + num(m.bp) + ' credits' : 'It is built in the Foundry'));
+      }
+      for (const w of ways) {
+        // (The shops the lookup itself lists are told by it.)
+        const t = w.kind === 'buy' ? 'The Market sells it built for ' + num(w.each) + ' credits' : w.kind === 'how' ? w.text : w.kind === 'trade' ? '' : PantheonGoals.wayText(w, ganeshaName, ganeshaShopNames());
+        if (t && !lines.includes(t)) lines.push(t);
+      }
+      return { lines, made };
+    },
+    recipeFor: name => {
+      const r = cephalonRowByName(name), x = r && index && (index.byResult.get(PantheonGoals.plainId(r.id)) || [])[0];
+      if (!x) return null;
+      return { credits: Number(x.buildPrice) || 0, seconds: Number(x.buildTime) || 0, makes: Number(x.num) || 1,
+        parts: (x.ingredients || []).map(i => ({ name: ganeshaName(i.ItemType), count: Number(i.ItemCount) || 1, have: account ? counts().get(PantheonGoals.plainId(i.ItemType)) || 0 : null })) };
+    },
+    relic: name => {
+      const want = PantheonCodex.nameKey(String(name).replace(/ relic$/i, '')), r = (catalogue || []).find(x => x.entry && Array.isArray(x.entry.relicRewards) && x.entry.relicRewards.length && PantheonCodex.nameKey(String(x.name).replace(/ (Relic|Intact|Exceptional|Flawless|Radiant)\b/gi, '')) === want);
+      if (!r) return null;
+      return { name: String(r.name).replace(/ (Intact|Exceptional|Flawless|Radiant)$/i, ''), rewards: PantheonRelics.rewards(r, 'Intact', { row: id => catalogueById.get(id) || catalogueById.get(PantheonGoals.plainId(id)) }).map(x => ({ name: /\s/.test(x.name) ? x.name : ganeshaName(PantheonGoals.plainId(x.id)).replace(/ \(guessed\)$/, ''), rarity: x.rarity.toLowerCase() })) };
+    },
+    worldRows: id => {
+      if (!tabs) tabs = typeof worldTabsList === 'function' ? worldTabsList() : [];
+      const t = tabs.find(x => x.id === id);
+      return t ? t.rows.filter(r => !(r.from > now) && !(r.to > 0 && r.to <= now)).map(r => ({ text: r.text, detail: r.detail || '', group: r.group || '', hard: !!r.hard, left: r.to > now ? PantheonKairos.span(r.to - now) : '' })) : [];
+    },
+    baro: trader && Number(trader.to) > now ? { here: Number(trader.from) <= now, items: (trader.items || []).map(i => ({ name: kairosItemName(i) })) } : null
+  });
 }
 // ---------- (s57) The player's own gear, what each part of a build adds, the Helminth and the Foundry ----------
 const cephalonTypeName = t => { const r = t && typeof catalogueById !== 'undefined' && catalogueById ? catalogueById.get(t) : null; return r && r.name ? r.name : /\/Randomized\//.test(String(t || '')) ? 'a Riven mod' : ''; };
@@ -435,13 +576,20 @@ function cephalonProblemWords(p) {
 }
 
 // ---- The floating panel (plan 26 step 3, s50): a mark in a corner of every page that opens the question panel ----
-// Shown only while the local AI is switched on and a model is chosen (Settings). It can be folded away, moved to
-// the other side, and it has Stop (ends the question that is out) and "Free the memory" (the model leaves the
-// graphics card at once). The conversation lives in this page only: it is gone when Pantheon closes.
+// Shown while the built-in answers are on (they are at first) or the local AI is set up. It can be folded away and
+// moved to the other side; with the local AI it has Stop (ends the question that is out) and "Free the memory" (the
+// model leaves the graphics card at once). The conversation lives in this page only: it is gone when Pantheon closes.
 const cephalonPanel = { open: false, side: 'right', log: [], note: '' };
 try { if (localStorage.getItem('pantheon.cephalon.side') === 'left') cephalonPanel.side = 'left'; } catch (e) { /* a private window */ }
+// (2026-12-27) The built-in answers: on at first (Settings > Cephalon Metis); the local AI answers instead once it is set up.
+function cephalonBasicOn() { return typeof PantheonMetisBasic !== 'undefined' && typeof PantheonCephalonTools !== 'undefined' && !!userSettings && userSettings.metisBasic !== 'off'; }
 const CEPHALON_EXAMPLES = ['What am I looking at on this page?', 'When does Baro Ki\'Teer arrive?', 'Which syndicates am I hostile with?'];
-function cephalonOn() { return typeof userSettings !== 'undefined' && userSettings && userSettings.cephalon === 'on' && !!userSettings.cephalonModel && typeof PantheonCephalonTools !== 'undefined'; }
+function cephalonAiOn() { return typeof userSettings !== 'undefined' && userSettings && userSettings.cephalon === 'on' && !!userSettings.cephalonModel && typeof PantheonCephalonTools !== 'undefined'; }
+// Whether Metis can be asked at all: by the local AI or with the built-in answers.
+function cephalonOn() { return cephalonAiOn() || (typeof userSettings !== 'undefined' && cephalonBasicOn()); }
+async function cephalonBasicAsk(q, page, before, about) {
+  return PantheonMetisBasic.answer(q, await cephalonBasicContext(page), { before: (before && before.result && before.result.understood) || null, about });
+}
 async function cephalonSend(question) {
   const C = cephalonChat, q = String(question || '').trim();
   if (!q || C.busy) return;
@@ -449,13 +597,26 @@ async function cephalonSend(question) {
   const page = cephalonPage();   // (BH3-045) the window in front when Ask is pressed
   C.about = null;   // the card asked about goes with this question only
   cephalonPanel.log.push(entry); cephalonPanel.log = cephalonPanel.log.slice(-20);
-  C.busy = true; C.stop = false; C.q = ''; C.step = 'Thinking…'; cephalonPanel.note = '';
+  const ai = cephalonAiOn();
+  C.busy = true; C.stop = false; C.q = ''; C.step = ai ? 'Thinking…' : 'Looking it up…'; cephalonPanel.note = '';
   cephalonMount();
   const before = cephalonPanel.log.length > 1 ? cephalonPanel.log[cephalonPanel.log.length - 2] : null;
+  if (!ai) {
+    // The built-in answers: worked out here, kept nowhere but in this conversation.
+    try { entry.result = await cephalonBasicAsk(q, page, before, entry.about); entry.answer = entry.result.answer; }
+    catch (e) { entry.problem = 'Pantheon could not look that up. Try again in a moment.'; }
+    C.busy = false; cephalonMount();
+    return;
+  }
   try {
     entry.result = await cephalonAsk(q, null, text => { C.step = text; const s = document.getElementById('cephalon-step'); if (s) s.textContent = text; }, before && before.answer ? { q: before.q, answer: before.answer } : null, entry.about, page);
     entry.answer = entry.result.answer;
   } catch (e) { entry.problem = cephalonProblemWords(String((e && e.message) || '')); }
+  // The AI could not answer (not running, no room on the graphics card): the built-in answer, when there is one, under
+  // the reason. The trail keeps the AI's failure as it was.
+  if (entry.problem && entry.problem !== 'Stopped.' && cephalonBasicOn()) {
+    try { const b = await cephalonBasicAsk(q, page, before, entry.about); if (b.known) entry.basic = b; } catch (e) { /* only the reason is shown */ }
+  }
   // The conversation trail: every exchange is kept on this PC, so answers can be looked over and improved later.
   try {
     const kept = PantheonCephalonTools.trailEntry(entry.result || { question: q, problem: entry.problem, model: userSettings.cephalonModel, followsUp: !!(before && before.answer) }, page);
@@ -465,13 +626,23 @@ async function cephalonSend(question) {
   C.busy = false; C.stop = false;
   cephalonMount();
 }
+// Opens the page an answer points to: { page, tab, key (what its tab is remembered under), inside (the tab it sits in) }.
+function cephalonGo(to) {
+  if (to.tab) { if (to.inside) PantheonBlocks.rememberTab(to.page, to.inside); PantheonBlocks.rememberTab(to.key || to.page, to.tab); }
+  show(to.page);
+}
 function cephalonEntry(e) {
   const r = e.result, kids = [el('p', { class: 'ceph-q' }, el('b', {}, 'You: '), e.q, e.about ? el('span', { class: 'dim' }, ' (about ' + e.about.name + ')') : null)];
   if (e.answer) kids.push(el('p', { class: 'ceph-a' }, e.answer));
   if (e.problem) kids.push(el('p', { class: 'ceph-a ' + (e.problem === 'Stopped.' ? 'dim' : 'inv-warning') }, e.problem));
+  if (e.basic) kids.push(el('p', { class: 'dim' }, 'The built-in answer instead:'), el('p', { class: 'ceph-a' }, e.basic.answer));
   if (r && r.check.warning) kids.push(el('p', { class: 'inv-warning', role: 'note' }, r.check.warning));
-  if (r) kids.push(el('details', { class: 'ceph-looked' }, el('summary', {}, 'What Pantheon looked up (' + r.results.length + ') · ' + r.seconds + ' s'),
-    ...(r.results.length ? r.results.map(x => el('div', {}, el('p', {}, el('b', {}, (CEPHALON_LOOKUP[x.name] ? CEPHALON_LOOKUP[x.name](x.args || {}) : 'Tried "' + x.name + '"') + ':')),
+  const b = r && r.basic ? r : e.basic;
+  if (b && (b.go || b.asks.length)) kids.push(el('div', { class: 'ceph-next' },
+    b.go ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => cephalonGo(b.go) }, b.go.label) : null,
+    ...b.asks.map(a => el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => cephalonSend(a) }, a))));
+  if (r && (!r.basic || r.results.length)) kids.push(el('details', { class: 'ceph-looked' }, el('summary', {}, 'What Pantheon looked up (' + r.results.length + ')' + (r.basic ? '' : ' · ' + r.seconds + ' s')),
+    ...(r.results.length ? r.results.map(x => el('div', {}, el('p', {}, el('b', {}, (CEPHALON_LOOKUP[x.name] ? CEPHALON_LOOKUP[x.name](x.args || {}) : r.basic ? 'Read Pantheon\'s tables' : 'Tried "' + x.name + '"') + ':')),
       el('ul', { class: 'dim' }, ...((x.result && x.result.inWords) || ['(nothing came back)']).slice(0, 12).map(t => el('li', {}, String(t).slice(0, 400)))),
       x.result && x.result.source ? el('p', { class: 'dim' }, 'From: ' + x.result.source + '.') : null)) : [el('p', { class: 'dim' }, 'Nothing: the AI answered without a lookup.')])));
   if (e.id) kids.push(cephalonMarkRow(e, () => cephalonMount()));
@@ -501,13 +672,15 @@ function cephalonMarkRow(e, redraw) {
   } else if (e.mark === 'wrong' && e.note) kids.push(el('span', { class: 'dim' }, ' Note: ' + e.note));
   return el('div', { class: 'ceph-mark-row' }, ...kids);
 }
-async function cephalonTrailLoad() {
+async function cephalonTrailLoad(byItself) {
   const T = cephalonTrail;
   if (T.loading) return;
   T.loading = true;
-  try { const t = await api('/api/cephalon/trail'); T.list = t.entries || []; T.total = t.total || 0; T.file = t.file || ''; } catch (e) { T.list = []; T.total = 0; }
+  try { const t = await api('/api/cephalon/trail'); T.list = t.entries || []; T.total = t.total || 0; T.file = t.file || ''; readDone('trail', true); }
+  catch (e) { T.list = T.list || []; readDone('trail', false, () => cephalonTrailLoad(true)); }
   T.loading = false;
-  if (current === 'settings') show('settings');
+  if (byItself) readShow('settings');
+  else if (current === 'settings') show('settings');
 }
 // The trail in Settings: the numbers, what is worth a look, each exchange with its lookups, copy and clear.
 function cephalonTrailSection() {
@@ -515,7 +688,9 @@ function cephalonTrailSection() {
   if (T.list === null) { cephalonTrailLoad(); return el('div', {}, el('h3', {}, 'Conversation trail'), el('p', { class: 'dim', role: 'status' }, 'Reading the trail…')); }
   const s = E.trailSummary(T.list), redraw = () => { if (current === 'settings') show('settings'); };
   const kids = [el('h3', {}, 'Conversation trail'),
-    el('p', { class: 'dim' }, 'Every question you ask Cephalon Metis is kept on this PC with its answer and what Pantheon looked up, so answers can be looked over and improved. Nothing of it is sent anywhere.')];
+    el('p', { class: 'dim' }, 'Every question you put to the local AI is kept on this PC with its answer and what Pantheon looked up, so answers can be looked over and improved. Nothing of it is sent anywhere. Questions the built-in answers take are not kept.')];
+  if (readFailed('trail')) kids.push(el('p', { class: 'dim', role: 'status' }, 'Your trail ' + READ_FAILED_WORDS));
+  if (!T.total && readFailed('trail')) return el('div', {}, ...kids);
   if (!T.total) { kids.push(el('p', { class: 'dim' }, 'No questions have been asked yet.')); return el('div', {}, ...kids); }
   kids.push(el('p', { role: 'status' }, el('b', {}, T.total + PantheonFormat.word(T.total, ' question kept. ', ' questions kept. ')),
     'Of the ' + s.total + ' shown: ' + s.right + ' marked right, ' + s.wrong + ' marked wrong, ' + s.unmarked + ' not marked. ' + s.flagged + ' worth a look (' + s.warned + ' with a warning, ' + s.failed + ' failed, ' + s.noLookup + ' with no lookup, ' + s.sentBack + ' sent back for a lookup). A usual answer takes ' + s.seconds + ' seconds.'));
@@ -552,7 +727,7 @@ function cephalonTrailSection() {
   return el('div', { class: 'no-names' }, ...kids.filter(Boolean));
 }
 // Huginn's forum check. It is not AI and never goes through the AI (AGENTS.md C7): the panel is only the place it is
-// shown, so it opens even with the local AI off. While Huginn reads the forum through the player's own browser
+// shown, so it opens even with Metis off. While Huginn reads the forum through the player's own browser
 // (Settings > Huginn, opt-in) and the forum asks to confirm a human, the panel shows a live picture of that browser's
 // tab, which sits off the screen. The player's click on the picture is passed on once to the same spot in the tab.
 // Pantheon never clicks by itself. "Show the forum window" brings the window itself on screen instead.
@@ -621,7 +796,7 @@ function cephalonCheckCard() {
     el('p', { class: 'dim' }, 'Huginn reads the forum\'s update notes through your browser, out of sight. Pantheon passes on only your own click and never clicks by itself.' + (minutes ? ' It waits ' + (minutes === 1 ? 'about a minute' : 'up to ' + minutes + ' minutes') + '.' : '')));
 }
 function cephalonCheckPanel(root, P) {
-  // The panel with the check alone, when the local AI is off.
+  // The panel with the check alone, when Metis is off.
   const redraw = () => cephalonMount();
   if (!P.open) {
     root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Huginn\'s message: the Warframe forum asks you to confirm you are human', onclick: () => { P.open = true; redraw(); } }, '◈'));
@@ -648,13 +823,14 @@ function cephalonMount() {
   if (!cephalonOn()) { cephalonCheckPanel(root, P); return; }
   const redraw = () => cephalonMount();
   if (!P.open) {
-    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s local AI assistant', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
+    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s assistant', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
     return;
   }
   const input = el('input', { id: 'cephalonInput', class: 'field', type: 'text', maxlength: '300', placeholder: cephalonHint(), 'aria-label': 'Your question for Cephalon Metis', value: C.q });
   input.addEventListener('input', () => { C.q = input.value; });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') cephalonSend(C.q); else if (e.key === 'Escape') { P.open = false; redraw(); } });
-  const ask = C.busy
+  const ai = cephalonAiOn(), examples = ai ? CEPHALON_EXAMPLES : PantheonMetisBasic.EXAMPLES;
+  const ask = C.busy && !ai ? el('button', { class: 'btn btn-main', type: 'button', disabled: '' }, 'Ask') : C.busy
     ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { C.stop = true; try { await postJson('/api/cephalon/stop', {}); } catch (e) { /* the question ends by itself */ } } }, 'Stop')
     : el('button', { class: 'btn btn-main', type: 'button', onclick: () => cephalonSend(C.q) }, 'Ask');
   const free = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'The AI model leaves your graphics card now. It loads again with your next question.', onclick: async () => {
@@ -664,10 +840,10 @@ function cephalonMount() {
   } }, 'Free the memory');
   const log = el('div', { class: 'ceph-log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Your questions and the answers' },
     ...(P.log.length ? P.log.map(cephalonEntry) : [el('p', { class: 'dim' }, 'Ask about your account, a Warframe, weapon or mod, the game right now, or the page you are on. For example:'),
-      ...CEPHALON_EXAMPLES.map(q => el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => cephalonSend(q) }, q)))]),
+      ...examples.map(q => el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => cephalonSend(q) }, q)))]),
     C.busy ? el('p', { id: 'cephalon-step', class: 'dim', role: 'status' }, C.step) : null);
-  root.replaceChildren(el('section', { class: 'ceph-panel', role: 'dialog', 'aria-label': 'Cephalon Metis, your local AI assistant' },
-    el('div', { class: 'ceph-head' }, el('strong', {}, '◈ Cephalon Metis'), el('span', { class: 'dim' }, ' ' + userSettings.cephalonModel),
+  root.replaceChildren(el('section', { class: 'ceph-panel', role: 'dialog', 'aria-label': 'Cephalon Metis, Pantheon\'s assistant' },
+    el('div', { class: 'ceph-head' }, el('strong', {}, '◈ Cephalon Metis'), el('span', { class: 'dim' }, ai ? ' ' + userSettings.cephalonModel : ' Basic questions'),
       el('span', { class: 'ceph-head-buttons' },
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move Cephalon Metis to the ' + (P.side === 'right' ? 'left' : 'right') + ' side', onclick: () => { P.side = P.side === 'right' ? 'left' : 'right'; try { localStorage.setItem('pantheon.cephalon.side', P.side); } catch (e) { /* not kept */ } redraw(); } }, '⇄'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold Cephalon Metis away', 'aria-keyshortcuts': 'Escape', onclick: () => { P.open = false; redraw(); } }, '✕'))),
@@ -678,6 +854,9 @@ function cephalonMount() {
     C.about ? el('p', { class: 'ceph-about', role: 'status' }, el('span', { class: 'dim' }, 'Asking about: '), C.about.name + ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Ask without ' + C.about.name, onclick: () => { C.about = null; redraw(); } }, '\u2715')) : null,
     el('div', { class: 'ceph-ask' }, input, ask),
-    el('p', { class: 'dim ceph-foot' }, 'It answers from what Pantheon looks up and only reads. It can be wrong: open "What Pantheon looked up" to check. ', free)));
+    ai ? el('p', { class: 'dim ceph-foot' }, 'It answers from what Pantheon looks up and only reads. It can be wrong: open "What Pantheon looked up" to check. ', free)
+      : el('p', { class: 'dim ceph-foot' }, 'Answers come from Pantheon\'s own data, without AI, and nothing you ask leaves your PC.')));
+  // Again once the pictures beside the names are in: they make the answer longer.
   log.scrollTop = log.scrollHeight;
+  setTimeout(() => { log.scrollTop = log.scrollHeight; }, 120);
 }

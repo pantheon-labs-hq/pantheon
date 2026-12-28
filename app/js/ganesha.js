@@ -3,10 +3,14 @@
 'use strict';
 
 let ganeshaGoals = null;      // /api/goals, in their order; null = not loaded yet
-if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { ganeshaGoals = null; });   // (2026-12-19, step 2e) the goals are the account's: asked again after a switch
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { ganeshaGoals = null; ganeshaGoalsTurn++; });   // (2026-12-19, step 2e) the goals are the account's: asked again after a switch
 let ganeshaSearch = '';       // what is typed in the "add a goal" box
 let ganeshaOpen = {};         // goal id -> its "what it takes" table is open
 let ganeshaMessage = '';
+// (2026-12-27) How many readings in a row have failed (0: the goals are read). While it isn't 0 an empty ganeshaGoals doesn't
+// mean "no goals": nothing may be called spare or fine to sell for lack of a goal that needs it (goalsRead below).
+let ganeshaGoalsUnread = 0, ganeshaGoalsTimer = 0, ganeshaGoalsTurn = 0;
+const goalsRead = () => Array.isArray(ganeshaGoals) && !ganeshaGoalsUnread;
 let ganeshaIndexFor = null, ganeshaIndex = null;   // the recipe index of the loaded game data
 let ganeshaVendors = null;    // where things are sold (app/data/wiki/vendors.json); null = not asked yet, false = being read or not there
 let ganeshaVendorsFile = null; // that file's data (its shops' names)
@@ -22,7 +26,8 @@ const ganeshaReads = {};
 function ganeshaTablesRead() {
   if (ganeshaVendors === null || ganeshaPending.has('vendors')) ganeshaReads.vendors = ganeshaReads.vendors && ganeshaPending.has('vendors') ? ganeshaReads.vendors : loadGaneshaVendors();
   if (ganeshaAcqFile === null || ganeshaPending.has('acq')) ganeshaReads.acq = ganeshaReads.acq && ganeshaPending.has('acq') ? ganeshaReads.acq : loadGaneshaAcquisition();
-  return Promise.all([ganeshaReads.vendors, ganeshaReads.acq].filter(Boolean)).then(() => true, () => true);
+  // (2026-12-27) The prices a plan's credits need too.
+  return Promise.all([ganeshaReads.vendors, ganeshaReads.acq, ganeshaMarket === null ? loadGaneshaMarket() : null, ganeshaResearch === null ? loadGaneshaResearch() : null].filter(Boolean)).then(() => true, () => true);
 }
 async function loadGaneshaResearch() {
   ganeshaResearch = false;
@@ -148,8 +153,27 @@ async function loadGaneshaVendors() {
 }
 
 async function loadGaneshaGoals() {
-  try { ganeshaGoals = (await shared('/api/goals', () => api('/api/goals'))).goals || []; } catch (e) { ganeshaGoals = []; ganeshaMessage = plainProblem('Couldn\'t read your goals.', e); }
+  const turn = ganeshaGoalsTurn;
+  try {
+    const got = (await shared('/api/goals', () => api('/api/goals'))).goals || [];
+    if (turn !== ganeshaGoalsTurn) return loadGaneshaGoals();   // the account was changed meanwhile: these are the other one's
+    ganeshaGoals = got; ganeshaGoalsUnread = 0;
+  } catch (e) {
+    if (turn !== ganeshaGoalsTurn) return loadGaneshaGoals();
+    if (!Array.isArray(ganeshaGoals)) ganeshaGoals = [];
+    ganeshaMessage = plainProblem('Couldn\'t read your goals.', e);
+    ganeshaGoalsRetry();
+  }
   return ganeshaGoals;
+}
+// After a reading that failed: again in 5 s, then more slowly, up to once in 5 minutes, until it works.
+function ganeshaGoalsRetry() {
+  ganeshaGoalsUnread++;
+  clearTimeout(ganeshaGoalsTimer);
+  ganeshaGoalsTimer = setTimeout(() => {
+    if (!ganeshaGoalsUnread) return;
+    loadGaneshaGoals().then(() => { if (!ganeshaGoalsUnread) { ganeshaMessage = ''; ganeshaRedraw(); if (typeof seshatRedraw === 'function') seshatRedraw(); if (typeof linkSoonRedraw === 'function') linkSoonRedraw(); } });
+  }, Math.min(300000, 5000 * Math.pow(3, ganeshaGoalsUnread - 1)));
 }
 function ganeshaRedraw() { if (typeof current !== 'undefined' && current === 'ganesha') { const main = document.getElementById('main'); swapMain(main, renderGanesha(), 'ganesha'); } }
 const ganeshaShopAsked = { shops: false, list: '' };   // (s53) Ebisu's shop table and shopping list, asked for once from here
@@ -275,6 +299,26 @@ function ganeshaName(id) {
   const row = typeof catalogueById !== 'undefined' && catalogueById && (catalogueById.get(id) || catalogueById.get(PantheonCodex.storeIdOf(id)));
   return row ? row.name : ((typeof guessedName === 'function' && guessedName(id)) || PantheonLabels.name(id));
 }
+// What a missing blueprint costs in credits, when buying it is the way to get it: { each }, or null. (2026-12-27: the
+// goals' credits left out the 35,000 the Market asks for Rhino's.) The cheapest offer that is always there counts, as on
+// the Buy tab, or the dojo's price for a blueprint researched there. No price for one that drops or that a quest gives,
+// nor for one sold for standing or another currency.
+function ganeshaBlueprintPrice(id) {
+  const recipe = ganeshaIndex && ganeshaIndex.byId.get(id);
+  if (!recipe) return null;
+  const made = ganeshaName(PantheonGoals.plainId(recipe.resultType));
+  if (typeof dropIndex !== 'undefined' && dropIndex && PantheonDrops.sourcesFor(dropIndex, ganeshaName(id)).some(s => s.kind !== 'Syndicate')) return null;
+  if (typeof wiki !== 'undefined' && wiki && wiki.unlocks && PantheonGoals.questGiving(wiki.unlocks.quests, ganeshaName(id))) return null;
+  const offer = ganeshaOffers(id).find(o => !o.when && !o.set && o.cost != null);
+  if (offer) return offer.currency === 'credits' && offer.cost > 0 && !(offer.also || []).length ? { each: offer.cost } : null;
+  const dojo = ganeshaResearch && ganeshaResearch[made] && ganeshaMarket && ganeshaMarket[made] ? Number(ganeshaMarket[made].bp) || 0 : 0;
+  return dojo > 0 ? { each: dojo } : null;
+}
+// The price tables a plan's credits need, asked for once by any page that shows them; redraw runs as each comes in.
+function ganeshaWantPrices(redraw) {
+  if (ganeshaMarket === null) loadGaneshaMarket().then(redraw);
+  if (ganeshaResearch === null) loadGaneshaResearch().then(redraw);
+}
 // Where a missing thing is sold: the first two offers (always-sold and cheapest first), as short text.
 function ganeshaSold(id) {
   const offers = ganeshaOffers(id);
@@ -295,7 +339,9 @@ function ganeshaSources(id) {
 }
 function ganeshaDrops(id) {
   if (!dropIndex) return '';
-  const list = PantheonDrops.sourcesFor(dropIndex, ganeshaName(id)).slice().sort((a, b) => (a.vaulted ? 1 : 0) - (b.vaulted ? 1 : 0) || (Number(b.chance) || 0) - (Number(a.chance) || 0));
+  // (2026-12-27) A shop's line is left out once the shop list has the thing: "Sold by" says it already, with the vendor.
+  const sold = ganeshaOffers(id).length > 0;
+  const list = PantheonDrops.sourcesFor(dropIndex, ganeshaName(id)).filter(s => !(sold && s.kind === 'Syndicate')).sort((a, b) => (a.vaulted ? 1 : 0) - (b.vaulted ? 1 : 0) || (Number(b.chance) || 0) - (Number(a.chance) || 0));
   if (!list.length) return '';
   // (s52) Only vaulted relics hold it: said, since no mission gives those relics now.
   if (list.every(s => s.vaulted)) return 'only in vaulted relics, which no mission gives now (' + list.slice(0, 3).map(s => s.relic).filter((x, i, a) => a.indexOf(x) === i).join(', ') + '): trade for it or the relic, or wait for Varzia\'s Prime Resurgence';
@@ -390,7 +436,7 @@ function renderGanesha() {
   const gathered = ganeshaGathered;
   // The mastery rank a thing asks for, from the game data.
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: ganeshaBought, comesWith: ganeshaComesWith });
+  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: ganeshaBought, comesWith: ganeshaComesWith, blueprintPrice: ganeshaBlueprintPrice });
   const save = async (goal, change) => {
     try { await postJson('/api/goals/save', Object.assign({}, goal, change)); await loadGaneshaGoals(); ganeshaMessage = ''; } catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
     ganeshaRedraw();
@@ -477,14 +523,14 @@ function renderGanesha() {
       if (!g.done && typeof PantheonShops !== 'undefined' && typeof ebisuShops !== 'undefined') {
         if (!ebisuShops && typeof ebisuWantShops === 'function' && !ganeshaShopAsked.shops) { const p = ebisuWantShops(); if (p) { ganeshaShopAsked.shops = true; p.then(ganeshaRedraw); } }
         const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-        if (meta && meta.key && typeof ebisuLoadList === 'function' && (ebisuList === null || ebisuListFor !== meta.key) && ganeshaShopAsked.list !== meta.key) { ganeshaShopAsked.list = meta.key; ebisuLoadList(meta.key).then(ganeshaRedraw); }
+        if (meta && meta.key && typeof ebisuKeptStore === 'function' && ebisuList.wanted(meta.key) && ganeshaShopAsked.list !== meta.key) { ganeshaShopAsked.list = meta.key; ebisuList.load(meta.key).then(ganeshaRedraw); }
         const hits = ebisuShops ? PantheonShops.waresFor(goal.item, { table: ebisuShops }) : [];
         if (hits.length) {
           const h = hits[0], on = typeof ebisuOnList === 'function' && ebisuOnList(h.tag, h.ware);
           const seen = h.ware.cost == null && ebisuConfig && typeof ebisuReadIndex === 'function' ? PantheonShops.readPrice(h.ware, { tag: h.tag, name: h.shop }, ebisuReadIndex(), ebisuConfig, Date.now()) : null;
           const price = h.ware.cost != null && h.ware.currency ? ', for ' + ganeshaNumber(h.ware.cost) + ' ' + h.ware.currency : seen ? ', now for ' + PantheonShops.priceText({ options: [seen.parts] }) + ' (read from your screen)' : '';
           const button = meta && meta.key && typeof ebisuToggleList === 'function' ? el('button', { class: 'btn btn-quiet', type: 'button', 'data-goal-shop': on ? 'on' : 'off', 'aria-pressed': String(!!on),
-            onclick: async () => { await ebisuToggleList(h.tag, h.ware); ganeshaRedraw(); } }, on ? '\u2713 On your shopping list' : '+ Shopping list') : null;
+            onclick: async () => { ganeshaMessage = (await ebisuToggleList(h.tag, h.ware)) ? '' : ebisuKeepProblem; ganeshaRedraw(); } }, on ? '\u2713 On your shopping list' : '+ Shopping list') : null;
           shopLine = el('p', { class: 'dim goal-shop' }, 'A shop sells ' + (/blueprint/i.test(h.ware.name || '') && !/blueprint/i.test(name) ? 'its blueprint' : 'it') + ': ' + h.shop + (h.ware.vendor ? ' (' + h.ware.vendor + ')' : '') + price +
             (hits.length > 1 ? ', and ' + (hits.length - 1) + (hits.length === 2 ? ' other place' : ' other places') : '') + '. ', button);
         }
@@ -496,7 +542,7 @@ function renderGanesha() {
     const figs = noWay ? (g.mastery.needed > 0 ? el('div', { class: 'goal-figs' }, fig('Mastery', 'Rank ' + g.mastery.needed, g.mastery.short ? 'you are ' + g.mastery.have : g.mastery.have == null ? '' : 'you have it')) : null)
       : g.tree && !g.done ? el('div', { class: 'goal-figs' },
       g.tree.market ? null : fig('Still to get', String((g.missing || []).length), (g.missing || []).length ? 'things' : 'nothing'),
-      fig('Credits', ganeshaNumber(g.credits), g.creditsShort ? ganeshaNumber(g.creditsShort) + ' short' : g.tree.market && !g.crafts ? 'to buy it built' : 'over ' + g.crafts + (g.crafts === 1 ? ' build' : ' builds')),
+      fig('Credits', ganeshaNumber(g.credits), g.creditsShort ? ganeshaNumber(g.creditsShort) + ' short' : g.tree.market && !g.crafts ? 'to buy it built' : g.blueprintCredits ? 'builds and blueprints' : 'over ' + g.crafts + (g.crafts === 1 ? ' build' : ' builds')),
       g.seconds ? fig('Build time', PantheonGoals.duration(g.seconds), 'the longest chain') : null,
       g.building ? fig('In the Foundry', String(g.building), g.building === 1 ? 'part' : 'parts') : null,
       g.mastery.needed > 0 ? fig('Mastery', 'Rank ' + g.mastery.needed, g.mastery.short ? 'you are ' + g.mastery.have : g.mastery.have == null ? '' : 'you have it') : null) : null;
@@ -551,7 +597,7 @@ function renderGanesha() {
   })() : null;
   // (Plan 56) The numbers at the top, for the assistant's card of this page.
   if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('ganesha', { numbers: active.length ? [{ what: 'Ready to build or buy', value: plan.goals.filter(g => g.ready).length },
-    { what: 'Things still to get', value: known.missing.length }, { what: 'Credits for every build', value: plan.credits.needed }, { what: 'Credits short', value: plan.credits.short || 0 }] : [] });
+    { what: 'Things still to get', value: known.missing.length }, { what: 'Credits for every build and purchase', value: plan.credits.needed }, { what: 'Credits short', value: plan.credits.short || 0 }] : [] });
   const goalsTab = [addSection, el('section', { class: 'section' }, el('h2', {}, 'Your goals'), summary,
     active.length ? el('p', { class: 'dim' }, 'The top goal gets your resources first. Drag a goal by its picture onto another to put it in that place, or use Up and Down.')
       : el('p', { class: 'dim' }, 'No goals yet. Find something above and set it as a goal.'),
@@ -609,7 +655,7 @@ function renderGanesha() {
         el('div', { class: 'figure-note' }, (t.held == null ? '' : 'you have ' + ganeshaNumber(t.held) + (t.short ? ' \u00b7 ' + ganeshaNumber(t.short) + ' short' : '')) + (t.rank && t.rank.have < t.rank.needed ? ' \u00b7 needs rank ' + (t.rank.title || t.rank.needed) : '')));
     }));
     buyTab = [marketSection, el('section', { class: 'section' }, el('h2', {}, 'Or buy what\'s always for sale'),
-      el('p', { class: 'dim' }, 'Buying is optional: many of these also drop. Each is at its cheapest shop price.'),
+      el('p', { class: 'dim' }, 'Buying is optional: many of these also drop. Each is at its cheapest shop price. A blueprint you can only buy for credits is in your goals\' credits already.'),
       costCards, lt, plainDetails('ganesha.buyTable', 'Costs as a table', el('div', { class: 'table-wrap' }, bt)))];
   }
 
@@ -628,7 +674,7 @@ function renderGanesha() {
     { id: 'finished', label: 'Finished', count: finished.length, draw: () => finishedTab }]));
   else parts.push(...goalsTab, ...missingTab, ...buyTab.filter(Boolean), ...finishedTab);
   parts.push(plainDetails('ganesha.how', 'How we worked it out',
-    el('p', { class: 'dim' }, 'What Ganesha counts: the game\'s own recipes (blueprint, parts, credits, build time), what your account holds, and the drop tables and the wiki\'s shop pages for where a missing thing drops or is sold.'),
+    el('p', { class: 'dim' }, 'What Ganesha counts: the game\'s own recipes (blueprint, parts, credits, build time), the price of a blueprint that is only sold for credits, what your account holds, and the drop tables and the wiki\'s shop pages for where a missing thing drops or is sold.'),
     el('p', { class: 'dim' }, 'Goals are served in order: the first takes what it needs from what you own, the next takes from what is left, so nothing is counted twice. Build time is the longest chain of builds, since a part has to finish before what it goes into.'),
     el('p', { class: 'dim' }, 'Buying: each thing still missing that a shop always sells is priced at its cheapest always-sold offer. Offers that come and go (Baro, events, rotations) are shown but left out of the sums.'),
     el('p', { class: 'dim' }, 'Any item can be a goal, by the way it is really got: built, bought from the Market, sold in a shop (Baro, events and Nightwave only when they have it), dropped (where is shown), a quest\'s reward, or with other gear (a sentinel\'s weapon comes with the sentinel: owning that finishes the goal). Platinum and trade prices are shown, not added up.'),

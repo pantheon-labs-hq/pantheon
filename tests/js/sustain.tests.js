@@ -92,6 +92,14 @@
       r.notMet.some(x => /Emerald/.test(x.entry.name) && /Toxin/.test(x.why)) && r.notMet.some(x => x.entry.name === 'Regenerative Molt') &&
       noChannel.notMet.some(x => x.entry.name === 'Arcane Intention') && met.keys.has('channelled');
   });
+  T('sustain: an Archon shard counts by its own buff and not by its colour, every shard of a kind counts, and a tauforged one gives half as much again', () => {
+    const met = S.kitTriggers({ table, frame: 'Testframe' }), of = shards => S.forBuild(S.SHARDS, met, { table, frame: 'Testframe', shards }), all = r => r.counted.concat(r.notMet).map(x => x.entry);
+    const others = [['Violet', 'Melee Critical Damage'], ['Violet', 'Primary Electricity Damage'], ['Violet', 'Ability Damage on Electricity'], ['Topaz', 'Secondary Critical Chance on Heat kills'], ['Topaz', 'Ability Damage on Radiation'], ['Emerald', 'Toxin Status Damage'], ['Emerald', 'Corrosive Status Stacks'], ['Azure', 'Energy Max']];
+    const energy = shards => { const e = all(of(shards)); return e.length === 1 ? g0(e[0]).amount : null; };
+    const v = tauforged => ({ colour: 'Violet', stat: 'Energy from Health pickups', tauforged });
+    return others.every(([colour, stat]) => all(of([{ colour, stat }])).length === 0) && energy([v(false)]) === 20 && energy([v(true)]) === 30 && energy([v(false), v(true)]) === 50 &&
+      energy([{ colour: 'Violet', stat: 'Equilibrium' }]) === 20 && energy([{ colour: 'Topaz', stat: 'Shields on Blast kills' }]) === 5 && energy([{ colour: 'Emerald', stat: 'Toxin Heal', tauforged: true }]) === 3 && g0(S.SHARDS[4]).amount === 20;
+  });
   T('sustain: the wiki\'s shard and invigoration values: Azure +5 health a second (Tauforged 1.5x), Emerald +2 health per Toxin tick, +25 health and +2 energy a second invigorations', () => {
     const az = S.SHARDS.find(s => /Azure/.test(s.name)), em = S.SHARDS.find(s => /Emerald/.test(s.name));
     return g0(az).amount === 5 && az.tauforged === 1.5 && g0(em).amount === 2 && em.trigger.detail === 'Toxin' &&

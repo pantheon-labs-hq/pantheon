@@ -21,8 +21,8 @@
     STATE_BYTES: 96 * 1024, UPDATE_BYTES: 96 * 1024 };
   const KINDS = ['goals', 'plan'], RSVP = ['yes', 'maybe', 'no'];
   const SNAPSHOT_EVERY = 50, REMIND_MS = 10 * 60 * 1000, PLAN_KEEP_MS = 12 * 3600 * 1000;
-  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
-  const text = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+  const str = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const text = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '');
   const n0 = v => Math.max(0, Math.floor(Number(v) || 0));
   const Y = () => {
     if (!global.Y || typeof global.Y.Doc !== 'function') throw new Error('The shared-document library did not load.');
@@ -105,8 +105,9 @@
     const v = typeof sv === 'string' ? fromB64u(sv) : sv;
     return Y().encodeStateAsUpdate(doc, v && v.length ? v : undefined);
   }
-  // Edits not sent yet, merged into one update (base64url text): pending plus the new update's bytes.
+  // Edits not sent yet, merged into one update (base64url text): pending plus the new update's bytes (or its text).
   function merge(pending, update) {
+    if (typeof update === 'string') { if (!update) return pending || ''; update = fromB64u(update); }
     const a = typeof pending === 'string' && pending ? fromB64u(pending) : null;
     return toB64u(a && a.length ? Y().mergeUpdates([a, update]) : update);
   }
